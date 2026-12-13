@@ -1,0 +1,850 @@
+import AppKit
+import QuartzCore
+
+/// Zero-GPU-context desktop overlay backed directly by reused `CALayer` sprite slots.
+final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
+    var overlayView: NSView { self }
+
+    private enum StaticSpriteKey: Hashable {
+        case cabin(step: Int, highlighted: Bool, weather: ResolvedWeather, isNight: Bool)
+        case cabinWeather(kind: ResolvedWeather, frame: Int, isNight: Bool)
+        case atmosphere(DesktopAtmosphereSpriteKey, isNight: Bool)
+        case cabinZzz
+        case cabinAlert
+        case crown
+        case badge(BadgeGene)
+        case particle(ParticleKind)
+        case radialButton(PetRadialAction, Bool, Bool)
+    }
+
+    private enum TextImageKey: Hashable {
+        case nestTag(String)
+        case bubble(String)
+        case radialBadge(String)
+        case radialTooltip(String)
+    }
+
+    private struct CachedTextImage {
+        let image: CGImage
+        let logicalSize: CGSize
+    }
+
+    private struct LayerItem: Equatable {
+        let frame: CGRect
+        let image: CGImage?
+        let fillColor: CGColor?
+        let cornerRadius: CGFloat
+        let opacity: Float
+        let nearest: Bool
+        let contentsScale: CGFloat
+
+        static func sameColor(_ a: CGColor?, _ b: CGColor?) -> Bool {
+            switch (a, b) {
+            case (nil, nil): return true
+            case let (lhs?, rhs?): return lhs === rhs || CFEqual(lhs, rhs)
+            default: return false
+            }
+        }
+
+        static func == (lhs: LayerItem, rhs: LayerItem) -> Bool {
+            lhs.frame == rhs.frame
+                && lhs.image === rhs.image
+                && sameColor(lhs.fillColor, rhs.fillColor)
+                && lhs.cornerRadius == rhs.cornerRadius
+                && lhs.opacity == rhs.opacity
+                && lhs.nearest == rhs.nearest
+                && lhs.contentsScale == rhs.contentsScale
+        }
+    }
+
+    private static let cabinGlowSteps = 16
+    private static let bubblePadding: CGFloat = 2
+
+    private static let heartColor = hex("FF6B9A")
+    private static let angerColor = hex("EF4444")
+    private static let starColor = hex("FACC15")
+    private static let sweatColor = hex("38BDF8")
+    private static let zzzColor = hex("93C5FD")
+    private static let zzzOutlineColor = hex("1E293B").withAlphaComponent(0.85)
+    private static let cabinZzzColor = hex("FEF08A")
+    private static let cabinZzzOutlineColor = hex("2B160E")
+    private static let crownColor = hex("FFD23F")
+    private static let cabinHoverOutlineColor = hex("FBBF24")
+    private static let tagBgColor = hex("0F172A").withAlphaComponent(0.88)
+    private static let tagTextColor = hex("FEF08A")
+    private static let radialBadgeInnerColor = hex("1C243B")
+    private static let radialBadgeStrokeColor = hex("0F172A")
+
+    private static let tagFont = NSFont.systemFont(ofSize: 10.5, weight: .bold)
+    private static let bubbleFont = NSFont.systemFont(ofSize: 11, weight: .bold)
+    private static let badgeFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .bold)
+    private static let tooltipFont = NSFont.systemFont(ofSize: 11, weight: .bold)
+
+    private static let cabinZzzPalette: [Character: NSColor] = ["X": cabinZzzColor]
+    private static let crownPalette: [Character: NSColor] = ["Y": crownColor]
+    private static let heartPalette: [Character: NSColor] = ["X": heartColor]
+    private static let angerPalette: [Character: NSColor] = ["X": angerColor]
+    private static let starPalette: [Character: NSColor] = ["X": starColor]
+    private static let sweatPalette: [Character: NSColor] = ["X": sweatColor, "W": .white]
+    private static let zzzPalette: [Character: NSColor] = ["X": zzzColor]
+    private static let radialHoverGlowCGColor = PetRadialArtwork.hoverGlowColor.cgColor
+
+    private let world: PetWorld
+    private let screenOrigin: CGPoint
+
+    private var petCache = PixelSpriteCache<PetSpriteKey>(capacity: 512)
+    private var staticSprites: [StaticSpriteKey: PixelSpriteCache<StaticSpriteKey>.Sprite] = [:]
+    private var textImages: [TextImageKey: CachedTextImage] = [:]
+    private var textBackingScale: CGFloat = 0
+
+    private var activeScratch: [Pet] = []
+    private var atmosphereScratch: [DesktopAtmosphereParticle] = []
+    private var itemsScratch: [LayerItem] = []
+    private var lastItems: [LayerItem] = []
+    private var slotLayers: [CALayer] = []
+    private var cursorTrackingArea: NSTrackingArea?
+
+    var activeLayerCount: Int { slotLayers.count }
+
+    init(frame: NSRect, world: PetWorld, screenOrigin: CGPoint) {
+        self.world = world
+        self.screenOrigin = screenOrigin
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    override func makeBackingLayer() -> CALayer {
+        let l = CALayer()
+        l.isOpaque = false
+        l.backgroundColor = NSColor.clear.cgColor
+        return l
+    }
+
+    override var isFlipped: Bool { false }
+    override var isOpaque: Bool { false }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {}
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func applyDesktopCursor() {
+        guard window?.ignoresMouseEvents == false || world.isDragging else { return }
+        world.desiredDesktopCursor.nsCursor.set()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let cursorTrackingArea { removeTrackingArea(cursorTrackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        cursorTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { applyDesktopCursor() }
+    override func mouseMoved(with event: NSEvent) { applyDesktopCursor() }
+
+    override func mouseDown(with e: NSEvent) {
+        world.handleMouseDown(globalPt: NSEvent.mouseLocation)
+        applyDesktopCursor()
+    }
+
+    override func mouseDragged(with e: NSEvent) {
+        world.handleMouseDragged(globalPt: NSEvent.mouseLocation)
+        applyDesktopCursor()
+    }
+
+    override func mouseUp(with e: NSEvent) {
+        world.handleMouseUp(globalPt: NSEvent.mouseLocation)
+        applyDesktopCursor()
+    }
+
+    override func rightMouseDown(with e: NSEvent) {
+        world.handleRightMouseDown(globalPt: NSEvent.mouseLocation)
+        applyDesktopCursor()
+    }
+
+    func renderFrame() {
+        guard bounds.width > 0, bounds.height > 0, let rootLayer = layer else { return }
+        let scale = max(1, window?.backingScaleFactor ?? 2)
+        if scale != textBackingScale {
+            textImages.removeAll(keepingCapacity: true)
+            textBackingScale = scale
+        }
+
+        buildLayerItems(scale: scale)
+
+        if itemsScratch == lastItems {
+            return
+        }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        if itemsScratch.isEmpty {
+            for layer in slotLayers { layer.removeFromSuperlayer() }
+            slotLayers.removeAll(keepingCapacity: true)
+            lastItems.removeAll(keepingCapacity: true)
+            return
+        }
+
+        if slotLayers.count > itemsScratch.count {
+            for idx in itemsScratch.count..<slotLayers.count {
+                slotLayers[idx].removeFromSuperlayer()
+            }
+            slotLayers.removeSubrange(itemsScratch.count..<slotLayers.count)
+        }
+        while slotLayers.count < itemsScratch.count {
+            let sub = CALayer()
+            sub.isOpaque = false
+            rootLayer.addSublayer(sub)
+            slotLayers.append(sub)
+        }
+
+        for i in 0..<itemsScratch.count {
+            let item = itemsScratch[i]
+            let prev: LayerItem? = i < lastItems.count ? lastItems[i] : nil
+            let layer = slotLayers[i]
+
+            if prev?.frame != item.frame {
+                layer.frame = item.frame
+            }
+            if !(prev?.image === item.image) {
+                layer.contents = item.image
+            }
+            let sameFill = LayerItem.sameColor(prev?.fillColor, item.fillColor)
+            if !sameFill || prev == nil {
+                layer.backgroundColor = item.fillColor
+            }
+            if prev?.cornerRadius != item.cornerRadius {
+                layer.cornerRadius = item.cornerRadius
+            }
+            if prev?.opacity != item.opacity {
+                layer.opacity = item.opacity
+            }
+            if prev?.nearest != item.nearest {
+                let filter: CALayerContentsFilter = item.nearest ? .nearest : .linear
+                layer.magnificationFilter = filter
+                layer.minificationFilter = filter
+            }
+            if prev?.contentsScale != item.contentsScale {
+                layer.contentsScale = item.contentsScale
+            }
+        }
+
+        lastItems = itemsScratch
+    }
+
+    private func buildLayerItems(scale: CGFloat) {
+        itemsScratch.removeAll(keepingCapacity: true)
+        let screen = CGRect(origin: screenOrigin, size: bounds.size)
+
+        // 0. Desktop Weather Atmosphere Layer (behind cabin, pets, and UI)
+        if world.cabinEnv.desktopAtmosphereEnabled {
+            let spans = world.atmosphereAccumulationSpans(
+                intersecting: screen,
+                coversWindows: world.cabinEnv.coversWindows
+            )
+            let occluders = world.cabinEnv.coversWindows ? [] : world.occludingWindowRects(intersecting: screen)
+            DesktopAtmosphere.fillParticles(
+                into: &atmosphereScratch,
+                env: world.cabinEnv,
+                time: world.t,
+                screen: screen,
+                accumulationSpans: spans,
+                occludingRects: occluders
+            )
+            for p in atmosphereScratch {
+                if let sprite = staticSprite(
+                    key: .atmosphere(p.spriteKey, isNight: p.isNight),
+                    rows: { DesktopAtmosphere.spriteRows(for: p.spriteKey) },
+                    palette: { DesktopAtmosphere.spritePalette(for: p.spriteKey, isNight: p.isNight) },
+                    stickerOutline: false,
+                    connectOutlineCorners: false
+                ) {
+                    appendSpriteLayer(sprite, at: p.origin, px: p.px, opacity: p.opacity)
+                }
+            }
+        }
+
+        // 1. Mini Cabin + Sleep Zzz
+        let cabinBounds = CGRect(origin: world.nestPos, size: CGSize(width: world.nestW, height: world.nestH))
+            .insetBy(dx: -8, dy: -12)
+        if screen.intersects(cabinBounds) {
+            appendCabin(scale: scale)
+        }
+
+        // 2. Nest hover/toast tag
+        if let tagText = resolveNestTag() {
+            appendNestTag(tagText, scale: scale)
+        }
+
+        // 3. Active desktop pets (depth-sorted) + level 3+ crowns
+        world.fillSortedActivePets(into: &activeScratch)
+        for p in activeScratch {
+            let region = p.rect.insetBy(dx: -12, dy: -max(10, p.h * 0.14 + 10)).integral
+            guard screen.intersects(region) else { continue }
+            appendPet(p, scale: scale)
+        }
+
+        // 4. Particles
+        for p in activeScratch {
+            for q in p.particles {
+                let bounds = CGRect(x: q.x - 3, y: q.y - 3, width: 20, height: 20)
+                guard screen.intersects(bounds) else { continue }
+                appendParticle(q)
+            }
+        }
+
+        // 5. Speech bubbles
+        for p in activeScratch where world.radialMenuPet !== p {
+            if let text = p.bubble {
+                appendBubble(text, over: p, scale: scale)
+            }
+        }
+
+        // 6. Right-click radial menu
+        if let menuPet = world.radialMenuPet, world.radialProgress > 0.02 {
+            appendRadialMenu(for: menuPet, scale: scale)
+        }
+    }
+
+    private func staticSprite(
+        key: StaticSpriteKey,
+        rows: () -> [String],
+        palette: () -> [Character: NSColor],
+        stickerOutline: Bool = true,
+        outlineColor: () -> NSColor = { .white },
+        connectOutlineCorners: Bool = true
+    ) -> PixelSpriteCache<StaticSpriteKey>.Sprite? {
+        if let cached = staticSprites[key] { return cached }
+        let grid = rows()
+        let columns = grid.map(\.count).max() ?? 0
+        guard columns > 0, !grid.isEmpty else { return nil }
+        let pad: Int = stickerOutline ? 1 : 0
+        let pw = columns + 2 * pad
+        let ph = grid.count + 2 * pad
+        guard let ctx = CGContext(
+            data: nil,
+            width: pw,
+            height: ph,
+            bitsPerComponent: 8,
+            bytesPerRow: pw * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.setShouldAntialias(false)
+        ScreenOverlayView.drawGrid(
+            grid,
+            palette: palette(),
+            x: CGFloat(pad),
+            y: CGFloat(pad),
+            px: 1,
+            stickerOutline: stickerOutline,
+            outlineColor: outlineColor(),
+            connectOutlineCorners: connectOutlineCorners,
+            pixelBleed: 0,
+            ctx: ctx
+        )
+        guard let image = ctx.makeImage() else { return nil }
+        let sprite = PixelSpriteCache<StaticSpriteKey>.Sprite(
+            image: image,
+            padding: CGFloat(pad),
+            size: CGSize(width: pw, height: ph)
+        )
+        if staticSprites.count >= 400 {
+            staticSprites.removeAll(keepingCapacity: true)
+        }
+        staticSprites[key] = sprite
+        return sprite
+    }
+
+    private func textImage(
+        key: TextImageKey,
+        logicalSize: CGSize,
+        scale: CGFloat,
+        draw: (CGContext) -> Void
+    ) -> CachedTextImage? {
+        if let cached = textImages[key] { return cached }
+        if textImages.count >= 128 {
+            textImages.removeAll(keepingCapacity: true)
+        }
+        let pw = max(1, Int(ceil(logicalSize.width * scale)))
+        let ph = max(1, Int(ceil(logicalSize.height * scale)))
+        guard let ctx = CGContext(
+            data: nil,
+            width: pw,
+            height: ph,
+            bitsPerComponent: 8,
+            bytesPerRow: pw * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        if scale != 1 { ctx.scaleBy(x: scale, y: scale) }
+        draw(ctx)
+        guard let img = ctx.makeImage() else { return nil }
+        let entry = CachedTextImage(image: img, logicalSize: CGSize(width: CGFloat(pw) / scale, height: CGFloat(ph) / scale))
+        textImages[key] = entry
+        return entry
+    }
+
+    private func appendSpriteLayer(
+        _ sprite: PixelSpriteCache<StaticSpriteKey>.Sprite,
+        at origin: CGPoint,
+        px: CGFloat,
+        opacity: Float = 1
+    ) {
+        let frame = CGRect(
+            x: origin.x - screenOrigin.x - sprite.padding * px,
+            y: origin.y - screenOrigin.y - sprite.padding * px,
+            width: sprite.size.width * px,
+            height: sprite.size.height * px
+        )
+        itemsScratch.append(LayerItem(
+            frame: frame,
+            image: sprite.image,
+            fillColor: nil,
+            cornerRadius: 0,
+            opacity: opacity,
+            nearest: true,
+            contentsScale: 1
+        ))
+    }
+
+    private func appendCabin(scale: CGFloat) {
+        let nx = world.nestPos.x
+        let ny = world.nestPos.y
+        let draggingNearNest = world.dragPet.map { world.nestDropRect.contains(CGPoint(x: $0.cx, y: $0.cy)) } ?? false
+        let highlighted = world.hoveredNest || draggingNearNest
+        let liftY: CGFloat = world.hoveredNest ? 2.0 : 0
+        let origin = CGPoint(x: nx.rounded(), y: (ny + liftY).rounded())
+        let glow = 0.5 + 0.5 * sin(world.t * 2.2)
+        let steps = Self.cabinGlowSteps
+        let step = highlighted ? steps + 1 : Int((Double(steps) * glow).rounded())
+        let env = world.cabinEnv
+
+        if let sprite = staticSprite(
+            key: .cabin(step: step, highlighted: highlighted, weather: env.weather, isNight: env.isNight),
+            rows: { PortalArtwork.rows(for: env.weather) },
+            palette: {
+                PortalArtwork.palette(
+                    hovered: highlighted,
+                    glow: CGFloat(min(step, steps)) / CGFloat(steps),
+                    weather: env.weather,
+                    isNight: env.isNight
+                )
+            },
+            stickerOutline: true,
+            outlineColor: { highlighted ? Self.cabinHoverOutlineColor : NSColor.white },
+            connectOutlineCorners: true
+        ) {
+            appendSpriteLayer(sprite, at: origin, px: PortalArtwork.pixel)
+        }
+
+        // 屋周 6 帧预缓存天气叠加层（仅多 1 个复用 CALayer，顺应 DisplayClock 降频）
+        if env.weather != .sunny {
+            let fps = PortalArtwork.weatherFPS(for: env.weather)
+            let frame = Int(floor(world.t * fps)) % PortalArtwork.weatherFrameCount
+            if let weatherSprite = staticSprite(
+                key: .cabinWeather(kind: env.weather, frame: frame, isNight: env.isNight),
+                rows: { PortalArtwork.weatherOverlayRows(kind: env.weather, frame: frame) ?? [] },
+                palette: { PortalArtwork.weatherOverlayPalette(kind: env.weather, isNight: env.isNight) },
+                stickerOutline: false,
+                connectOutlineCorners: false
+            ) {
+                let px = PortalArtwork.pixel
+                let offsetOrigin = CGPoint(
+                    x: origin.x - 4 * px,
+                    y: origin.y - 2 * px
+                )
+                appendSpriteLayer(weatherSprite, at: offsetOrigin, px: px)
+            }
+        }
+
+        if world.showsCabinEncounterAlert && !highlighted {
+            let bob = (CGFloat(sin(world.t * 4.2) * 2.0) * 2).rounded() / 2
+            let alertPt = CGPoint(
+                x: nx + world.nestW - 14,
+                y: ((ny + world.nestH - 4 + bob) * scale).rounded() / scale
+            )
+            if let sprite = staticSprite(
+                key: .cabinAlert,
+                rows: { Sprites.encounterAlert },
+                palette: { Sprites.encounterAlertPalette },
+                stickerOutline: true,
+                outlineColor: { .white },
+                connectOutlineCorners: true
+            ) {
+                appendSpriteLayer(sprite, at: alertPt, px: 1.65)
+            }
+        } else if world.pets.contains(where: { $0.inNest }) && !highlighted && world.nestToast == nil {
+            let bob = (CGFloat(sin(world.t * 2.1) * 1.5) * 2).rounded() / 2
+            let zzzPt = CGPoint(
+                x: nx + world.nestW - 6,
+                y: ((ny + world.nestH - 4 + bob) * scale).rounded() / scale
+            )
+            if let sprite = staticSprite(
+                key: .cabinZzz,
+                rows: { Sprites.zzz },
+                palette: { Self.cabinZzzPalette },
+                stickerOutline: true,
+                outlineColor: { Self.cabinZzzOutlineColor },
+                connectOutlineCorners: false
+            ) {
+                appendSpriteLayer(sprite, at: zzzPt, px: 1.05)
+            }
+        }
+    }
+
+    private func appendPet(_ p: Pet, scale: CGFloat) {
+        let snapshot = PetRenderSnapshot(pet: p, world: world, scale: scale, quantizeSleepBreath: true)
+        let colorOverride: (Character) -> NSColor? = { $0 == "_" ? snapshot.cursorColor : nil }
+        if let sprite = petCache.sprite(
+            key: snapshot.spriteKey,
+            rows: snapshot.makeRows(),
+            palette: snapshot.sprite.palette,
+            override: colorOverride
+        ) {
+            let dest = CGRect(
+                x: snapshot.drawOrigin.x - screenOrigin.x - sprite.padding * snapshot.px * snapshot.scaleX,
+                y: snapshot.drawOrigin.y - screenOrigin.y - sprite.padding * snapshot.px * snapshot.scaleY,
+                width: sprite.size.width * snapshot.px * snapshot.scaleX,
+                height: sprite.size.height * snapshot.px * snapshot.scaleY
+            )
+            itemsScratch.append(LayerItem(
+                frame: dest,
+                image: sprite.image,
+                fillColor: nil,
+                cornerRadius: 0,
+                opacity: 1,
+                nearest: true,
+                contentsScale: 1
+            ))
+        }
+
+        if let crownOrigin = snapshot.crownOrigin,
+           let crownSprite = staticSprite(
+               key: .crown,
+               rows: { Sprites.crown },
+               palette: { Self.crownPalette },
+               stickerOutline: false,
+               connectOutlineCorners: false
+           ) {
+            appendSpriteLayer(crownSprite, at: crownOrigin, px: snapshot.px * 0.6)
+        }
+
+        if let badgeLayout = snapshot.badgeLayout,
+           let art = badgeLayout.badge.artwork,
+           let badgeSprite = staticSprite(
+               key: .badge(badgeLayout.badge),
+               rows: { art.rows },
+               palette: { art.palette },
+               stickerOutline: false,
+               connectOutlineCorners: false
+           ) {
+            appendSpriteLayer(badgeSprite, at: badgeLayout.origin, px: badgeLayout.px)
+        }
+    }
+
+    private func appendParticle(_ q: Particle) {
+        let a = Float(min(1, max(0, q.life)))
+        let px: CGFloat
+        let rows: () -> [String]
+        let palette: () -> [Character: NSColor]
+        let outline: Bool
+        let outlineColor: () -> NSColor
+
+        switch q.kind {
+        case .heart:
+            px = 2.2; rows = { Sprites.heart }; palette = { Self.heartPalette }; outline = false; outlineColor = { .white }
+        case .anger:
+            px = 2.0; rows = { Sprites.anger }; palette = { Self.angerPalette }; outline = true; outlineColor = { .white }
+        case .star:
+            px = 2.2; rows = { Sprites.star }; palette = { Self.starPalette }; outline = false; outlineColor = { .white }
+        case .sweat:
+            px = 2.0; rows = { Sprites.sweat }; palette = { Self.sweatPalette }; outline = false; outlineColor = { .white }
+        case .zzz:
+            px = 1.9; rows = { Sprites.zzz }; palette = { Self.zzzPalette }; outline = true; outlineColor = { Self.zzzOutlineColor }
+        }
+
+        if let sprite = staticSprite(
+            key: .particle(q.kind),
+            rows: rows,
+            palette: palette,
+            stickerOutline: outline,
+            outlineColor: outlineColor,
+            connectOutlineCorners: false
+        ) {
+            appendSpriteLayer(sprite, at: CGPoint(x: q.x, y: q.y), px: px, opacity: a)
+        }
+    }
+
+    private func resolveNestTag() -> String? {
+        if let dragPet = world.dragPet, world.nestDropRect.contains(CGPoint(x: dragPet.cx, y: dragPet.cy)) {
+            return "🏠 松手送回宠物空间休息（不关软件）"
+        }
+        if let toast = world.nestToast { return toast }
+        guard world.hoveredNest else { return nil }
+        if world.showsCabinEncounterAlert {
+            return "✨ 发现 \(world.wildEncounterCount) 只新伙伴！点击前往图鉴偶遇"
+        }
+        let sleepers = world.pets.reduce(0) { $0 + ($1.inNest ? 1 : 0) }
+        let weatherLabel = world.cabinEnv.weather.label
+        return sleepers == 0 ? "🏠 打开宠物空间（全员都在桌面 · \(weatherLabel)）"
+            : "🏠 打开宠物空间（屋内 \(sleepers) 只 · \(weatherLabel)）"
+    }
+
+    private func appendNestTag(_ text: String, scale: CGFloat) {
+        let s = world.screenContaining(world.nestPos)
+        let cx = world.nestPos.x + world.nestW / 2
+        let y = world.nestPos.y + world.nestH + 6
+        let pad: CGFloat = 2
+        let cached: CachedTextImage?
+        if let existing = textImages[.nestTag(text)] {
+            cached = existing
+        } else {
+            let str = NSAttributedString(string: text, attributes: [.font: Self.tagFont, .foregroundColor: Self.tagTextColor])
+            let sz = str.size()
+            let w = sz.width + 12, h = sz.height + 6
+            let boxSize = CGSize(width: w + pad * 2, height: h + pad * 2)
+            cached = textImage(key: .nestTag(text), logicalSize: boxSize, scale: scale) { ctx in
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                let localRect = CGRect(x: pad, y: pad, width: w, height: h)
+                let path = NSBezierPath(roundedRect: localRect, xRadius: 5, yRadius: 5)
+                Self.tagBgColor.setFill(); path.fill()
+                Self.cabinHoverOutlineColor.setStroke(); path.lineWidth = 1; path.stroke()
+                str.draw(at: CGPoint(x: localRect.minX + 6, y: localRect.minY + 3))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+        guard let cached else { return }
+
+        let w = cached.logicalSize.width - pad * 2
+        let rx = min(max(s.minX + 4, cx - w / 2), s.maxX - w - 4)
+        let dest = CGRect(
+            x: rx - screenOrigin.x - pad,
+            y: y - screenOrigin.y - pad,
+            width: cached.logicalSize.width,
+            height: cached.logicalSize.height
+        )
+        itemsScratch.append(LayerItem(
+            frame: dest,
+            image: cached.image,
+            fillColor: nil,
+            cornerRadius: 0,
+            opacity: 1,
+            nearest: false,
+            contentsScale: scale
+        ))
+    }
+
+    private func appendBubble(_ text: String, over p: Pet, scale: CGFloat) {
+        let cur = world.screenContaining(CGPoint(x: p.cx, y: p.cy))
+        let pad = Self.bubblePadding
+        let cached: CachedTextImage?
+        if let existing = textImages[.bubble(text)] {
+            cached = existing
+        } else {
+            let str = NSAttributedString(string: text, attributes: [.font: Self.bubbleFont, .foregroundColor: NSColor.black])
+            let textSize = str.size()
+            let size = CGSize(width: textSize.width + 14, height: textSize.height + 8)
+            let boxSize = CGSize(width: size.width + pad * 2, height: size.height + pad * 2)
+            cached = textImage(key: .bubble(text), logicalSize: boxSize, scale: scale) { ctx in
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                let localRect = CGRect(origin: CGPoint(x: pad, y: pad), size: size)
+                let path = NSBezierPath(roundedRect: localRect, xRadius: 4, yRadius: 4)
+                NSColor.white.setFill(); path.fill()
+                NSColor.black.setStroke(); path.lineWidth = 2; path.stroke()
+                str.draw(at: CGPoint(x: localRect.minX + 7, y: localRect.minY + 4))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+        guard let cached else { return }
+
+        let sizeW = cached.logicalSize.width - pad * 2
+        let sizeH = cached.logicalSize.height - pad * 2
+        let x = min(max(cur.minX + 4, p.cx - sizeW / 2), cur.maxX - sizeW - 4)
+        let anchorY = p.surface == .ceiling ? (p.y - sizeH - 6) : (p.top + (p.stage >= 3 ? 14 : 8))
+        let y = min(max(cur.minY + 4, anchorY), cur.maxY - sizeH - 4)
+        let rx = (x * scale).rounded() / scale
+        let ry = (y * scale).rounded() / scale
+        let dest = CGRect(
+            x: rx - screenOrigin.x - pad,
+            y: ry - screenOrigin.y - pad,
+            width: cached.logicalSize.width,
+            height: cached.logicalSize.height
+        )
+        itemsScratch.append(LayerItem(
+            frame: dest,
+            image: cached.image,
+            fillColor: nil,
+            cornerRadius: 0,
+            opacity: 1,
+            nearest: false,
+            contentsScale: scale
+        ))
+    }
+
+    private func appendRadialMenu(for p: Pet, scale: CGFloat) {
+        let alpha = Float(min(1, world.radialProgress * 1.35))
+        let screen = world.screenContaining(CGPoint(x: p.cx, y: p.cy))
+        let buttons = world.radialButtons(for: p)
+        let px = PetRadialArtwork.pixel
+        let gridSpan = PetRadialArtwork.buttonSize
+
+        // 1. Badge
+        let badgeText = "\(p.def.name) · Lv.\(p.level)"
+        let badgePad: CGFloat = 3
+        let badgeCached: CachedTextImage?
+        if let existing = textImages[.radialBadge(badgeText)] {
+            badgeCached = existing
+        } else {
+            let badgeStr = NSAttributedString(string: badgeText, attributes: [.font: Self.badgeFont, .foregroundColor: NSColor.white])
+            let bSz = badgeStr.size()
+            let bw = ceil(bSz.width) + 14
+            let bh: CGFloat = 20
+            let badgeBox = CGSize(width: bw + badgePad * 2, height: bh + badgePad * 2)
+            badgeCached = textImage(key: .radialBadge(badgeText), logicalSize: badgeBox, scale: scale) { ctx in
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                let r = CGRect(x: badgePad, y: badgePad, width: bw, height: bh)
+                let outer = NSBezierPath(roundedRect: r.insetBy(dx: -2, dy: -2), xRadius: 6, yRadius: 6)
+                NSColor.white.setFill(); outer.fill()
+                let inner = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4)
+                Self.radialBadgeInnerColor.setFill(); inner.fill()
+                Self.radialBadgeStrokeColor.setStroke(); inner.lineWidth = 1.5; inner.stroke()
+                badgeStr.draw(at: CGPoint(x: r.minX + 7, y: r.minY + (r.height - bSz.height) / 2))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+        if let badgeCached {
+            let bw = badgeCached.logicalSize.width - badgePad * 2
+            let bh = badgeCached.logicalSize.height - badgePad * 2
+            let onCeiling = p.surface == .ceiling || p.top > screen.maxY - 96
+            var brx = min(max(screen.minX + 6, p.cx - bw / 2), screen.maxX - bw - 6)
+            var bry = onCeiling ? (p.y - bh - 6) : (p.top + (p.stage >= 3 ? 14 : 6))
+            bry = min(max(screen.minY + 6, bry), screen.maxY - bh - 6)
+            brx = brx.rounded(); bry = bry.rounded()
+            let dest = CGRect(
+                x: brx - screenOrigin.x - badgePad,
+                y: bry - screenOrigin.y - badgePad,
+                width: badgeCached.logicalSize.width,
+                height: badgeCached.logicalSize.height
+            )
+            itemsScratch.append(LayerItem(
+                frame: dest,
+                image: badgeCached.image,
+                fillColor: nil,
+                cornerRadius: 0,
+                opacity: alpha,
+                nearest: false,
+                contentsScale: scale
+            ))
+        }
+
+        // 2. Buttons
+        var hoveredButton: PetRadialButton?
+        for btn in buttons {
+            let isHovered = world.hoveredRadialAction == btn.action
+            let isPressed = world.pressedRadialAction == btn.action && isHovered
+            if isHovered { hoveredButton = btn }
+
+            let liftY: CGFloat = isPressed ? -1.5 : (isHovered ? 3.0 : 0)
+            let ox = (btn.center.x - gridSpan / 2).rounded()
+            let oy = (btn.center.y - gridSpan / 2 + liftY).rounded()
+
+            if isHovered && !isPressed {
+                let glowRect = CGRect(
+                    x: ox - px * 2 - screenOrigin.x,
+                    y: oy - px * 2 - screenOrigin.y,
+                    width: gridSpan + px * 4,
+                    height: gridSpan + px * 4
+                )
+                itemsScratch.append(LayerItem(
+                    frame: glowRect,
+                    image: nil,
+                    fillColor: Self.radialHoverGlowCGColor,
+                    cornerRadius: 10,
+                    opacity: alpha,
+                    nearest: true,
+                    contentsScale: 1
+                ))
+            }
+
+            if let sprite = staticSprite(
+                key: .radialButton(btn.action, isHovered, isPressed),
+                rows: { PetRadialArtwork.rows(for: btn.action) },
+                palette: { PetRadialArtwork.palette(for: btn.action, hovered: isHovered, pressed: isPressed) },
+                stickerOutline: true,
+                outlineColor: { PetRadialArtwork.outlineColor(hovered: isHovered && !isPressed) },
+                connectOutlineCorners: true
+            ) {
+                appendSpriteLayer(sprite, at: CGPoint(x: ox, y: oy), px: px, opacity: alpha)
+            }
+        }
+
+        // 3. Tooltip
+        if let hovered = hoveredButton {
+            let tipPad: CGFloat = 3
+            let tipCached: CachedTextImage?
+            if let existing = textImages[.radialTooltip(hovered.title)] {
+                tipCached = existing
+            } else {
+                let tipStr = NSAttributedString(
+                    string: hovered.title,
+                    attributes: [.font: Self.tooltipFont, .foregroundColor: Self.radialBadgeStrokeColor]
+                )
+                let tSz = tipStr.size()
+                let tw = ceil(tSz.width) + 14
+                let th: CGFloat = 22
+                let tipBox = CGSize(width: tw + tipPad * 2, height: th + tipPad * 2)
+                tipCached = textImage(key: .radialTooltip(hovered.title), logicalSize: tipBox, scale: scale) { ctx in
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                    let r = CGRect(x: tipPad, y: tipPad, width: tw, height: th)
+                    let outer = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: 5, yRadius: 5)
+                    NSColor.white.setFill(); outer.fill()
+                    let path = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4)
+                    NSColor.white.setFill(); path.fill()
+                    Self.radialBadgeStrokeColor.setStroke(); path.lineWidth = 2; path.stroke()
+                    tipStr.draw(at: CGPoint(x: r.minX + 7, y: r.minY + (r.height - tSz.height) / 2))
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+            }
+            if let tipCached {
+                let tw = tipCached.logicalSize.width - tipPad * 2
+                let th = tipCached.logicalSize.height - tipPad * 2
+                var tx = min(max(screen.minX + 6, hovered.center.x - tw / 2), screen.maxX - tw - 6)
+                var ty = hovered.rect.maxY + 8
+                if ty + th > screen.maxY - 6 { ty = hovered.rect.minY - th - 6 }
+                ty = min(max(screen.minY + 6, ty), screen.maxY - th - 6)
+                tx = tx.rounded(); ty = ty.rounded()
+                let dest = CGRect(
+                    x: tx - screenOrigin.x - tipPad,
+                    y: ty - screenOrigin.y - tipPad,
+                    width: tipCached.logicalSize.width,
+                    height: tipCached.logicalSize.height
+                )
+                itemsScratch.append(LayerItem(
+                    frame: dest,
+                    image: tipCached.image,
+                    fillColor: nil,
+                    cornerRadius: 0,
+                    opacity: alpha,
+                    nearest: false,
+                    contentsScale: scale
+                ))
+            }
+        }
+    }
+}

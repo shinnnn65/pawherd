@@ -1,0 +1,1017 @@
+import AppKit
+import Foundation
+import Metal
+import QuartzCore
+
+/// Atlas lookup adapter allowing pure-Swift batching tests/benchmarks without requiring a live GPU.
+struct DesktopAtlasProvider {
+    let spriteLookup: (
+        _ key: MetalEngine.AtlasPetKey,
+        _ rows: () -> [String],
+        _ palette: () -> [Character: NSColor],
+        _ stickerOutline: Bool,
+        _ outlineColor: () -> NSColor,
+        _ connectOutlineCorners: Bool,
+        _ bleed: CGFloat,
+        _ override: ((Character) -> NSColor?)?
+    ) -> AtlasSpriteEntry?
+
+    let uiLookup: (
+        _ key: MetalEngine.UIAtlasKey,
+        _ logicalSize: CGSize,
+        _ scale: CGFloat,
+        _ draw: (CGContext) -> Void
+    ) -> AtlasSpriteEntry?
+
+    static func live(engine: MetalEngine) -> DesktopAtlasProvider {
+        DesktopAtlasProvider(
+            spriteLookup: { key, rows, palette, outline, outlineCol, connect, bleed, override in
+                engine.spriteEntry(
+                    for: key,
+                    rows: rows(),
+                    palette: palette(),
+                    stickerOutline: outline,
+                    outlineColor: outlineCol(),
+                    connectOutlineCorners: connect,
+                    bleed: bleed,
+                    override: override
+                )
+            },
+            uiLookup: { key, size, scale, draw in
+                engine.uiEntry(for: key, logicalSize: size, scale: scale, draw: draw)
+            }
+        )
+    }
+
+    static func headlessMock() -> DesktopAtlasProvider {
+        DesktopAtlasProvider(
+            spriteLookup: { _, rows, _, outline, _, _, _, _ in
+                let grid = rows()
+                let cols = grid.map(\.count).max() ?? 16
+                let pad: CGFloat = outline ? 1 : 0
+                return AtlasSpriteEntry(
+                    uvRect: SIMD4<Float>(0, 0, 0.05, 0.05),
+                    padding: pad,
+                    logicalSize: CGSize(width: CGFloat(cols) + 2 * pad, height: CGFloat(max(1, grid.count)) + 2 * pad)
+                )
+            },
+            uiLookup: { _, size, _, _ in
+                AtlasSpriteEntry(
+                    uvRect: SIMD4<Float>(0, 0, 0.05, 0.05),
+                    padding: 0,
+                    logicalSize: size
+                )
+            }
+        )
+    }
+}
+
+/// Pure-Swift desktop scene batcher producing GPU `SpriteInstance` arrays in exact painter order.
+struct DesktopSceneBatcher {
+    private static let cabinGlowSteps = 16
+    private static let bubblePadding: CGFloat = 2
+
+    private static let heartColor = hex("FF6B9A")
+    private static let angerColor = hex("EF4444")
+    private static let starColor = hex("FACC15")
+    private static let sweatColor = hex("38BDF8")
+    private static let zzzColor = hex("93C5FD")
+    private static let zzzOutlineColor = hex("1E293B").withAlphaComponent(0.85)
+    private static let cabinZzzColor = hex("FEF08A")
+    private static let cabinZzzOutlineColor = hex("2B160E")
+    private static let crownColor = hex("FFD23F")
+    private static let cabinHoverOutlineColor = hex("FBBF24")
+    private static let tagBgColor = hex("0F172A").withAlphaComponent(0.88)
+    private static let tagTextColor = hex("FEF08A")
+    private static let radialBadgeInnerColor = hex("1C243B")
+    private static let radialBadgeStrokeColor = hex("0F172A")
+
+    private static let tagFont = NSFont.systemFont(ofSize: 10.5, weight: .bold)
+    private static let bubbleFont = NSFont.systemFont(ofSize: 11, weight: .bold)
+    private static let badgeFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .bold)
+    private static let tooltipFont = NSFont.systemFont(ofSize: 11, weight: .bold)
+
+    private static let cabinZzzPalette: [Character: NSColor] = ["X": cabinZzzColor]
+    private static let crownPalette: [Character: NSColor] = ["Y": crownColor]
+    private static let heartPalette: [Character: NSColor] = ["X": heartColor]
+    private static let angerPalette: [Character: NSColor] = ["X": angerColor]
+    private static let starPalette: [Character: NSColor] = ["X": starColor]
+    private static let sweatPalette: [Character: NSColor] = ["X": sweatColor, "W": .white]
+    private static let zzzPalette: [Character: NSColor] = ["X": zzzColor]
+    private static let radialHoverGlowVector = RoomLightingUniforms.srgbVector(PetRadialArtwork.hoverGlowColor)
+
+    private enum TextStyleKind: Hashable {
+        case nestTag
+        case bubble
+        case radialBadge
+        case radialTooltip
+    }
+
+    private struct TextMeasureKey: Hashable {
+        let kind: TextStyleKind
+        let text: String
+    }
+
+    private struct MeasuredText {
+        let attributed: NSAttributedString
+        let size: CGSize
+    }
+
+    private(set) var spriteBatch = SpriteBatchBuffer(initialCapacity: 256)
+    private(set) var uiBatch = SpriteBatchBuffer(initialCapacity: 32)
+    private var activeScratch: [Pet] = []
+    private var atmosphereScratch: [DesktopAtmosphereParticle] = []
+    private var textCache: [TextMeasureKey: MeasuredText] = [:]
+
+    private mutating func measuredText(
+        kind: TextStyleKind,
+        text: String,
+        font: NSFont,
+        color: NSColor
+    ) -> MeasuredText {
+        let key = TextMeasureKey(kind: kind, text: text)
+        if let cached = textCache[key] { return cached }
+        if textCache.count >= 256 { textCache.removeAll(keepingCapacity: true) }
+        let str = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+        let sz = str.size()
+        let measured = MeasuredText(attributed: str, size: sz)
+        textCache[key] = measured
+        return measured
+    }
+
+    mutating func buildFrame(
+        world: PetWorld,
+        screenOrigin: CGPoint,
+        viewportSize: CGSize,
+        backingScale: CGFloat,
+        atlas: DesktopAtlasProvider
+    ) -> UInt64 {
+        spriteBatch.beginFrame()
+        uiBatch.beginFrame()
+
+        let screen = CGRect(origin: screenOrigin, size: viewportSize)
+        let scale = max(1, backingScale)
+        let scaleKey = Int((scale * 100).rounded())
+
+        // 0. Desktop Weather Atmosphere Layer (behind cabin, pets, and UI)
+        if world.cabinEnv.desktopAtmosphereEnabled {
+            let spans = world.atmosphereAccumulationSpans(
+                intersecting: screen,
+                coversWindows: world.cabinEnv.coversWindows
+            )
+            let occluders = world.cabinEnv.coversWindows ? [] : world.occludingWindowRects(intersecting: screen)
+            DesktopAtmosphere.fillParticles(
+                into: &atmosphereScratch,
+                env: world.cabinEnv,
+                time: world.t,
+                screen: screen,
+                accumulationSpans: spans,
+                occludingRects: occluders
+            )
+            for p in atmosphereScratch {
+                if let entry = atlas.spriteLookup(
+                    .atmosphere(p.spriteKey, isNight: p.isNight),
+                    { DesktopAtmosphere.spriteRows(for: p.spriteKey) },
+                    { DesktopAtmosphere.spritePalette(for: p.spriteKey, isNight: p.isNight) },
+                    false,
+                    { .white },
+                    false,
+                    0,
+                    nil
+                ) {
+                    let dest = CGRect(
+                        x: p.origin.x - screenOrigin.x - entry.padding * p.px,
+                        y: p.origin.y - screenOrigin.y - entry.padding * p.px,
+                        width: entry.logicalSize.width * p.px,
+                        height: entry.logicalSize.height * p.px
+                    )
+                    spriteBatch.appendTexturedQuad(
+                        destRect: dest,
+                        uvRect: entry.uvRect,
+                        tint: SIMD4<Float>(1, 1, 1, p.opacity)
+                    )
+                }
+            }
+        }
+
+        // 1. Mini Cabin + Sleep Zzz
+        let cabinBounds = CGRect(origin: world.nestPos, size: CGSize(width: world.nestW, height: world.nestH))
+            .insetBy(dx: -8, dy: -12)
+        if screen.intersects(cabinBounds) {
+            appendCabin(world: world, screenOrigin: screenOrigin, scale: scale, atlas: atlas)
+        }
+
+        // 2. Nest hover/toast tag
+        if let tagText = resolveNestTag(world: world) {
+            appendNestTag(tagText, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
+        }
+
+        // 3. Active desktop pets (depth-sorted) + level 3+ crowns
+        world.fillSortedActivePets(into: &activeScratch)
+        for p in activeScratch {
+            let region = p.rect.insetBy(dx: -12, dy: -max(10, p.h * 0.14 + 10)).integral
+            guard screen.intersects(region) else { continue }
+            appendPet(p, world: world, screenOrigin: screenOrigin, scale: scale, atlas: atlas)
+        }
+
+        // 4. Particles
+        for p in activeScratch {
+            for q in p.particles {
+                let bounds = CGRect(x: q.x - 3, y: q.y - 3, width: 20, height: 20)
+                guard screen.intersects(bounds) else { continue }
+                appendParticle(q, screenOrigin: screenOrigin, atlas: atlas)
+            }
+        }
+
+        // 5. Speech bubbles
+        for p in activeScratch where world.radialMenuPet !== p {
+            if let text = p.bubble {
+                appendBubble(text, over: p, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
+            }
+        }
+
+        // 6. Right-click radial menu
+        if let menuPet = world.radialMenuPet, world.radialProgress > 0.02 {
+            appendRadialMenu(for: menuPet, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
+        }
+
+        return spriteBatch.frameSignature ^ (uiBatch.frameSignature &* 0x9E37_79B9_7F4A_7C15)
+    }
+
+    private mutating func appendCabin(
+        world: PetWorld,
+        screenOrigin: CGPoint,
+        scale: CGFloat,
+        atlas: DesktopAtlasProvider
+    ) {
+        let nx = world.nestPos.x
+        let ny = world.nestPos.y
+        let draggingNearNest = world.dragPet.map { world.nestDropRect.contains(CGPoint(x: $0.cx, y: $0.cy)) } ?? false
+        let highlighted = world.hoveredNest || draggingNearNest
+        let liftY: CGFloat = world.hoveredNest ? 2.0 : 0
+        let origin = CGPoint(x: nx.rounded(), y: (ny + liftY).rounded())
+        let glow = 0.5 + 0.5 * sin(world.t * 2.2)
+        let steps = Self.cabinGlowSteps
+        let step = highlighted ? steps + 1 : Int((Double(steps) * glow).rounded())
+
+        let env = world.cabinEnv
+        if let entry = atlas.spriteLookup(
+            .cabin(step: step, weather: env.weather, isNight: env.isNight),
+            { PortalArtwork.rows(for: env.weather) },
+            {
+                PortalArtwork.palette(
+                    hovered: highlighted,
+                    glow: CGFloat(min(step, steps)) / CGFloat(steps),
+                    weather: env.weather,
+                    isNight: env.isNight
+                )
+            },
+            true,
+            { highlighted ? Self.cabinHoverOutlineColor : NSColor.white },
+            true,
+            0,
+            nil
+        ) {
+            let px = PortalArtwork.pixel
+            let dest = CGRect(
+                x: origin.x - screenOrigin.x - entry.padding * px,
+                y: origin.y - screenOrigin.y - entry.padding * px,
+                width: entry.logicalSize.width * px,
+                height: entry.logicalSize.height * px
+            )
+            spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+        }
+
+        if env.weather != .sunny {
+            let fps = PortalArtwork.weatherFPS(for: env.weather)
+            let frame = Int(floor(world.t * fps)) % PortalArtwork.weatherFrameCount
+            if let wEntry = atlas.spriteLookup(
+                .cabinWeather(kind: env.weather, frame: frame, isNight: env.isNight),
+                { PortalArtwork.weatherOverlayRows(kind: env.weather, frame: frame) ?? [] },
+                { PortalArtwork.weatherOverlayPalette(kind: env.weather, isNight: env.isNight) },
+                false,
+                { .white },
+                false,
+                0,
+                nil
+            ) {
+                let px = PortalArtwork.pixel
+                let dest = CGRect(
+                    x: origin.x - 4 * px - screenOrigin.x - wEntry.padding * px,
+                    y: origin.y - 2 * px - screenOrigin.y - wEntry.padding * px,
+                    width: wEntry.logicalSize.width * px,
+                    height: wEntry.logicalSize.height * px
+                )
+                spriteBatch.appendTexturedQuad(destRect: dest, uvRect: wEntry.uvRect)
+            }
+        }
+
+        if world.showsCabinEncounterAlert && !highlighted {
+            let bob = (CGFloat(sin(world.t * 4.2) * 2.0) * 2).rounded() / 2
+            let alertPt = CGPoint(
+                x: nx + world.nestW - 14,
+                y: ((ny + world.nestH - 4 + bob) * scale).rounded() / scale
+            )
+            if let entry = atlas.spriteLookup(
+                .cabinAlert,
+                { Sprites.encounterAlert },
+                { Sprites.encounterAlertPalette },
+                true,
+                { .white },
+                true,
+                0,
+                nil
+            ) {
+                let px: CGFloat = 1.65
+                let dest = CGRect(
+                    x: alertPt.x - screenOrigin.x - entry.padding * px,
+                    y: alertPt.y - screenOrigin.y - entry.padding * px,
+                    width: entry.logicalSize.width * px,
+                    height: entry.logicalSize.height * px
+                )
+                spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+            }
+        } else if world.pets.contains(where: { $0.inNest }) && !highlighted && world.nestToast == nil {
+            let bob = (CGFloat(sin(world.t * 2.1) * 1.5) * 2).rounded() / 2
+            let zzzPt = CGPoint(
+                x: nx + world.nestW - 6,
+                y: ((ny + world.nestH - 4 + bob) * scale).rounded() / scale
+            )
+            if let entry = atlas.spriteLookup(
+                .cabinZzz,
+                { Sprites.zzz },
+                { Self.cabinZzzPalette },
+                true,
+                { Self.cabinZzzOutlineColor },
+                false,
+                0,
+                nil
+            ) {
+                let px: CGFloat = 1.05
+                let dest = CGRect(
+                    x: zzzPt.x - screenOrigin.x - entry.padding * px,
+                    y: zzzPt.y - screenOrigin.y - entry.padding * px,
+                    width: entry.logicalSize.width * px,
+                    height: entry.logicalSize.height * px
+                )
+                spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+            }
+        }
+    }
+
+    private mutating func appendPet(
+        _ p: Pet,
+        world: PetWorld,
+        screenOrigin: CGPoint,
+        scale: CGFloat,
+        atlas: DesktopAtlasProvider
+    ) {
+        let snapshot = PetRenderSnapshot(pet: p, world: world, scale: scale, quantizeSleepBreath: true)
+        let override: (Character) -> NSColor? = { $0 == "_" ? snapshot.cursorColor : nil }
+
+        if let entry = atlas.spriteLookup(
+            snapshot.atlasKey,
+            { snapshot.makeRows() },
+            { snapshot.sprite.palette },
+            false,
+            { .white },
+            false,
+            0,
+            override
+        ) {
+            let dest = CGRect(
+                x: snapshot.drawOrigin.x - screenOrigin.x - entry.padding * snapshot.px * snapshot.scaleX,
+                y: snapshot.drawOrigin.y - screenOrigin.y - entry.padding * snapshot.px * snapshot.scaleY,
+                width: entry.logicalSize.width * snapshot.px * snapshot.scaleX,
+                height: entry.logicalSize.height * snapshot.px * snapshot.scaleY
+            )
+            spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+        }
+
+        if let crownOrigin = snapshot.crownOrigin,
+           let crownEntry = atlas.spriteLookup(.crown, { Sprites.crown }, { Self.crownPalette }, false, { .white }, false, 0, nil) {
+            let cpx = snapshot.px * 0.6
+            let dest = CGRect(
+                x: crownOrigin.x - screenOrigin.x - crownEntry.padding * cpx,
+                y: crownOrigin.y - screenOrigin.y - crownEntry.padding * cpx,
+                width: crownEntry.logicalSize.width * cpx,
+                height: crownEntry.logicalSize.height * cpx
+            )
+            spriteBatch.appendTexturedQuad(destRect: dest, uvRect: crownEntry.uvRect)
+        }
+
+        if let badgeLayout = snapshot.badgeLayout,
+           let art = badgeLayout.badge.artwork,
+           let badgeEntry = atlas.spriteLookup(
+               .badge(badgeLayout.badge),
+               { art.rows },
+               { art.palette },
+               false,
+               { .white },
+               false,
+               0,
+               nil
+           ) {
+            let bpx = badgeLayout.px
+            let dest = CGRect(
+                x: badgeLayout.origin.x - screenOrigin.x - badgeEntry.padding * bpx,
+                y: badgeLayout.origin.y - screenOrigin.y - badgeEntry.padding * bpx,
+                width: badgeEntry.logicalSize.width * bpx,
+                height: badgeEntry.logicalSize.height * bpx
+            )
+            spriteBatch.appendTexturedQuad(destRect: dest, uvRect: badgeEntry.uvRect)
+        }
+    }
+
+    private mutating func appendParticle(
+        _ q: Particle,
+        screenOrigin: CGPoint,
+        atlas: DesktopAtlasProvider
+    ) {
+        let a = Float(min(1, max(0, q.life)))
+        let px: CGFloat
+        let rows: () -> [String]
+        let palette: () -> [Character: NSColor]
+        let outline: Bool
+        let outlineColor: () -> NSColor
+
+        switch q.kind {
+        case .heart:
+            px = 2.2; rows = { Sprites.heart }; palette = { Self.heartPalette }; outline = false; outlineColor = { .white }
+        case .anger:
+            px = 2.0; rows = { Sprites.anger }; palette = { Self.angerPalette }; outline = true; outlineColor = { .white }
+        case .star:
+            px = 2.2; rows = { Sprites.star }; palette = { Self.starPalette }; outline = false; outlineColor = { .white }
+        case .sweat:
+            px = 2.0; rows = { Sprites.sweat }; palette = { Self.sweatPalette }; outline = false; outlineColor = { .white }
+        case .zzz:
+            px = 1.9; rows = { Sprites.zzz }; palette = { Self.zzzPalette }; outline = true; outlineColor = { Self.zzzOutlineColor }
+        }
+
+        if let entry = atlas.spriteLookup(.particle(q.kind), rows, palette, outline, outlineColor, false, 0, nil) {
+            let dest = CGRect(
+                x: q.x - screenOrigin.x - entry.padding * px,
+                y: q.y - screenOrigin.y - entry.padding * px,
+                width: entry.logicalSize.width * px,
+                height: entry.logicalSize.height * px
+            )
+            spriteBatch.appendTexturedQuad(
+                destRect: dest,
+                uvRect: entry.uvRect,
+                tint: SIMD4<Float>(1, 1, 1, a)
+            )
+        }
+    }
+
+    private func resolveNestTag(world: PetWorld) -> String? {
+        if let dragPet = world.dragPet, world.nestDropRect.contains(CGPoint(x: dragPet.cx, y: dragPet.cy)) {
+            return "🏠 松手送回宠物空间休息（不关软件）"
+        }
+        if let toast = world.nestToast { return toast }
+        guard world.hoveredNest else { return nil }
+        if world.showsCabinEncounterAlert {
+            return "✨ 发现 \(world.wildEncounterCount) 只新伙伴！点击前往图鉴偶遇"
+        }
+        let sleepers = world.pets.reduce(0) { $0 + ($1.inNest ? 1 : 0) }
+        let weatherLabel = world.cabinEnv.weather.label
+        return sleepers == 0 ? "🏠 打开宠物空间（全员都在桌面 · \(weatherLabel)）"
+            : "🏠 打开宠物空间（屋内 \(sleepers) 只 · \(weatherLabel)）"
+    }
+
+    private mutating func appendNestTag(
+        _ text: String,
+        world: PetWorld,
+        screenOrigin: CGPoint,
+        scale: CGFloat,
+        scaleKey: Int,
+        atlas: DesktopAtlasProvider
+    ) {
+        let s = world.screenContaining(world.nestPos)
+        let cx = world.nestPos.x + world.nestW / 2
+        let y = world.nestPos.y + world.nestH + 6
+        let measured = measuredText(kind: .nestTag, text: text, font: Self.tagFont, color: Self.tagTextColor)
+        let str = measured.attributed
+        let sz = measured.size
+        let w = sz.width + 12, h = sz.height + 6
+        let rx = min(max(s.minX + 4, cx - w / 2), s.maxX - w - 4)
+        let rect = CGRect(x: rx, y: y, width: w, height: h)
+        let pad: CGFloat = 2
+        let boxSize = CGSize(width: w + pad * 2, height: h + pad * 2)
+
+        if let entry = atlas.uiLookup(.nestTag(text: text, scale: scaleKey), boxSize, scale, { ctx in
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            let localRect = CGRect(x: pad, y: pad, width: w, height: h)
+            let p = NSBezierPath(roundedRect: localRect, xRadius: 5, yRadius: 5)
+            Self.tagBgColor.setFill(); p.fill()
+            Self.cabinHoverOutlineColor.setStroke(); p.lineWidth = 1; p.stroke()
+            str.draw(at: CGPoint(x: localRect.minX + 6, y: localRect.minY + 3))
+            NSGraphicsContext.restoreGraphicsState()
+        }) {
+            let dest = CGRect(
+                x: rect.minX - screenOrigin.x - pad,
+                y: rect.minY - screenOrigin.y - pad,
+                width: entry.logicalSize.width,
+                height: entry.logicalSize.height
+            )
+            uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+        }
+    }
+
+    private mutating func appendBubble(
+        _ text: String,
+        over p: Pet,
+        world: PetWorld,
+        screenOrigin: CGPoint,
+        scale: CGFloat,
+        scaleKey: Int,
+        atlas: DesktopAtlasProvider
+    ) {
+        let cur = world.screenContaining(CGPoint(x: p.cx, y: p.cy))
+        let measured = measuredText(kind: .bubble, text: text, font: Self.bubbleFont, color: NSColor.black)
+        let str = measured.attributed
+        let textSize = measured.size
+        let size = CGSize(width: textSize.width + 14, height: textSize.height + 8)
+        let x = min(max(cur.minX + 4, p.cx - size.width / 2), cur.maxX - size.width - 4)
+        let anchorY = p.surface == .ceiling ? (p.y - size.height - 6) : (p.top + (p.stage >= 3 ? 14 : 8))
+        let y = min(max(cur.minY + 4, anchorY), cur.maxY - size.height - 4)
+        let rx = (x * scale).rounded() / scale
+        let ry = (y * scale).rounded() / scale
+        let pad = Self.bubblePadding
+        let boxSize = CGSize(width: size.width + pad * 2, height: size.height + pad * 2)
+
+        if let entry = atlas.uiLookup(.desktopBubble(text: text, scale: scaleKey), boxSize, scale, { ctx in
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            let localRect = CGRect(origin: CGPoint(x: pad, y: pad), size: size)
+            let path = NSBezierPath(roundedRect: localRect, xRadius: 4, yRadius: 4)
+            NSColor.white.setFill(); path.fill()
+            NSColor.black.setStroke(); path.lineWidth = 2; path.stroke()
+            str.draw(at: CGPoint(x: localRect.minX + 7, y: localRect.minY + 4))
+            NSGraphicsContext.restoreGraphicsState()
+        }) {
+            let dest = CGRect(
+                x: rx - screenOrigin.x - pad,
+                y: ry - screenOrigin.y - pad,
+                width: entry.logicalSize.width,
+                height: entry.logicalSize.height
+            )
+            uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+        }
+    }
+
+    private mutating func appendRadialMenu(
+        for p: Pet,
+        world: PetWorld,
+        screenOrigin: CGPoint,
+        scale: CGFloat,
+        scaleKey: Int,
+        atlas: DesktopAtlasProvider
+    ) {
+        let alpha = Float(min(1, world.radialProgress * 1.35))
+        let screen = world.screenContaining(CGPoint(x: p.cx, y: p.cy))
+        let buttons = world.radialButtons(for: p)
+        let px = PetRadialArtwork.pixel
+        let gridSpan = PetRadialArtwork.buttonSize
+
+        // 1. Badge
+        let badgeText = "\(p.def.name) · Lv.\(p.level)"
+        let measuredBadge = measuredText(kind: .radialBadge, text: badgeText, font: Self.badgeFont, color: NSColor.white)
+        let badgeStr = measuredBadge.attributed
+        let bSz = measuredBadge.size
+        let bw = ceil(bSz.width) + 14
+        let bh: CGFloat = 20
+        let onCeiling = p.surface == .ceiling || p.top > screen.maxY - 96
+        var brx = min(max(screen.minX + 6, p.cx - bw / 2), screen.maxX - bw - 6)
+        var bry = onCeiling ? (p.y - bh - 6) : (p.top + (p.stage >= 3 ? 14 : 6))
+        bry = min(max(screen.minY + 6, bry), screen.maxY - bh - 6)
+        brx = brx.rounded(); bry = bry.rounded()
+        let badgePad: CGFloat = 3
+        let badgeBox = CGSize(width: bw + badgePad * 2, height: bh + badgePad * 2)
+
+        if let entry = atlas.uiLookup(.radialBadge(text: badgeText, scale: scaleKey), badgeBox, scale, { ctx in
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            let r = CGRect(x: badgePad, y: badgePad, width: bw, height: bh)
+            let outer = NSBezierPath(roundedRect: r.insetBy(dx: -2, dy: -2), xRadius: 6, yRadius: 6)
+            NSColor.white.setFill(); outer.fill()
+            let inner = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4)
+            Self.radialBadgeInnerColor.setFill(); inner.fill()
+            Self.radialBadgeStrokeColor.setStroke(); inner.lineWidth = 1.5; inner.stroke()
+            badgeStr.draw(at: CGPoint(x: r.minX + 7, y: r.minY + (r.height - bSz.height) / 2))
+            NSGraphicsContext.restoreGraphicsState()
+        }) {
+            let dest = CGRect(
+                x: brx - screenOrigin.x - badgePad,
+                y: bry - screenOrigin.y - badgePad,
+                width: entry.logicalSize.width,
+                height: entry.logicalSize.height
+            )
+            uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect, tint: SIMD4<Float>(1, 1, 1, alpha))
+        }
+
+        // 2. Buttons
+        var hoveredButton: PetRadialButton?
+        let glowColor = Self.radialHoverGlowVector
+        for btn in buttons {
+            let isHovered = world.hoveredRadialAction == btn.action
+            let isPressed = world.pressedRadialAction == btn.action && isHovered
+            if isHovered { hoveredButton = btn }
+
+            let liftY: CGFloat = isPressed ? -1.5 : (isHovered ? 3.0 : 0)
+            let ox = (btn.center.x - gridSpan / 2).rounded()
+            let oy = (btn.center.y - gridSpan / 2 + liftY).rounded()
+
+            if isHovered && !isPressed {
+                let glowRect = CGRect(
+                    x: ox - px * 2 - screenOrigin.x,
+                    y: oy - px * 2 - screenOrigin.y,
+                    width: gridSpan + px * 4,
+                    height: gridSpan + px * 4
+                )
+                spriteBatch.appendRoundedRect(
+                    destRect: glowRect,
+                    color: SIMD4<Float>(glowColor.x, glowColor.y, glowColor.z, glowColor.w * alpha),
+                    cornerRadius: 10
+                )
+            }
+
+            if let entry = atlas.spriteLookup(
+                .radialButton(btn.action, hovered: isHovered, pressed: isPressed),
+                { PetRadialArtwork.rows(for: btn.action) },
+                { PetRadialArtwork.palette(for: btn.action, hovered: isHovered, pressed: isPressed) },
+                true,
+                { PetRadialArtwork.outlineColor(hovered: isHovered && !isPressed) },
+                true,
+                0,
+                nil
+            ) {
+                let dest = CGRect(
+                    x: ox - screenOrigin.x - entry.padding * px,
+                    y: oy - screenOrigin.y - entry.padding * px,
+                    width: entry.logicalSize.width * px,
+                    height: entry.logicalSize.height * px
+                )
+                spriteBatch.appendTexturedQuad(
+                    destRect: dest,
+                    uvRect: entry.uvRect,
+                    tint: SIMD4<Float>(1, 1, 1, alpha)
+                )
+            }
+        }
+
+        // 3. Tooltip
+        if let hovered = hoveredButton {
+            let measuredTip = measuredText(
+                kind: .radialTooltip,
+                text: hovered.title,
+                font: Self.tooltipFont,
+                color: Self.radialBadgeStrokeColor
+            )
+            let tipStr = measuredTip.attributed
+            let tSz = measuredTip.size
+            let tw = ceil(tSz.width) + 14
+            let th: CGFloat = 22
+            var tx = min(max(screen.minX + 6, hovered.center.x - tw / 2), screen.maxX - tw - 6)
+            var ty = hovered.rect.maxY + 8
+            if ty + th > screen.maxY - 6 { ty = hovered.rect.minY - th - 6 }
+            ty = min(max(screen.minY + 6, ty), screen.maxY - th - 6)
+            tx = tx.rounded(); ty = ty.rounded()
+            let tipPad: CGFloat = 3
+            let tipBox = CGSize(width: tw + tipPad * 2, height: th + tipPad * 2)
+
+            if let entry = atlas.uiLookup(.radialTooltip(text: hovered.title, scale: scaleKey), tipBox, scale, { ctx in
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                let r = CGRect(x: tipPad, y: tipPad, width: tw, height: th)
+                let outer = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: 5, yRadius: 5)
+                NSColor.white.setFill(); outer.fill()
+                let path = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4)
+                NSColor.white.setFill(); path.fill()
+                Self.radialBadgeStrokeColor.setStroke(); path.lineWidth = 2; path.stroke()
+                tipStr.draw(at: CGPoint(x: r.minX + 7, y: r.minY + (r.height - tSz.height) / 2))
+                NSGraphicsContext.restoreGraphicsState()
+            }) {
+                let dest = CGRect(
+                    x: tx - screenOrigin.x - tipPad,
+                    y: ty - screenOrigin.y - tipPad,
+                    width: entry.logicalSize.width,
+                    height: entry.logicalSize.height
+                )
+                uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect, tint: SIMD4<Float>(1, 1, 1, alpha))
+            }
+        }
+    }
+}
+
+struct DesktopTileCoord: Hashable {
+    let col: Int
+    let row: Int
+}
+
+/// Pure-Swift spatial tile binner for sparse `256×256` desktop `CAMetalLayer` tiles.
+struct DesktopTileBinner {
+    static let tileSize: CGFloat = 256
+    private static let fnvOffsetBasis: UInt64 = 14_695_981_039_346_656_037
+    private static let fnvPrime: UInt64 = 1_099_511_628_211
+
+    struct TileContent {
+        let frame: CGRect
+        var sprites: [SpriteInstance] = []
+        var uis: [SpriteInstance] = []
+        var signature: UInt64 = fnvOffsetBasis
+    }
+
+    private(set) var tiles: [DesktopTileCoord: TileContent] = [:]
+
+    mutating func bin(
+        sprites: [SpriteInstance],
+        uis: [SpriteInstance],
+        viewportSize: CGSize
+    ) -> [DesktopTileCoord: TileContent] {
+        tiles.removeAll(keepingCapacity: true)
+        guard viewportSize.width > 0, viewportSize.height > 0 else { return tiles }
+        let viewportRect = CGRect(origin: .zero, size: viewportSize)
+
+        for inst in sprites {
+            appendInstance(inst, isUI: false, viewportRect: viewportRect, viewportSize: viewportSize)
+        }
+        for inst in uis {
+            appendInstance(inst, isUI: true, viewportRect: viewportRect, viewportSize: viewportSize)
+        }
+
+        for coord in tiles.keys {
+            if var tile = tiles[coord] {
+                tile.signature = (tile.signature ^ UInt64(tile.sprites.count)) &* Self.fnvPrime
+                tile.signature = (tile.signature ^ UInt64(tile.uis.count)) &* Self.fnvPrime
+                tiles[coord] = tile
+            }
+        }
+        return tiles
+    }
+
+    private mutating func appendInstance(
+        _ inst: SpriteInstance,
+        isUI: Bool,
+        viewportRect: CGRect,
+        viewportSize: CGSize
+    ) {
+        let rect = CGRect(
+            x: CGFloat(inst.destRect.x),
+            y: CGFloat(inst.destRect.y),
+            width: CGFloat(inst.destRect.z),
+            height: CGFloat(inst.destRect.w)
+        )
+        let clipped = rect.intersection(viewportRect)
+        guard !clipped.isEmpty else { return }
+
+        let ts = Self.tileSize
+        let minCol = max(0, Int(floor(clipped.minX / ts)))
+        let maxCol = max(minCol, Int(ceil(clipped.maxX / ts)) - 1)
+        let minRow = max(0, Int(floor(clipped.minY / ts)))
+        let maxRow = max(minRow, Int(ceil(clipped.maxY / ts)) - 1)
+
+        for row in minRow...maxRow {
+            let ty = CGFloat(row) * ts
+            let th = min(ts, viewportSize.height - ty)
+            guard th > 0 else { continue }
+            for col in minCol...maxCol {
+                let tx = CGFloat(col) * ts
+                let tw = min(ts, viewportSize.width - tx)
+                guard tw > 0 else { continue }
+
+                let coord = DesktopTileCoord(col: col, row: row)
+                var local = inst
+                local.destRect.x -= Float(tx)
+                local.destRect.y -= Float(ty)
+
+                var entry = tiles[coord] ?? TileContent(frame: CGRect(x: tx, y: ty, width: tw, height: th))
+                if isUI {
+                    entry.uis.append(local)
+                } else {
+                    entry.sprites.append(local)
+                }
+                entry.signature = Self.mix(entry.signature, instance: local)
+                tiles[coord] = entry
+            }
+        }
+    }
+
+    @inline(__always)
+    private static func mix(_ h: UInt64, instance: SpriteInstance) -> UInt64 {
+        var sig = h
+        sig = mix4(sig, instance.destRect)
+        sig = mix4(sig, instance.uvRect)
+        sig = mix4(sig, instance.tint)
+        sig = mix4(sig, instance.flags)
+        return sig
+    }
+
+    @inline(__always)
+    private static func mix4(_ h: UInt64, _ v: SIMD4<Float>) -> UInt64 {
+        var sig = h
+        sig = (sig ^ UInt64(v.x.bitPattern)) &* fnvPrime
+        sig = (sig ^ UInt64(v.y.bitPattern)) &* fnvPrime
+        sig = (sig ^ UInt64(v.z.bitPattern)) &* fnvPrime
+        sig = (sig ^ UInt64(v.w.bitPattern)) &* fnvPrime
+        return sig
+    }
+}
+
+/// GPU-accelerated transparent desktop overlay using sparse `256×256` `CAMetalLayer` tiles.
+final class MetalOverlayView: NSView, DesktopOverlayPresenting {
+    var overlayView: NSView { self }
+
+    private final class TileSlot {
+        let layer: CAMetalLayer
+        var lastSignature: UInt64 = 0
+        var lastDrawableSize: CGSize = .zero
+        var hasPresented = false
+
+        init(device: MTLDevice) {
+            let ml = CAMetalLayer()
+            ml.device = device
+            ml.pixelFormat = .bgra8Unorm
+            ml.isOpaque = false
+            ml.backgroundColor = NSColor.clear.cgColor
+            ml.framebufferOnly = true
+            ml.maximumDrawableCount = 2
+            ml.presentsWithTransaction = false
+            self.layer = ml
+        }
+    }
+
+    private let world: PetWorld
+    private let screenOrigin: CGPoint
+    private let engine: MetalEngine
+    private let atlasProvider: DesktopAtlasProvider
+    private var batcher = DesktopSceneBatcher()
+    private var binner = DesktopTileBinner()
+    private var activeTiles: [DesktopTileCoord: TileSlot] = [:]
+    private var localPassScratch: [MetalTileRenderPass] = []
+    private var cursorTrackingArea: NSTrackingArea?
+
+    init(frame: NSRect, world: PetWorld, screenOrigin: CGPoint, engine: MetalEngine) {
+        self.world = world
+        self.screenOrigin = screenOrigin
+        self.engine = engine
+        self.atlasProvider = .live(engine: engine)
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    override func makeBackingLayer() -> CALayer {
+        let l = CALayer()
+        l.isOpaque = false
+        l.backgroundColor = NSColor.clear.cgColor
+        return l
+    }
+
+    override var isFlipped: Bool { false }
+    override var isOpaque: Bool { false }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {}
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func applyDesktopCursor() {
+        guard window?.ignoresMouseEvents == false || world.isDragging else { return }
+        world.desiredDesktopCursor.nsCursor.set()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let cursorTrackingArea { removeTrackingArea(cursorTrackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        cursorTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { applyDesktopCursor() }
+    override func mouseMoved(with event: NSEvent) { applyDesktopCursor() }
+
+    override func mouseDown(with e: NSEvent) {
+        world.handleMouseDown(globalPt: NSEvent.mouseLocation)
+        applyDesktopCursor()
+    }
+
+    override func mouseDragged(with e: NSEvent) {
+        world.handleMouseDragged(globalPt: NSEvent.mouseLocation)
+        applyDesktopCursor()
+    }
+
+    override func mouseUp(with e: NSEvent) {
+        world.handleMouseUp(globalPt: NSEvent.mouseLocation)
+        applyDesktopCursor()
+    }
+
+    override func rightMouseDown(with e: NSEvent) {
+        world.handleRightMouseDown(globalPt: NSEvent.mouseLocation)
+        applyDesktopCursor()
+    }
+
+    func renderFrame() {
+        localPassScratch.removeAll(keepingCapacity: true)
+        collectTilePasses(into: &localPassScratch)
+        if !localPassScratch.isEmpty {
+            engine.renderTilePasses(localPassScratch)
+        }
+    }
+
+    func collectTilePasses(into passes: inout [MetalTileRenderPass]) {
+        guard bounds.width > 0, bounds.height > 0, let rootLayer = layer else { return }
+        let scale = window?.backingScaleFactor ?? 2
+        _ = batcher.buildFrame(
+            world: world,
+            screenOrigin: screenOrigin,
+            viewportSize: bounds.size,
+            backingScale: scale,
+            atlas: atlasProvider
+        )
+        let binned = binner.bin(
+            sprites: batcher.spriteBatch.instances,
+            uis: batcher.uiBatch.instances,
+            viewportSize: bounds.size
+        )
+
+        var beganTransaction = false
+        func ensureTransaction() {
+            if !beganTransaction {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                beganTransaction = true
+            }
+        }
+        defer {
+            if beganTransaction {
+                CATransaction.commit()
+            }
+        }
+
+        for coord in activeTiles.keys where binned[coord] == nil {
+            ensureTransaction()
+            activeTiles.removeValue(forKey: coord)?.layer.removeFromSuperlayer()
+        }
+
+        for (coord, content) in binned {
+            let slot: TileSlot
+            if let existing = activeTiles[coord] {
+                slot = existing
+            } else {
+                ensureTransaction()
+                let created = TileSlot(device: engine.device)
+                created.layer.frame = content.frame
+                rootLayer.addSublayer(created.layer)
+                activeTiles[coord] = created
+                slot = created
+            }
+
+            let ml = slot.layer
+            if ml.frame != content.frame {
+                ensureTransaction()
+                ml.frame = content.frame
+            }
+            if ml.contentsScale != scale {
+                ensureTransaction()
+                ml.contentsScale = scale
+            }
+            let targetSize = CGSize(
+                width: max(1, (content.frame.width * scale).rounded()),
+                height: max(1, (content.frame.height * scale).rounded())
+            )
+            if ml.drawableSize != targetSize {
+                ensureTransaction()
+                ml.drawableSize = targetSize
+                slot.hasPresented = false
+            }
+
+            if slot.hasPresented && slot.lastSignature == content.signature && ml.drawableSize == slot.lastDrawableSize {
+                continue
+            }
+
+            guard let drawable = ml.nextDrawable() else { continue }
+            let viewport = ViewportUniforms(
+                viewportSize: SIMD2<Float>(Float(content.frame.width), Float(content.frame.height)),
+                backingScale: Float(scale),
+                time: Float(world.t)
+            )
+            passes.append(MetalTileRenderPass(
+                drawable: drawable,
+                spriteInstances: content.sprites,
+                uiInstances: content.uis,
+                viewport: viewport
+            ))
+            slot.lastSignature = content.signature
+            slot.lastDrawableSize = ml.drawableSize
+            slot.hasPresented = true
+        }
+    }
+}

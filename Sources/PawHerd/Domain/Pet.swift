@@ -1,0 +1,293 @@
+import AppKit
+
+enum PetState {
+    case idle
+    case walk
+    case sleep
+    case fall
+    case climbWindow      // 窗口上移时手脚并用往上爬升
+    case returningToNest  // 软件关闭后小跑回右下角窝里
+    case drag
+
+    var usesLocomotionFrames: Bool {
+        self == .walk || self == .climbWindow || self == .returningToNest
+    }
+}
+
+enum BorderSurface: CaseIterable {
+    case floor
+    case leftWall
+    case rightWall
+    case ceiling
+
+    var isWall: Bool { self == .leftWall || self == .rightWall }
+}
+
+enum PresenceMode: String {
+    case auto        // 默认：软件运行则在桌面，软件关闭则回窝睡觉
+    case forceOut    // 仅叫出来溜达（不启动软件，常驻桌面）
+    case forceSleep  // 强制回窝睡觉（软件运行中也待在窝里免打扰）
+}
+
+enum ParticleKind: Equatable {
+    case heart, anger, star, sweat, zzz
+}
+
+struct Particle {
+    var x: CGFloat, y: CGFloat, vx: CGFloat, vy: CGFloat, life: CGFloat
+    var kind: ParticleKind = .heart
+}
+
+final class Pet {
+    let def: AgentDef
+    var personality: PetPersonality
+    var stats = AgentStats() {
+        didSet { refreshTimeDerived(now: Date()) }
+    }
+    var level = 1
+    var capturedAt: Date? = nil {
+        didSet { refreshTimeDerived(now: Date()) }
+    }
+    var growthXP: Int = 0
+    var activeDays: Int = 0
+    var isForegroundActive: Bool = false {
+        didSet { if isForegroundActive != oldValue { refreshTimeDerived(now: Date()) } }
+    }
+    private(set) var hunger: HungerState = .skinny
+    private(set) var working: Bool = false
+
+    // 全局屏幕坐标（NSScreen 坐标系）
+    var x: CGFloat = 0, y: CGFloat = 0
+    var vx: CGFloat = 0, vy: CGFloat = 0
+    var dx: CGFloat = 0
+    // 在 floor/ceiling 为左右方向(±1)，在 leftWall/rightWall 为上下方向(±1)。
+    var facing: CGFloat = 1 {
+        didSet { if facing != oldValue { resetMotionFrame() } }
+    }
+    var walkSpeed: CGFloat = 42
+
+    var state: PetState = .fall {
+        didSet {
+            if state != oldValue { resetMotionFrame() }
+            if state != .returningToNest { nestRoute = nil }
+            if state != .fall { fallCanGrabWall = false }
+        }
+    }
+    var activity: PetActivity = .idle
+    var activityDuration: Double = 0
+    var activityFacing: CGFloat = 1
+    var surface: BorderSurface = .floor {
+        didSet { if surface != oldValue { resetMotionFrame() } }
+    }
+    var windowGrip: WindowGrip?
+    var edgeLeap: EdgeLeap?
+    var fallCanGrabWall = false
+    var nextEdgeLeapAt: Double = 0
+    var climbTargetY: CGFloat = 0
+    var stateTimer: Double = 0
+    var animTimer: Double = 0
+    var frame = 0
+    var blinkTimer = Double.random(in: 2...5)
+    var blinking = false
+    var meetCooldown: Double = 0
+
+    // 宠物窝与进程在线状态
+    var inNest: Bool = false
+    var nestRoute: NestRoute?
+    var appRunning: Bool = true
+    var wakeGraceUntil: Date = .distantPast
+    var mode: PresenceMode = .auto
+
+    var bubble: String?
+    var bubbleTimer: Double = 0
+    weak var standingOn: Pet?
+    var stackLoad = 0
+    var compression: CGFloat = 0
+    // 摸头揉扁状态、弹簧回弹与随机情绪参数
+    var petSquish: CGFloat = 0
+    var petSquishVel: CGFloat = 0
+    var pettingTimer: Double = 0
+    var petHoldDuration: Double = 0
+    var petPatience: Double = 3.6
+    var petCooldown: Double = 0
+    var petSprintTimer: Double = 0
+    var petSprintSpeedMul: CGFloat = 1
+    var petShyLookBack = false
+    var petTickleJumps = 0
+    var petTickleShakeTimer: Double = 0
+    var petRollResolved = false
+    var petRubAccum: CGFloat = 0
+    var petLastRubDir: CGFloat = 0
+    var petHeartCooldown: Double = 0
+    var petQuipCooldown: Double = 0
+    var sleepZzzTimer: Double = 0.6
+    // 左键戳一戳专属反应状态
+    var pokeComboCount = 0
+    var lastPokeTime: Double = -10
+    var pokeSpinTimer: Double = 0
+    var pokeSpinFlipTimer: Double = 0
+    var pokeFaintTimer: Double = 0
+    var pokeStartledLook = false
+    var particles: [Particle] = []
+
+    init(def: AgentDef) {
+        self.def = def
+        self.personality = def.defaultPersonality
+        if let raw = UserDefaults.standard.string(forKey: "pawherd.mode.\(def.id)"),
+           let saved = PresenceMode(rawValue: raw) {
+            self.mode = saved
+        }
+        refreshTimeDerived(now: Date())
+    }
+
+    func refreshTimeDerived(now: Date) {
+        let hasActivity = stats.sessions > 0 || stats.activeSeconds >= 60
+        if !hasActivity {
+            if let capturedAt, now.timeIntervalSince(capturedAt) < 86400 {
+                hunger = .normal
+            } else {
+                hunger = .skinny
+            }
+        } else {
+            let idle = now.timeIntervalSince(stats.lastActive)
+            if idle > 3 * 86400 {
+                if let capturedAt, now.timeIntervalSince(capturedAt) < 86400 {
+                    hunger = .normal
+                } else {
+                    hunger = .skinny
+                }
+            } else if idle < 86400 && (stats.tokens > 0 || stats.recent24hSeconds >= 1200) {
+                hunger = .chubby
+            } else {
+                hunger = .normal
+            }
+        }
+        working = isForegroundActive || now.timeIntervalSince(stats.lastActive) < 120
+    }
+
+    func updateParticles(_ dt: CGFloat) {
+        guard !particles.isEmpty else { return }
+        var writeIdx = 0
+        for i in 0..<particles.count {
+            var q = particles[i]
+            q.x += q.vx * dt
+            q.y += q.vy * dt
+            q.life -= dt
+            if q.life > 0 {
+                particles[writeIdx] = q
+                writeIdx += 1
+            }
+        }
+        if writeIdx < particles.count {
+            particles.removeSubrange(writeIdx..<particles.count)
+        }
+    }
+
+    private func resetMotionFrame() {
+        animTimer = 0
+        frame = 0
+    }
+
+    func setMode(_ newMode: PresenceMode) {
+        mode = newMode
+        if newMode == .auto {
+            UserDefaults.standard.removeObject(forKey: "pawherd.mode.\(def.id)")
+        } else {
+            UserDefaults.standard.set(newMode.rawValue, forKey: "pawherd.mode.\(def.id)")
+        }
+    }
+
+    var hungerLabel: String {
+        switch hunger {
+        case .chubby: return "圆润饱满"
+        case .normal: return "体型标准"
+        case .skinny: return "饿瘦了🥺"
+        }
+    }
+
+    var variant: SpriteVariant { def.sprite.variant(hunger) }
+    var stage: Int { level < 5 ? 0 : level < 12 ? 1 : level < 25 ? 2 : 3 }
+    /// 桌面渲染统一锁定 0.5pt 步长（在 2× Retina 下严格对应 2px / 3px / 4px 物理像素），消除非整数倍率锯齿
+    private static let stagePixels: [CGFloat] = [1.0, 1.5, 2.0, 2.0]
+    var px: CGFloat { Self.stagePixels[stage] / def.sprite.pixelDensity }
+    var spriteW: CGFloat { CGFloat(variant.width) * px }
+    var spriteH: CGFloat { CGFloat(variant.height) * px }
+
+    private var effectiveSquish: CGFloat { min(0.36, max(-0.08, compression + petSquish)) }
+    var w: CGFloat { spriteW * (1 + effectiveSquish * 0.42) }
+    var h: CGFloat { spriteH * (1 - effectiveSquish) }
+
+    var cx: CGFloat { x + w / 2 }
+    var cy: CGFloat { y + h / 2 }
+    var top: CGFloat { y + h }
+    var rect: CGRect { CGRect(x: x, y: y, width: w, height: h) }
+    var grounded: Bool { (state == .idle || state == .walk || state == .sleep) && surface == .floor }
+    var isBeingPetted: Bool { pettingTimer > 0 }
+    var isFainting: Bool { pokeFaintTimer > 0 }
+
+    func resetPetting() {
+        pettingTimer = 0
+        petHoldDuration = 0
+        petRubAccum = 0
+        petLastRubDir = 0
+        petRollResolved = false
+        pokeFaintTimer = 0
+        pokeSpinTimer = 0
+        pokeStartledLook = false
+    }
+    var activityProgress: CGFloat {
+        guard activityDuration > 0 else { return 0 }
+        return CGFloat(min(1, max(0, 1 - stateTimer / activityDuration)))
+    }
+
+    func say(_ text: String, _ dur: Double = 2.5) {
+        bubble = text
+        bubbleTimer = dur
+    }
+
+    func hearts(_ n: Int = 3) { emit(.heart, count: n) }
+
+    func emit(_ kind: ParticleKind, count: Int = 2) {
+        for _ in 0..<count {
+            let vx: CGFloat
+            let vy: CGFloat
+            let life: CGFloat
+            switch kind {
+            case .zzz:
+                vx = .random(in: 6...16)
+                vy = .random(in: 18...30)
+                life = 1.6
+            case .anger:
+                vx = .random(in: -22...22)
+                vy = .random(in: 38...68)
+                life = 1.1
+            case .sweat:
+                vx = facing >= 0 ? .random(in: 10...24) : .random(in: -24 ... -10)
+                vy = .random(in: 15...35)
+                life = 1.0
+            case .star:
+                vx = .random(in: -38...38)
+                vy = .random(in: 55...95)
+                life = 1.1
+            case .heart:
+                vx = .random(in: -24...24)
+                vy = .random(in: 45...85)
+                life = 1.2
+            }
+            particles.append(Particle(x: cx + .random(in: -12...12), y: top + 4,
+                                      vx: vx, vy: vy, life: life, kind: kind))
+        }
+    }
+
+    func isSupported(by o: Pet) -> Bool {
+        var p = standingOn
+        while let q = p { if q === o { return true }; p = q.standingOn }
+        return false
+    }
+
+    var depth: Int {
+        var d = 0, p = standingOn
+        while let q = p, d < 20 { d += 1; p = q.standingOn }
+        return d
+    }
+}

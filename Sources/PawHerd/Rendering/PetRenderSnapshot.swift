@@ -1,0 +1,149 @@
+import AppKit
+
+/// Shared cache key for CPU/CALayer pet sprite bitmaps.
+struct PetSpriteKey: Hashable {
+    let petID: String
+    let hunger: HungerState
+    let surface: BorderSurface
+    let facingPositive: Bool
+    let isHeldPose: Bool
+    let frame: Int
+    let resting: Bool
+    let sitting: Bool
+    let eyesClosed: Bool
+    let cursorDimmed: Bool
+}
+
+/// Shared visual state snapshot for a desktop pet across all three overlay backends
+/// (`SpriteLayerOverlayView`, `PetView`, and `MetalOverlayView`).
+struct PetRenderSnapshot {
+    let sprite: Sprite
+    let variant: SpriteVariant
+    let surface: BorderSurface
+    let facing: CGFloat
+    let motionFrame: Int?
+    let heldFrame: Int?
+    let eyesClosed: Bool
+    let cursorDimmed: Bool
+    let isSittingSleep: Bool
+    let usesRestFrame: Bool
+    let restScale: CGFloat
+    let drawOrigin: CGPoint
+    let scaleX: CGFloat
+    let scaleY: CGFloat
+    let px: CGFloat
+    let crownOrigin: CGPoint?
+    let badgeLayout: PixelGeneSynthesizer.FloatingBadgeLayout?
+    let spriteKey: PetSpriteKey
+    let atlasKey: MetalEngine.AtlasPetKey
+
+    var cursorColor: NSColor? {
+        cursorDimmed ? sprite.dimmedCursorColor : nil
+    }
+
+    init(pet p: Pet, world: PetWorld, scale: CGFloat, quantizeSleepBreath: Bool = true) {
+        let sp = p.def.sprite
+        let v = p.variant
+        let surface = p.surface
+        let facing = p.facing
+        let usesMotion = p.state.usesLocomotionFrames && (p.state != .returningToNest || p.vx != 0)
+        let frame = usesMotion ? p.frame : nil
+        let heldFrame = world.heldFrame(for: p)
+        let eyesClosed = p.blinking || p.state == .sleep || p.isBeingPetted || p.isFainting
+
+        var cursorDimmed = false
+        if sp.dimmedCursorColor != nil {
+            let period = p.working ? 0.62 : 1.45
+            cursorDimmed = p.state == .sleep || world.t.truncatingRemainder(dividingBy: period) >= period * 0.78
+        }
+
+        let isSittingSleep = heldFrame == nil && p.state == .sleep && p.surface == .floor && !p.isBeingPetted && !p.isFainting
+        let usesRestFrame = heldFrame == nil && !isSittingSleep && !p.isBeingPetted && !p.isFainting
+            && abs(p.petSquish) < 0.01 && v.resting != nil && p.state == .idle && p.activity == .idle
+            && p.stackLoad == 0 && p.standingOn == nil && p.compression == 0 && p.surface == .floor
+            && world.t.truncatingRemainder(dividingBy: 3.4) > 2.4
+
+        let restScale: CGFloat
+        if heldFrame != nil || usesRestFrame {
+            restScale = 1
+        } else if p.surface == .floor && p.standingOn == nil && p.stackLoad == 0 && p.compression == 0
+                    && (p.state == .idle || p.state == .sleep) {
+            if p.state == .sleep && !p.isBeingPetted {
+                let rawWave = 0.5 + 0.5 * sin(world.t * 2.1)
+                let breath = quantizeSleepBreath ? (Double(8) * rawWave).rounded() / 8.0 : rawWave
+                restScale = 1 - 0.035 * CGFloat(breath)
+            } else if p.activity == .stretch {
+                restScale = 1 + 0.14 * sin(.pi * p.activityProgress)
+            } else {
+                restScale = 1
+            }
+        } else {
+            restScale = 1
+        }
+
+        let tickleShake: CGFloat = p.petTickleShakeTimer > 0 ? CGFloat(sin(world.t * 48) * 2.2) : 0
+        let scaleX = p.w / p.spriteW
+        let scaleY = p.h / p.spriteH * restScale
+        let ceilingLift: CGFloat = (surface == .ceiling && heldFrame == nil) ? CGFloat(v.ceilingGripRow) * p.px * scaleY : 0
+        let safeScale = max(1, scale)
+        let drawX = ((p.x + tickleShake) * safeScale).rounded() / safeScale
+        let drawY = ((p.y + ceilingLift) * safeScale).rounded() / safeScale
+
+        self.sprite = sp
+        self.variant = v
+        self.surface = surface
+        self.facing = facing
+        self.motionFrame = frame
+        self.heldFrame = heldFrame
+        self.eyesClosed = eyesClosed
+        self.cursorDimmed = cursorDimmed
+        self.isSittingSleep = isSittingSleep
+        self.usesRestFrame = usesRestFrame
+        self.restScale = restScale
+        self.drawOrigin = CGPoint(x: drawX, y: drawY)
+        self.scaleX = scaleX
+        self.scaleY = scaleY
+        self.px = p.px
+        self.crownOrigin = p.stage >= 3 && surface == .floor
+            ? CGPoint(x: p.cx - 2.5 * p.px * 0.6, y: p.y + p.h * restScale + 2)
+            : nil
+        self.badgeLayout = PixelGeneSynthesizer.floatingBadgeLayout(for: p, restScale: restScale, time: world.t)
+        self.spriteKey = PetSpriteKey(
+            petID: p.def.id,
+            hunger: p.hunger,
+            surface: surface,
+            facingPositive: facing >= 0,
+            isHeldPose: heldFrame != nil,
+            frame: heldFrame ?? frame ?? -1,
+            resting: usesRestFrame,
+            sitting: isSittingSleep,
+            eyesClosed: eyesClosed,
+            cursorDimmed: cursorDimmed
+        )
+        self.atlasKey = .pet(
+            id: p.def.id,
+            hunger: p.hunger,
+            surface: surface,
+            facingPositive: facing >= 0,
+            isHeld: heldFrame != nil,
+            frame: heldFrame ?? frame ?? -1,
+            resting: usesRestFrame,
+            sitting: isSittingSleep,
+            eyesClosed: eyesClosed,
+            cursorDimmed: cursorDimmed,
+            outlined: true
+        )
+    }
+
+    func makeRows() -> [String] {
+        heldFrame.map { variant.heldRows(near: surface, frame: $0, eyesClosed: eyesClosed) }
+            ?? variant.rows(
+                surface: surface,
+                facing: facing,
+                frame: motionFrame,
+                resting: usesRestFrame,
+                sitting: isSittingSleep,
+                eyesClosed: eyesClosed
+            )
+    }
+}

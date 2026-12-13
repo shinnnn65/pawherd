@@ -1,0 +1,757 @@
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let world = PetWorld()
+    var panels: [NSPanel] = []
+    var overlayViews: [any DesktopOverlayPresenting] = []
+    var status: NSStatusItem!
+    let scanner = AgentScanner()
+    let usageTracker = AppUsageTracker()
+    let rosterStore = PetRosterStore()
+    let scanQueue = DispatchQueue(label: "pawherd.scan", qos: .utility)
+    var lastTick = CACurrentMediaTime()
+    var runtimeCheckTimer = 0.0
+    private var latestAgentSnapshots: [(AgentDef, AgentStats)] = []
+    private var displayClock: DisplayClock?
+    private var directoryWatcher: AgentDirectoryWatcher?
+    private var fallbackScanTimer: Timer?
+    private var mainWindow: MainWindowController?
+    private var globalDismissMonitor: Any?
+    private var localKeyMonitor: Any?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var systemSleeping = false
+    private var runningAppsSnapshot = AgentRuntime.RunningAppsSnapshot()
+    private var runningSnapshotRefreshTimer = 30.0
+    private var currentPaceTier: PetWorld.DesktopAnimationTier = .idle
+    private var paceStepDownDeadline: CFTimeInterval = 0
+    private var scanInFlight = false
+    private var pendingScanFull = false
+    private var pendingScanPaths: Set<String> = []
+    private var queuedFollowUpScan: DispatchWorkItem?
+    private var queuedActiveAppSync: DispatchWorkItem?
+    private var lastDesktopCursor: PetWorld.DesktopCursorKind?
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        AppearanceManager.shared.startObservingSystemAppearance()
+        world.refreshCabinEnvironment()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appearanceChanged),
+            name: AppearanceManager.didChangeNotification, object: nil
+        )
+        world.onModeChanged = { [weak self] in
+            self?.syncRunningStates(initial: false)
+            self?.rebuildMenu()
+        }
+        world.onNestArrival = { [weak self] in self?.rebuildMenu() }
+        world.onOpenPetSpace = { [weak self] in self?.showMainWindow(.pets) }
+        world.onOpenPetDexEncounters = { [weak self] in self?.showPetDexEncounters() }
+        world.wildEncounterCount = rosterStore.wildEncounters.count
+        world.wildEncounterAlertsEnabled = rosterStore.settings.wildEncounterAlertsEnabled
+        world.maxDesktopPets = rosterStore.settings.maxDesktopPets
+        rebuildScreenPanels()
+
+        // 监听显示器插拔、分辨率或排列变化，自动重建多屏穿透图层
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil
+        )
+
+        // 实时监听系统内 App 启动与退出、系统休眠与唤醒
+        let wsNC = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(wsNC.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.appsChanged() })
+        workspaceObservers.append(wsNC.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.appsChanged() })
+        workspaceObservers.append(wsNC.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.world.triggerWindowSyncBurst(duration: 0.9)
+        })
+        workspaceObservers.append(wsNC.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.systemSleeping = true
+            self?.displayClock?.setPace(.paused)
+        })
+        workspaceObservers.append(wsNC.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.systemSleeping = false
+            self.lastTick = CACurrentMediaTime()
+            self.updateDisplayClockPace()
+        })
+
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let paw = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "PawHerd")?
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
+        paw?.isTemplate = true
+        status.button?.image = paw
+        status.button?.imagePosition = .imageOnly
+        status.button?.setAccessibilityLabel("PawHerd")
+        status.button?.toolTip = "PawHerd"
+        rebuildMenu()
+
+        usageTracker.onActiveAppChanged = { [weak self] _ in
+            guard let self else { return }
+            self.queuedActiveAppSync?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.queuedActiveAppSync = nil
+                self.syncUsageStatsToPets()
+                self.evaluateWildEncounters()
+            }
+            self.queuedActiveAppSync = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+        }
+        usageTracker.start()
+
+        refreshStats(initial: true)
+        directoryWatcher = AgentDirectoryWatcher(roots: AgentScanner.watchableRoots()) { [weak self] paths in
+            self?.refreshStats(initial: false, changedPaths: paths)
+        }
+        let scan = Timer(timeInterval: 300, repeats: true) { [weak self] _ in self?.refreshStats(initial: false) }
+        scan.tolerance = 30
+        RunLoop.main.add(scan, forMode: .common)
+        fallbackScanTimer = scan
+
+        let clock = DisplayClock { [weak self] in self?.tick() }
+        displayClock = clock
+        updateDisplayClockPace()
+
+        // 点击菜单与宠物以外的任意位置（含其他 App）或按 Esc 时自动收起像素环形菜单
+        globalDismissMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
+            guard let self, self.world.radialMenuPet != nil else { return }
+            if e.type == .keyDown {
+                if e.keyCode == 53 { self.world.closeRadialMenu() }
+            } else if !self.world.isPointInRadialMenu(NSEvent.mouseLocation) {
+                self.world.closeRadialMenu()
+            }
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            if e.keyCode == 53, self?.world.radialMenuPet != nil {
+                self?.world.closeRadialMenu()
+                return nil
+            }
+            return e
+        }
+
+        if AutoUpdater.shared.autoCheckEnabled {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                guard AutoUpdater.shared.autoCheckEnabled else { return }
+                AutoUpdater.shared.checkForUpdates(silent: true)
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        usageTracker.stop()
+        displayClock?.stop()
+        directoryWatcher?.stop()
+        queuedFollowUpScan?.cancel()
+        queuedFollowUpScan = nil
+        queuedActiveAppSync?.cancel()
+        queuedActiveAppSync = nil
+        fallbackScanTimer?.invalidate()
+        if let globalDismissMonitor { NSEvent.removeMonitor(globalDismissMonitor) }
+        if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
+        let wsNC = NSWorkspace.shared.notificationCenter
+        for obs in workspaceObservers { wsNC.removeObserver(obs) }
+        workspaceObservers.removeAll()
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        ensureMainWindow()
+        mainWindow?.bringToFront()
+        return false
+    }
+
+    private func updateDisplayClockPace(now: CFTimeInterval = CACurrentMediaTime()) {
+        guard !systemSleeping else {
+            displayClock?.setPace(.paused)
+            return
+        }
+        var desired = world.desktopAnimationTier
+        if mainWindow?.isActivelyAnimatingRoom == true && desired < .medium {
+            desired = .medium
+        }
+        if desired >= currentPaceTier {
+            currentPaceTier = desired
+            paceStepDownDeadline = now + 1.5
+        } else if now >= paceStepDownDeadline {
+            currentPaceTier = desired
+            paceStepDownDeadline = now + 1.5
+        }
+
+        switch currentPaceTier {
+        case .high:
+            displayClock?.setPace(.vsync)
+        case .medium:
+            displayClock?.setPace(.lowPower(hz: 30))
+        case .low:
+            displayClock?.setPace(.lowPower(hz: 12))
+        case .idle:
+            displayClock?.setPace(.lowPower(hz: 4))
+        }
+    }
+
+    /// 为每块物理显示器创建一个独立的透明置顶面板，突破 macOS 单窗口不能跨 Space/屏幕的限制
+    func rebuildScreenPanels() {
+        panels.forEach { $0.orderOut(nil) }
+        panels.removeAll()
+        overlayViews.removeAll()
+        lastDesktopCursor = nil
+
+        let screens = NSScreen.screens
+        world.updateScreens(screens.map { $0.visibleFrame })
+
+        for s in screens {
+            let f = s.frame
+            let panel = NSPanel(contentRect: f, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.level = .floating
+            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+            panel.ignoresMouseEvents = true
+            panel.acceptsMouseMovedEvents = true
+            panel.hidesOnDeactivate = false
+
+            let v = SpriteLayerOverlayView(frame: NSRect(origin: .zero, size: f.size), world: world,
+                                           screenOrigin: f.origin)
+            panel.contentView = v.overlayView
+            panel.orderFrontRegardless()
+
+            panels.append(panel)
+            overlayViews.append(v)
+        }
+    }
+
+    @objc func screensChanged() {
+        rebuildScreenPanels()
+    }
+
+    @objc func appearanceChanged() {
+        world.refreshCabinEnvironment()
+        updateDisplayClockPace()
+        for v in overlayViews { v.renderFrame() }
+    }
+
+    @objc func appsChanged() {
+        runningAppsSnapshot = AgentRuntime.RunningAppsSnapshot()
+        syncRunningStates(initial: false)
+        rebuildMenu()
+        updateDisplayClockPace()
+    }
+
+    func tick() {
+        let now = CACurrentMediaTime()
+        let dt = min(0.05, now - lastTick)
+        lastTick = now
+
+        runtimeCheckTimer -= dt
+        if runtimeCheckTimer <= 0 {
+            runtimeCheckTimer = 3.0
+            world.refreshCabinEnvironment()
+            syncUsageStatsToPets()
+            evaluateWildEncounters()
+            let changed = syncRunningStates(initial: false)
+            if changed || mainWindow?.isShowingPets == true {
+                mainWindow?.refreshPets()
+            }
+        }
+
+        runningSnapshotRefreshTimer -= dt
+        if runningSnapshotRefreshTimer <= 0 {
+            runningSnapshotRefreshTimer = 30.0
+            scanQueue.async { [weak self] in
+                let apps = NSWorkspace.shared.runningApplications
+                let snap = AgentRuntime.RunningAppsSnapshot(applications: apps)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.runningAppsSnapshot = snap
+                    _ = self.syncRunningStates(initial: false)
+                }
+            }
+        }
+
+        let mouse = NSEvent.mouseLocation
+        world.updateHover(globalMouse: mouse)
+        let overMainWindow = mainWindow?.window.map { $0.isKeyWindow && $0.frame.contains(mouse) } ?? false
+        let ignore = !world.shouldCaptureMouse || (overMainWindow && !world.isDragging)
+        for panel in panels where panel.ignoresMouseEvents != ignore {
+            panel.ignoresMouseEvents = ignore
+        }
+        syncDesktopCursor(ignore: ignore, overMainWindow: overMainWindow)
+
+        world.tick(dt)
+        for v in overlayViews { v.renderFrame() }
+        mainWindow?.tickRoomIfVisible(now: now)
+        updateDisplayClockPace(now: now)
+    }
+
+    private func syncDesktopCursor(ignore: Bool, overMainWindow: Bool) {
+        if !ignore {
+            let desired = world.desiredDesktopCursor
+            if lastDesktopCursor != desired {
+                desired.nsCursor.set()
+                lastDesktopCursor = desired
+            }
+        } else if let prev = lastDesktopCursor {
+            lastDesktopCursor = nil
+            if !overMainWindow && prev != .arrow {
+                NSCursor.arrow.set()
+            }
+        }
+    }
+
+    func shouldBeOnDesktop(_ p: Pet, running: Bool, now: Date) -> Bool {
+        switch p.mode {
+        case .forceOut: return true
+        case .forceSleep: return false
+        case .auto: return running || now < p.wakeGraceUntil
+        }
+    }
+
+    @discardableResult
+    func syncRunningStates(initial: Bool) -> Bool {
+        let now = Date()
+        if initial {
+            runningAppsSnapshot = AgentRuntime.RunningAppsSnapshot()
+        }
+        let runningSnapshot = runningAppsSnapshot
+        var changed = false
+        for p in world.pets {
+            let running = runningSnapshot.isRunning(p.def, recentActive: p.stats.lastActive, now: now)
+            let prevRunning = p.appRunning
+            p.appRunning = running
+            let wantDesktop = shouldBeOnDesktop(p, running: running, now: now)
+
+            if initial {
+                if wantDesktop && (!p.inNest || world.reachedDesktopPetLimit == nil) {
+                    world.spawnOnDesktop(p)
+                } else {
+                    world.sendToNest(p, immediate: true)
+                }
+                changed = true
+            } else {
+                if wantDesktop && p.inNest {
+                    if world.reachedDesktopPetLimit == nil {
+                        world.spawnOnDesktop(p, nearNest: true)
+                        p.say("开工啦! \(p.def.name) 上线~", 3.0)
+                        p.hearts(3)
+                        changed = true
+                    }
+                } else if wantDesktop && p.state == .returningToNest {
+                    world.cancelNestReturn(p)
+                    changed = true
+                } else if !wantDesktop && !p.inNest && p.state != .returningToNest {
+                    world.sendToNest(p, immediate: false)
+                    changed = true
+                } else if running != prevRunning {
+                    changed = true
+                }
+            }
+        }
+        if initial && world.activePets.isEmpty, let first = world.pets.first {
+            world.spawnOnDesktop(first)
+            changed = true
+        }
+        if changed { rebuildMenu() }
+        return changed
+    }
+
+    func refreshStats(initial: Bool, changedPaths: [String]? = nil, completion: (() -> Void)? = nil) {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.refreshStats(initial: initial, changedPaths: changedPaths, completion: completion)
+            }
+            return
+        }
+
+        if scanInFlight {
+            if let changedPaths {
+                for p in changedPaths { pendingScanPaths.insert(p) }
+            } else {
+                pendingScanFull = true
+            }
+            if let completion { DispatchQueue.main.async(execute: completion) }
+            return
+        }
+
+        scanInFlight = true
+        queuedFollowUpScan?.cancel()
+        queuedFollowUpScan = nil
+        let targetPaths = initial ? nil : changedPaths
+
+        scanQueue.async { [weak self] in
+            guard let self else { return }
+            let results = self.scanner.scanInstalled(changedPaths: targetPaths)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.scanInFlight = false
+                self.apply(results, initial: initial)
+                self.directoryWatcher?.restart(watching: AgentScanner.watchableRoots())
+                self.updateDisplayClockPace()
+                completion?()
+
+                if self.pendingScanFull || !self.pendingScanPaths.isEmpty {
+                    let nextFull = self.pendingScanFull
+                    let nextPaths = nextFull ? nil : Array(self.pendingScanPaths)
+                    self.pendingScanFull = false
+                    self.pendingScanPaths.removeAll(keepingCapacity: true)
+                    let work = DispatchWorkItem { [weak self] in
+                        self?.refreshStats(initial: false, changedPaths: nextPaths)
+                    }
+                    self.queuedFollowUpScan = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
+                }
+            }
+        }
+    }
+
+    func syncUsageStatsToPets(now: Date = Date()) {
+        for pet in world.pets {
+            let usage = usageTracker.mergedUsage(forBundleIDs: pet.def.bundleIDs, now: now)
+            pet.isForegroundActive = usage.isForeground
+            var updated = pet.stats
+            updated.activeSeconds = usage.totalSeconds
+            updated.recent24hSeconds = usage.recent24hSeconds
+            updated.activationCount = usage.activationCount
+            updated.lastActive = max(updated.lastActive, usage.lastActive)
+            pet.stats = updated
+
+            let agentSnapshot = latestAgentSnapshots.first(where: { $0.0.id == pet.def.id })
+            let hasNewSession: Bool
+            if let agentSnapshot, let baseline = rosterStore.agentSessionBaselines[pet.def.id] {
+                hasNewSession = agentSnapshot.1.lastActive > baseline.addingTimeInterval(5)
+                    && Calendar.current.isDate(agentSnapshot.1.lastActive, inSameDayAs: now)
+            } else {
+                hasNewSession = false
+            }
+
+            let growth = rosterStore.creditGrowth(
+                for: pet.def.id,
+                todayActiveSeconds: usage.todaySeconds,
+                hasNewAgentSession: hasNewSession,
+                lastActiveAt: updated.lastActive,
+                now: now
+            )
+            syncPetFromProfile(pet)
+            if growth.didLevelUp && !pet.inNest {
+                pet.say("升级啦! Lv.\(pet.level)", 4)
+                pet.hearts(6)
+            }
+        }
+    }
+
+    func apply(_ results: [(AgentDef, AgentStats)], initial: Bool) {
+        let now = Date()
+        latestAgentSnapshots = results
+        if initial {
+            runningAppsSnapshot = AgentRuntime.RunningAppsSnapshot()
+        }
+        rosterStore.ensureStarterInitialized(
+            installedAgents: results,
+            installedApps: usageTracker.allRecords(),
+            now: now
+        )
+        rebuildPetsFromRoster(results: results, now: now)
+        evaluateWildEncounters(now: now)
+        if initial { syncRunningStates(initial: false) }
+        rebuildMenu()
+    }
+
+    private func rebuildPetsFromRoster(results: [(AgentDef, AgentStats)], now: Date) {
+        let runningSnapshot = runningAppsSnapshot
+        let agentStatsByID = Dictionary(uniqueKeysWithValues: results.map { ($0.0.id, $0.1) })
+        let sortedProfiles = rosterStore.captured.values.sorted { $0.capturedAt < $1.capturedAt }
+
+        for profile in sortedProfiles {
+            let def = rosterStore.agentDef(forProfile: profile)
+            let usage = usageTracker.mergedUsage(forBundleIDs: def.bundleIDs, now: now)
+            var stats = agentStatsByID[profile.id] ?? AgentStats()
+            stats.activeSeconds = usage.totalSeconds
+            stats.recent24hSeconds = usage.recent24hSeconds
+            stats.activationCount = usage.activationCount
+            stats.lastActive = max(stats.lastActive, usage.lastActive)
+
+            let pet: Pet
+            let isNew: Bool
+            if let existing = world.pets.first(where: { $0.def.id == def.id }) {
+                pet = existing
+                isNew = false
+            } else {
+                pet = Pet(def: def)
+                isNew = true
+            }
+            pet.isForegroundActive = usage.isForeground
+            pet.stats = stats
+
+            let hasNewSession: Bool
+            if let rawStats = agentStatsByID[profile.id],
+               let baseline = rosterStore.agentSessionBaselines[profile.id] {
+                hasNewSession = rawStats.lastActive > baseline.addingTimeInterval(5)
+                    && Calendar.current.isDate(rawStats.lastActive, inSameDayAs: now)
+            } else {
+                hasNewSession = false
+            }
+            let oldLevel = profile.level
+            let growth = rosterStore.creditGrowth(
+                for: profile.id,
+                todayActiveSeconds: usage.todaySeconds,
+                hasNewAgentSession: hasNewSession,
+                lastActiveAt: stats.lastActive,
+                now: now
+            )
+            syncPetFromProfile(pet)
+
+            if isNew {
+                let running = runningSnapshot.isRunning(def, recentActive: stats.lastActive, now: now)
+                pet.appRunning = running
+                if shouldBeOnDesktop(pet, running: running, now: now) && world.reachedDesktopPetLimit == nil {
+                    world.spawnOnDesktop(pet)
+                } else {
+                    world.sendToNest(pet, immediate: true)
+                }
+                world.pets.append(pet)
+            } else if growth.didLevelUp && oldLevel >= 1 && !pet.inNest {
+                pet.say("升级啦! Lv.\(pet.level)", 4)
+                pet.hearts(6)
+            }
+        }
+        world.wildEncounterCount = rosterStore.wildEncounters.count
+        world.wildEncounterAlertsEnabled = rosterStore.settings.wildEncounterAlertsEnabled
+        world.maxDesktopPets = rosterStore.settings.maxDesktopPets
+    }
+
+    private func syncPetFromProfile(_ pet: Pet) {
+        guard let profile = rosterStore.captured[pet.def.id] else { return }
+        pet.capturedAt = profile.capturedAt
+        pet.growthXP = profile.totalXP
+        pet.activeDays = profile.activeDays
+        pet.level = profile.level
+    }
+
+    private func evaluateWildEncounters(now: Date = Date()) {
+        let prevCount = rosterStore.wildEncounters.count
+        let newlyDiscovered = rosterStore.evaluateEncounters(
+            agentSnapshots: latestAgentSnapshots,
+            usageRecords: usageTracker.allRecords(),
+            now: now
+        )
+        world.wildEncounterCount = rosterStore.wildEncounters.count
+        world.wildEncounterAlertsEnabled = rosterStore.settings.wildEncounterAlertsEnabled
+        if let enc = newlyDiscovered {
+            if rosterStore.settings.wildEncounterAlertsEnabled {
+                world.showNestToast("✨ 发现野生 \(enc.appName)！点小木屋前往图鉴", duration: 10.0)
+            }
+            rebuildMenu()
+        } else if rosterStore.wildEncounters.count != prevCount {
+            rebuildMenu()
+        }
+    }
+
+    private func captureWildEncounter(_ enc: WildEncounter) {
+        let now = Date()
+        guard let profile = rosterStore.capture(id: enc.id, now: now) else { return }
+        let def = rosterStore.agentDef(forProfile: profile)
+        let usage = usageTracker.mergedUsage(forBundleIDs: def.bundleIDs, now: now)
+        var stats = latestAgentSnapshots.first(where: { $0.0.id == def.id })?.1 ?? AgentStats()
+        stats.activeSeconds = max(usage.totalSeconds, enc.activeSecondsAtEncounter)
+        stats.recent24hSeconds = usage.recent24hSeconds
+        stats.activationCount = usage.activationCount
+        stats.lastActive = max(stats.lastActive, max(usage.lastActive, now))
+
+        let pet = Pet(def: def)
+        pet.stats = stats
+        pet.appRunning = runningAppsSnapshot.isRunning(def, recentActive: stats.lastActive, now: now)
+        syncPetFromProfile(pet)
+
+        if let cap = world.reachedDesktopPetLimit {
+            world.sendToNest(pet, immediate: true)
+            world.showNestToast("✨ \(enc.appName) 已入住小木屋，桌面出行上限为 \(cap) 只", duration: 3.6)
+        } else {
+            world.spawnOnDesktop(pet, nearNest: true)
+            pet.say("加入大家庭啦! ♪", 3.4)
+            pet.hearts(5)
+            pet.emit(.star, count: 4)
+        }
+        world.pets.append(pet)
+        world.wildEncounterCount = rosterStore.wildEncounters.count
+        rebuildMenu()
+    }
+
+    private func skipWildEncounter(_ enc: WildEncounter) {
+        rosterStore.skip(id: enc.id)
+        world.wildEncounterCount = rosterStore.wildEncounters.count
+        rebuildMenu()
+    }
+
+    func rebuildMenu() {
+        mainWindow?.refreshPets()
+        let menu = NSMenu(title: "PawHerd")
+        menu.addItem(withTitle: "宠物空间…", action: #selector(showPetSpace), keyEquivalent: "").target = self
+        let dexTitle = rosterStore.wildEncounters.isEmpty
+            ? "宠物图鉴…"
+            : "宠物图鉴（偶遇 \(rosterStore.wildEncounters.count)）…"
+        menu.addItem(withTitle: dexTitle, action: #selector(showPetDex), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+
+        menu.addItem(withTitle: "全员出来溜达", action: #selector(letAllOut), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "全员回屋睡觉", action: #selector(sleepAllInNest), keyEquivalent: "").target = self
+        if world.pets.contains(where: { $0.mode != .auto }) {
+            menu.addItem(withTitle: "全员恢复自动跟随", action: #selector(resetAllAuto), keyEquivalent: "").target = self
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "桌面宠物重新集合", action: #selector(respawnAll), keyEquivalent: "r").target = self
+        menu.addItem(.separator())
+        #if DEBUG
+        let debugRoot = NSMenuItem(title: "🛠 Debug 调试", action: nil, keyEquivalent: "")
+        let debugMenu = NSMenu(title: "Debug")
+        debugMenu.addItem(withTitle: "一键触发随机偶遇", action: #selector(debugTriggerRandomEncounter), keyEquivalent: "").target = self
+        debugMenu.addItem(withTitle: "一键偶遇全部系统预置宠物", action: #selector(debugTriggerAllEncounters), keyEquivalent: "").target = self
+        debugMenu.addItem(withTitle: "全员 +1 活跃日 (+100 XP)", action: #selector(debugGrantActiveDayAll), keyEquivalent: "").target = self
+        debugMenu.addItem(withTitle: "重置图鉴（回到随机 1 只初始宠）", action: #selector(debugResetRoster), keyEquivalent: "").target = self
+        debugRoot.submenu = debugMenu
+        menu.addItem(debugRoot)
+        menu.addItem(.separator())
+        #endif
+        menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "退出 PawHerd", action: #selector(quit), keyEquivalent: "q").target = self
+        status.menu = menu
+    }
+
+    @objc func letAllOut() {
+        var reachedLimit: Int?
+        for p in world.pets {
+            if !p.inNest {
+                world.cancelNestReturn(p)
+                continue
+            }
+            if let limit = world.reachedDesktopPetLimit {
+                reachedLimit = limit
+                continue
+            }
+            if !p.appRunning { p.setMode(.forceOut) } else { p.setMode(.auto) }
+            world.spawnOnDesktop(p, nearNest: true)
+            p.say("出来放风咯~", 2.2)
+        }
+        world.nestExpanded = false
+        if let cap = reachedLimit {
+            world.showNestToast("桌面出行已达上限（\(cap) 只），其余伙伴留在小屋", duration: 3.4)
+        }
+        rebuildMenu()
+    }
+
+    @objc func sleepAllInNest() {
+        for p in world.pets {
+            p.setMode(p.appRunning ? .forceSleep : .auto)
+            p.wakeGraceUntil = .distantPast
+            if !p.inNest { world.sendToNest(p, immediate: false) }
+        }
+        rebuildMenu()
+    }
+
+    @objc func resetAllAuto() {
+        for p in world.pets { p.setMode(.auto) }
+        syncRunningStates(initial: false)
+        rebuildMenu()
+    }
+
+    @objc func toggleNest() {
+        if !world.sleepingPets.isEmpty { world.nestExpanded.toggle() }
+    }
+    @objc func respawnAll() { world.activePets.forEach { world.spawnOnDesktop($0) } }
+    @objc func showPetSpace() { showMainWindow(.pets) }
+    @objc func showPetDex() { showMainWindow(.dex) }
+    @objc func showSettings() { showMainWindow(.settings) }
+    @objc func quit() { NSApp.terminate(nil) }
+
+    @objc func showPetDexEncounters() {
+        ensureMainWindow()
+        mainWindow?.showPetDexEncounters()
+    }
+
+    private func ensureMainWindow() {
+        if mainWindow == nil {
+            let controller = MainWindowController(world: world, rosterStore: rosterStore) { [weak self] completion in
+                self?.refreshStats(initial: false, completion: completion)
+            }
+            controller.onCaptureEncounter = { [weak self] enc in
+                self?.captureWildEncounter(enc)
+            }
+            controller.onSkipEncounter = { [weak self] enc in
+                self?.skipWildEncounter(enc)
+            }
+            controller.onEncounterSettingsChanged = { [weak self] in
+                self?.rebuildMenu()
+            }
+            mainWindow = controller
+        }
+    }
+
+    private func showMainWindow(_ page: MainWindowController.Page) {
+        ensureMainWindow()
+        mainWindow?.syncRosterUI()
+        mainWindow?.show(page)
+    }
+
+    #if DEBUG
+    @objc private func debugTriggerRandomEncounter() {
+        if let enc = rosterStore.debugTriggerEncounter() {
+            world.wildEncounterCount = rosterStore.wildEncounters.count
+            world.showNestToast("🛠 [Debug] 发现野生 \(enc.appName)！点小木屋前往图鉴", duration: 6.0)
+            rebuildMenu()
+        }
+    }
+
+    @objc private func debugTriggerAllEncounters() {
+        let encounters = rosterStore.debugTriggerAllPredefinedEncounters()
+        world.wildEncounterCount = rosterStore.wildEncounters.count
+        let message = encounters.isEmpty
+            ? "🛠 [Debug] 所有尚未收录的系统预置宠物都已在偶遇列表中"
+            : "🛠 [Debug] 已将 \(encounters.count) 只系统预置宠物加入偶遇列表"
+        world.showNestToast(message, duration: 6.0)
+        rebuildMenu()
+    }
+
+    @objc private func debugGrantActiveDayAll() {
+        for p in world.pets {
+            let res = rosterStore.debugGrantActiveDay(for: p.def.id)
+            syncPetFromProfile(p)
+            if res.didLevelUp && !p.inNest {
+                p.say("升级啦! Lv.\(p.level)", 3.5)
+                p.hearts(6)
+            }
+        }
+        rebuildMenu()
+    }
+
+    @objc private func debugResetRoster() {
+        world.pets.removeAll()
+        rosterStore.debugResetToSingleStarter(
+            installedAgents: latestAgentSnapshots,
+            installedApps: usageTracker.allRecords()
+        )
+        rebuildPetsFromRoster(results: latestAgentSnapshots, now: Date())
+        syncRunningStates(initial: true)
+        rebuildMenu()
+    }
+    #endif
+}
+
+// MARK: - CLI 调试与离屏渲染入口
+
+if PreviewCommands.runIfRequested() {
+    exit(0)
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()

@@ -1,0 +1,992 @@
+import AppKit
+
+enum StackAction { case none, playOnly, launchApp }
+
+struct EdgeAttachment {
+    let edge: PetEdge
+    let position: CGFloat
+    let facing: CGFloat
+    let grip: WindowGrip?
+}
+
+struct SpatialGrid {
+    private static let cellSize: CGFloat = 128
+    private var buckets: [Int64: [Pet]] = [:]
+    private var usedKeys: [Int64] = []
+
+    mutating func rebuild(from pets: [Pet]) {
+        for k in usedKeys {
+            buckets[k]?.removeAll(keepingCapacity: true)
+        }
+        usedKeys.removeAll(keepingCapacity: true)
+        for p in pets {
+            let cx = Int32(floor(p.cx / Self.cellSize))
+            let cy = Int32(floor(p.cy / Self.cellSize))
+            let k = key(cx, cy)
+            if buckets[k]?.isEmpty ?? true {
+                usedKeys.append(k)
+            }
+            buckets[k, default: []].append(p)
+        }
+    }
+
+    func query(minX: CGFloat, maxX: CGFloat, minY: CGFloat, maxY: CGFloat, body: (Pet) -> Bool) {
+        let minCX = Int32(floor(minX / Self.cellSize))
+        let maxCX = Int32(floor(maxX / Self.cellSize))
+        let minCY = Int32(floor(minY / Self.cellSize))
+        let maxCY = Int32(floor(maxY / Self.cellSize))
+        guard minCX <= maxCX, minCY <= maxCY else { return }
+        for cy in minCY...maxCY {
+            for cx in minCX...maxCX {
+                guard let list = buckets[key(cx, cy)], !list.isEmpty else { continue }
+                for pet in list {
+                    if !body(pet) { return }
+                }
+            }
+        }
+    }
+
+    @inline(__always)
+    private func key(_ x: Int32, _ y: Int32) -> Int64 {
+        (Int64(x) << 32) | Int64(UInt32(bitPattern: y))
+    }
+}
+
+/// 跨显示器共享的物理与交互世界（全部采用 macOS 全局屏幕坐标系）。
+final class PetWorld {
+    typealias WindowFrames = [(id: Int, rect: CGRect)]
+
+    var pets: [Pet] = []
+    var visibleScreens: [CGRect] = []
+    var windows: [Int: WindowOutline] = [:]
+    let windowFrames: (() -> WindowFrames?)?
+    let windowQueryQueue = DispatchQueue(label: "pawherd.windows", qos: .userInitiated)
+    struct WindowAccumulationState {
+        var rect: CGRect
+        var isStageCard: Bool
+        var hasExposedTop: Bool
+        var startTime: Double
+        var lastMovedTime: Double?
+    }
+
+    var lastWindowQuery = -Double.infinity
+    var windowSyncBurstUntil: Double = -Double.infinity
+    var cachedWindowFrames: WindowFrames?
+    var cachedStageManagerIDs: Set<Int> = []
+    var transitioningWindowIDs: Set<Int> = []
+    var screenLayoutRevision = 0
+    var windowQueryInFlight = false
+    var snowAccumulationProgress: CGFloat = 0
+    var windowAccumulationStates: [Int: WindowAccumulationState] = [:]
+    let behavior: PetBehavior
+    var activeScratch: [Pet] = []
+    var spatialGrid = SpatialGrid()
+    var useSpatialGrid = false
+    private var nextTimeDerivedRefresh: Double = 0
+    var cachedHour: Int = Calendar.current.component(.hour, from: Date())
+    private var nextHourRefresh: Double = 0
+
+    var t: Double = 0
+
+    // 鼠标悬停与拖拽状态（全局坐标）
+    var hoveredPet: Pet?
+    var hoveredNest = false
+    var hoveredStackPet: Pet?
+    var hoveredStackAction: StackAction = .none
+    var radialMenuPet: Pet?
+    var radialProgress: CGFloat = 0
+    var hoveredRadialAction: PetRadialAction?
+    var pressedRadialAction: PetRadialAction?
+    var onModeChanged: (() -> Void)?
+    var onNestArrival: (() -> Void)?
+    var onOpenPetSpace: (() -> Void)?
+    var onOpenPetDexEncounters: (() -> Void)?
+    var wildEncounterCount: Int = 0
+    var wildEncounterAlertsEnabled: Bool = true
+    var maxDesktopPets: Int? = EncounterSettings.defaultMaxDesktopPets
+    var reachedDesktopPetLimit: Int? {
+        guard let limit = maxDesktopPets else { return nil }
+        return pets.lazy.filter { !$0.inNest }.count >= limit ? limit : nil
+    }
+    var showsCabinEncounterAlert: Bool { wildEncounterCount > 0 && wildEncounterAlertsEnabled }
+    var dragPet: Pet?
+    var grabStartedAt = 0.0
+    var dragOffset = CGPoint.zero
+    var dragFacing: CGFloat = 1
+    var downPoint = CGPoint.zero
+    var dragMoved = false
+    var samples: [(CGPoint, Double)] = []
+    var lastMousePos: CGPoint?
+
+    // 右下角宠物小窝状态
+    var nestPos = CGPoint(x: 1000, y: 0)
+    var nestUserMoved = false
+    var draggingNest = false
+    var nestDragOffset = CGPoint.zero
+    var nestExpanded = false
+    var expandProgress: CGFloat = 0
+    var nestToast: String?
+    var nestToastTimer: Double = 0
+
+    let stackCardW: CGFloat = 262
+    let stackCardH: CGFloat = 56
+    let stackGap: CGFloat = 6
+
+    struct CabinEnvironment: Equatable {
+        var weather: ResolvedWeather = .sunny
+        var isNight: Bool = false
+        var intensity: CGFloat = 1.0
+        var desktopAtmosphereEnabled: Bool = false
+        var coversWindows: Bool = false
+        var snowProgress: CGFloat = 1.0
+    }
+
+    var cabinEnv = CabinEnvironment()
+
+    func refreshCabinEnvironment() {
+        let mgr = AppearanceManager.shared
+        let isNight = mgr.isDark
+        let lighting = RoomTimeLighting.current(isDark: isNight)
+        let weather = lighting.weather.kind
+        let enabled = mgr.desktopAtmosphereEnabled
+        if enabled && weather == .snow {
+            if snowAccumulationProgress < 0.06 {
+                snowAccumulationProgress = 0.06
+            }
+        } else {
+            snowAccumulationProgress = 0
+            windowAccumulationStates.removeAll(keepingCapacity: true)
+        }
+        cabinEnv = CabinEnvironment(
+            weather: weather,
+            isNight: isNight,
+            intensity: lighting.weather.intensity,
+            desktopAtmosphereEnabled: enabled,
+            coversWindows: mgr.desktopWeatherWindowMode == .coverWindows,
+            snowProgress: (enabled && weather == .snow) ? snowAccumulationProgress : 0
+        )
+    }
+
+    func triggerWindowSyncBurst(duration: Double = 0.8) {
+        windowSyncBurstUntil = max(windowSyncBurstUntil, t + duration)
+    }
+
+    func syncWindowAccumulationStates() {
+        let activeIDs = Set(windows.keys)
+        for id in windowAccumulationStates.keys where !activeIDs.contains(id) {
+            windowAccumulationStates.removeValue(forKey: id)
+        }
+        for (id, outline) in windows {
+            let hasExposedTop = !(outline.exposed[.floor] ?? []).isEmpty
+            let isStageCard = outline.stageManagerTilt != nil
+            if var state = windowAccumulationStates[id] {
+                let movedSmall = abs(state.rect.minX - outline.rect.minX) > 4
+                    || abs(state.rect.maxY - outline.rect.maxY) > 4
+                    || abs(state.rect.width - outline.rect.width) > 4
+                    || abs(state.rect.height - outline.rect.height) > 4
+                let movedLarge = abs(state.rect.minX - outline.rect.minX) > 20
+                    || abs(state.rect.maxY - outline.rect.maxY) > 20
+                    || abs(state.rect.width - outline.rect.width) > 24
+                    || abs(state.rect.height - outline.rect.height) > 24
+                    || state.isStageCard != isStageCard
+                    || (!state.hasExposedTop && hasExposedTop)
+                    || transitioningWindowIDs.contains(id)
+                if movedSmall {
+                    state.lastMovedTime = t
+                }
+                if movedLarge {
+                    state.startTime = t
+                }
+                state.rect = outline.rect
+                state.isStageCard = isStageCard
+                state.hasExposedTop = hasExposedTop
+                windowAccumulationStates[id] = state
+            } else {
+                windowAccumulationStates[id] = WindowAccumulationState(
+                    rect: outline.rect,
+                    isStageCard: isStageCard,
+                    hasExposedTop: hasExposedTop,
+                    startTime: t,
+                    lastMovedTime: nil
+                )
+            }
+        }
+    }
+
+    func isWindowSettling(_ windowID: Int) -> Bool {
+        if transitioningWindowIDs.contains(windowID) { return true }
+        guard let lastMoved = windowAccumulationStates[windowID]?.lastMovedTime else { return false }
+        return (t - lastMoved) < 0.22
+    }
+
+    func windowSnowProgress(for windowID: Int) -> CGFloat {
+        let base = cabinEnv.snowProgress
+        guard let state = windowAccumulationStates[windowID] else {
+            return base
+        }
+        if t == 0 && state.startTime == 0 && base >= 0.99 {
+            return base
+        }
+        let age = max(0, t - state.startTime)
+        return min(base, CGFloat(0.06 + age / 40.0))
+    }
+
+    var nestW: CGFloat { CGFloat(PortalArtwork.width) * PortalArtwork.pixel }
+    var nestH: CGFloat { CGFloat(PortalArtwork.height) * PortalArtwork.pixel }
+    var nestContentH: CGFloat { nestH }
+    var nestHitRect: CGRect { CGRect(x: nestPos.x - 4, y: nestPos.y - 2, width: nestW + 8, height: nestContentH + 4) }
+    var nestDropRect: CGRect { CGRect(x: nestPos.x, y: nestPos.y, width: nestW, height: nestH + 12).insetBy(dx: -20, dy: -16) }
+
+    let gravity: CGFloat = 1400
+    let greetings = ["嗨!", "又是你!", "让一让~", "贴贴", "你 token 吃饱没?", "卷不动了"]
+    let workLines = ["敲代码中…", "⌨️⌨️⌨️", "思考中…", "改 bug 中", "全力输出!"]
+    let hungryLines = ["好饿…", "喂点 token 吧🥺", "饿扁了…", "好久没翻我牌子了"]
+    let pettingLines = ["呼噜呼噜~", "好舒服!", "再摸一会儿~", "被揉扁啦♡", "电量+10%"]
+    let angryLines = ["别摸啦! 要秃了!", "哼! 自己玩去!", "没空, 改 bug 呢!", "手拿开!"]
+    let tickleLines = ["哈哈哈好痒!", "停停停!", "别挠啦哈哈!"]
+    let sleepyPetLines = ["好舒服…睡着了…", "摸困了…zZz", "电量休眠中…"]
+    let shyLines = ["突、突然摸头干嘛…", "笨蛋…", "才没有开心呢!"]
+    let pokeHappyLines = ["嘿咻!", "干嘛呀~", "找我写代码?", "蹦跶!"]
+    let pokeStartleLines = ["哇! 吓我一跳!", "谁捅我?!", "吓死宝宝了!"]
+    let pokeSpinLines = ["看我托马斯回旋!", "接招!", "转圈圈~"]
+    let pokeFaintLines = ["HP -1…", "我死了…除非给 token", "被点穴了…"]
+    let pokeAngryLines = ["别戳啦! 要戳穿了!", "再戳收费了!", "哼! 别捅我!"]
+
+    var sleepingPets: [Pet] {
+        pets.filter { $0.inNest }.sorted {
+            if $0.level != $1.level { return $0.level > $1.level }
+            return $0.def.id < $1.def.id
+        }
+    }
+
+    var activePets: [Pet] { pets.filter { !$0.inNest } }
+
+    enum DesktopAnimationTier: Int, Comparable {
+        case idle = 0
+        case low = 1
+        case medium = 2
+        case high = 3
+
+        static func < (lhs: DesktopAnimationTier, rhs: DesktopAnimationTier) -> Bool {
+            lhs.rawValue < rhs.rawValue
+        }
+    }
+
+    var desktopAnimationTier: DesktopAnimationTier {
+        let radialAnimating = radialProgress > 0.001 && radialProgress < 0.999
+        let expandAnimating = expandProgress > 0.001 && expandProgress < 0.999
+        if isDragging || radialAnimating || expandAnimating {
+            return .high
+        }
+
+        var hasAnyDesktopPet = false
+        var hasMediumMotion = radialMenuPet != nil || nestExpanded || hoveredNest || draggingNest || nestToast != nil
+
+        for p in pets where !p.inNest {
+            hasAnyDesktopPet = true
+            if p.state == .fall || p.state == .drag || p.edgeLeap != nil
+                || p.petTickleShakeTimer > 0 || !p.particles.isEmpty
+                || abs(p.petSquish) > 0.01 || p.compression > 0.01 {
+                return .high
+            }
+            if p.state == .walk || p.state == .climbWindow || p.state == .returningToNest || p.activity == .stretch {
+                hasMediumMotion = true
+            }
+        }
+
+        var tier: DesktopAnimationTier
+        if hasMediumMotion {
+            tier = .medium
+        } else {
+            tier = (hasAnyDesktopPet || showsCabinEncounterAlert) ? .low : .idle
+        }
+
+        if cabinEnv.desktopAtmosphereEnabled {
+            let atmosphereFloor: DesktopAnimationTier = cabinEnv.weather == .sunny ? .low : .medium
+            if tier < atmosphereFloor { tier = atmosphereFloor }
+        }
+        return tier
+    }
+
+    var hasActiveDesktopAnimation: Bool {
+        pets.contains(where: { !$0.inNest })
+            || showsCabinEncounterAlert
+            || cabinEnv.desktopAtmosphereEnabled
+            || expandProgress > 0
+            || radialProgress > 0
+            || nestExpanded
+            || radialMenuPet != nil
+            || hoveredNest
+            || draggingNest
+            || nestToast != nil
+    }
+
+    func occludingWindowRects(intersecting screen: CGRect) -> [DesktopAtmosphere.WindowOccluder] {
+        guard !windows.isEmpty else { return [] }
+        return windows.values
+            .sorted { $0.id < $1.id }
+            .compactMap { window in
+                let clipped = window.rect.intersection(screen)
+                guard !clipped.isNull && clipped.width > 1 && clipped.height > 1 else { return nil }
+                return DesktopAtmosphere.WindowOccluder(
+                    bounds: clipped,
+                    fullRect: window.rect,
+                    tilt: window.stageManagerTilt
+                )
+            }
+    }
+
+    func atmosphereAccumulationSpans(
+        intersecting screen: CGRect,
+        coversWindows: Bool,
+        maxWindowSpans: Int = 8
+    ) -> [DesktopAtmosphere.AccumulationSpan] {
+        var result: [DesktopAtmosphere.AccumulationSpan] = []
+        let floorGrowthStep = DesktopAtmosphere.quantizedGrowthStep(cabinEnv.snowProgress)
+
+        // 1. 房屋所在的那一层（屏幕底部地面层，始终可积累；避让窗口模式下会扣除被窗口盖住的区间）
+        let floorStart = screen.minX + 2
+        let floorEnd = screen.maxX - 2
+        if floorEnd - floorStart >= 24 {
+            var floorSpans: [ClosedRange<CGFloat>] = [floorStart...floorEnd]
+            if !coversWindows {
+                let floorBandTop = screen.minY + 14
+                for w in windows.values.sorted(by: { $0.id < $1.id }) {
+                    guard w.rect.minY < floorBandTop && w.rect.maxY > screen.minY else { continue }
+                    let cutLo = w.rect.minX
+                    let cutHi = w.rect.maxX
+                    floorSpans = floorSpans.flatMap { seg -> [ClosedRange<CGFloat>] in
+                        guard cutLo < seg.upperBound && cutHi > seg.lowerBound else { return [seg] }
+                        var next: [ClosedRange<CGFloat>] = []
+                        if cutLo > seg.lowerBound { next.append(seg.lowerBound...cutLo) }
+                        if cutHi < seg.upperBound { next.append(cutHi...seg.upperBound) }
+                        return next
+                    }
+                }
+            }
+            for (idx, span) in floorSpans.enumerated() where span.upperBound - span.lowerBound >= 24 {
+                result.append(DesktopAtmosphere.AccumulationSpan(
+                    id: 10_000 + idx,
+                    startY: screen.minY,
+                    endY: screen.minY,
+                    range: span,
+                    isWindowTop: false,
+                    growthStep: floorGrowthStep
+                ))
+            }
+        }
+
+        // 2. 窗口顶部边缘：仅在「避让窗口（不路过窗口）」模式下作为积累层（支持台前调度斜边）
+        guard !coversWindows, maxWindowSpans > 0, !windows.isEmpty else {
+            return result
+        }
+        let minY = screen.minY + 24
+        let maxY = screen.maxY - 12
+        guard minY < maxY else { return result }
+
+        var candidates: [DesktopAtmosphere.AccumulationSpan] = []
+        for w in windows.values {
+            guard !isWindowSettling(w.id) else { continue }
+            guard let spans = w.exposed[.floor] else { continue }
+            let growthStep = DesktopAtmosphere.quantizedGrowthStep(windowSnowProgress(for: w.id))
+            for span in spans {
+                let lo = max(span.lowerBound + 6, screen.minX + 6)
+                let hi = min(span.upperBound - 6, screen.maxX - 6)
+                guard hi - lo >= 48 else { continue }
+                let startY = w.stageManagerTilt?.topY(atX: lo, in: w.rect) ?? w.rect.maxY
+                let endY = w.stageManagerTilt?.topY(atX: hi, in: w.rect) ?? w.rect.maxY
+                guard min(startY, endY) >= minY, max(startY, endY) <= maxY else { continue }
+                candidates.append(DesktopAtmosphere.AccumulationSpan(
+                    id: w.id,
+                    startY: startY,
+                    endY: endY,
+                    range: lo...hi,
+                    isWindowTop: true,
+                    growthStep: growthStep
+                ))
+            }
+        }
+        candidates.sort {
+            if $0.minY != $1.minY { return $0.minY > $1.minY }
+            if $0.range.lowerBound != $1.range.lowerBound { return $0.range.lowerBound < $1.range.lowerBound }
+            return $0.id < $1.id
+        }
+        result.append(contentsOf: candidates.prefix(maxWindowSpans))
+        return result
+    }
+
+    func fillSortedActivePets(into buffer: inout [Pet]) {
+        buffer.removeAll(keepingCapacity: true)
+        for p in pets where !p.inNest {
+            buffer.append(p)
+        }
+        if buffer.count > 1 {
+            buffer.sort { $0.depth < $1.depth }
+        }
+    }
+
+    func pickRandom(_ lines: [String]) -> String {
+        lines.randomElement() ?? ""
+    }
+
+    init(behavior: PetBehavior = PetBehavior(),
+         windowFrames: (() -> WindowFrames?)? = nil) {
+        self.behavior = behavior
+        self.windowFrames = windowFrames
+    }
+
+    // MARK: - 屏幕布局同步
+
+    func updateScreens(_ screens: [CGRect]) {
+        visibleScreens = screens.isEmpty ? [CGRect(x: 0, y: 0, width: 1440, height: 900)] : screens
+        screenLayoutRevision += 1
+        cachedWindowFrames = nil
+        lastWindowQuery = -.infinity
+        if !nestUserMoved, let primary = visibleScreens.first {
+            nestPos = CGPoint(x: primary.maxX - nestW - 28, y: primary.minY + 2)
+        } else {
+            let s = screenContaining(nestPos)
+            nestPos.x = min(max(s.minX + 12, nestPos.x), s.maxX - nestW - 12)
+            nestPos.y = s.minY + 2
+        }
+        // 防止显示器拔插后宠物悬在屏幕外
+        for p in activePets where p.state != .drag {
+            let anyContains = visibleScreens.contains { $0.insetBy(dx: -40, dy: -40).contains(CGPoint(x: p.cx, y: p.cy)) }
+            let returning = p.state == .returningToNest
+            if !anyContains {
+                spawnOnDesktop(p, nearNest: returning)
+                if returning { sendToNest(p, immediate: false) }
+            } else if returning {
+                p.nestRoute = nil
+            }
+        }
+    }
+
+    func screenContaining(_ pt: CGPoint) -> CGRect {
+        if let s = visibleScreens.first(where: { $0.contains(pt) }) { return s }
+        return visibleScreens.min(by: { distToRect(pt, $0) < distToRect(pt, $1) })
+            ?? visibleScreens.first
+            ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    }
+
+    private func distToRect(_ pt: CGPoint, _ r: CGRect) -> CGFloat {
+        let dx = max(r.minX - pt.x, 0, pt.x - r.maxX)
+        let dy = max(r.minY - pt.y, 0, pt.y - r.maxY)
+        return hypot(dx, dy)
+    }
+
+    // MARK: - 出窝与回窝生命周期
+
+    func spawnOnDesktop(_ p: Pet, nearNest: Bool = false) {
+        if dragPet === p { dragPet = nil }
+        p.inNest = false
+        p.surface = .floor
+        p.standingOn = nil
+        p.windowGrip = nil
+        p.edgeLeap = nil
+        p.fallCanGrabWall = false
+        p.compression = 0
+        p.petSquish = 0
+        p.petSquishVel = 0
+        p.resetPetting()
+        let fallbackScreen = visibleScreens.first ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let targetScreen = nearNest ? screenContaining(nestPos) : (visibleScreens.randomElement() ?? fallbackScreen)
+        if nearNest {
+            p.x = min(max(targetScreen.minX + 40, nestPos.x - .random(in: 60...320)), targetScreen.maxX - p.w - 40)
+            p.y = targetScreen.maxY - p.h - .random(in: 20...140)
+        } else {
+            p.x = .random(in: (targetScreen.minX + 40)...max(targetScreen.minX + 41, targetScreen.maxX - p.w - 40))
+            p.y = targetScreen.maxY - p.h - .random(in: 10...140)
+        }
+        p.vx = 0; p.vy = 0
+        p.state = .fall
+        p.facing = Bool.random() ? 1 : -1
+    }
+
+    func sendToNest(_ p: Pet, immediate: Bool) {
+        guard !p.inNest, immediate || p.state != .returningToNest else { return }
+        if dragPet === p { dragPet = nil }
+        if radialMenuPet === p { closeRadialMenu() }
+        p.petSquish = 0
+        p.petSquishVel = 0
+        p.resetPetting()
+        p.standingOn = nil
+        p.windowGrip = nil
+        p.edgeLeap = nil
+        // Release anyone standing on top of p
+        for o in activePets where o.standingOn === p {
+            startFall(o)
+        }
+        if immediate {
+            p.inNest = true
+            p.state = .sleep
+            p.bubble = nil
+            return
+        }
+        p.surface = .floor
+        p.vx = 0
+        p.vy = 0
+        p.state = .returningToNest
+        p.say("下班回窝咯~", 2.2)
+    }
+
+    func cancelNestReturn(_ p: Pet) {
+        guard p.state == .returningToNest else { return }
+        startFall(p)
+        p.bubble = nil
+    }
+
+    private func updateNestReturn(_ p: Pet, _ dt: CGFloat) {
+        let target = screenContaining(nestPos)
+        let destination = CGPoint(x: nestPos.x + nestW / 2, y: target.minY)
+        let position = CGPoint(x: p.cx, y: p.y)
+        if p.nestRoute?.destination != destination {
+            let source = screenContaining(CGPoint(x: p.cx, y: p.cy))
+            p.nestRoute = NestRoute(from: position, source: source, to: destination,
+                                    target: target, screens: visibleScreens)
+            p.vy = 0
+        }
+        guard let waypoint = p.nestRoute?.waypoints.first else {
+            p.vx = 0
+            p.vy = 0
+            p.inNest = true
+            p.state = .sleep
+            p.bubble = nil
+            onNestArrival?()
+            return
+        }
+
+        let dx = waypoint.x - position.x
+        let dy = waypoint.y - position.y
+        let distance = hypot(dx, dy)
+        let speed: CGFloat
+        if dx == 0 && dy < 0 {
+            speed = min(max(0, -p.vy) + gravity * p.def.gravity * dt, 850)
+        } else {
+            speed = 180
+        }
+        if distance <= speed * dt {
+            p.x = waypoint.x - p.w / 2
+            p.y = waypoint.y
+            p.nestRoute?.waypoints.removeFirst()
+            // Clear the previous leg's velocity when the next leg begins.
+            p.vy = 0
+        } else {
+            p.vy = dy / distance * speed
+            p.x += dx / distance * speed * dt
+            p.y += p.vy * dt
+        }
+        p.vx = dy == 0 && distance > 0 ? dx / distance * speed : 0
+        if dx != 0 { p.facing = dx < 0 ? -1 : 1 }
+    }
+
+    func showNestToast(_ message: String, duration: Double = 3.2) {
+        nestToast = message
+        nestToastTimer = duration
+    }
+
+    /// 仅把宠物从窝里叫出来在桌面溜达，不启动对应软件（遵守手动桌面出行上限，不做自动轮换）
+    @discardableResult
+    func letOutToPlay(_ p: Pet, from origin: CGPoint) -> Bool {
+        if p.inNest, let limit = reachedDesktopPetLimit {
+            nestExpanded = false
+            showNestToast("桌面出行已达上限（\(limit) 只），请先安排宠物回家", duration: 3.4)
+            return false
+        }
+        p.setMode(p.appRunning ? .auto : .forceOut)
+        p.inNest = false
+        p.surface = .floor
+        p.standingOn = nil
+        p.compression = 0
+        p.x = origin.x
+        p.y = origin.y
+        p.facing = -1
+        p.vx = .random(in: -210 ... -90)
+        p.vy = 400
+        p.state = .fall
+        p.hearts(3)
+        p.say("出来放风咯~（未启动软件）", 2.8)
+        nestExpanded = false
+        onModeChanged?()
+        return true
+    }
+
+    /// 唤醒宠物并同时启动对应软件
+    func wakeAndLaunch(_ p: Pet, from origin: CGPoint? = nil) {
+        p.setMode(.auto)
+        p.wakeGraceUntil = Date().addingTimeInterval(35)
+        AgentRuntime.launch(p.def)
+        guard p.inNest else {
+            p.say("正在启动 \(p.def.name)~", 3.0)
+            onModeChanged?()
+            return
+        }
+        if let limit = reachedDesktopPetLimit {
+            nestExpanded = false
+            showNestToast("正在启动 \(p.def.name)，桌面出行已达上限（\(limit) 只）", duration: 3.4)
+            onModeChanged?()
+            return
+        }
+        let origin = origin ?? CGPoint(x: nestPos.x, y: nestPos.y + 30)
+        p.inNest = false
+        p.appRunning = true
+        p.surface = .floor
+        p.standingOn = nil
+        p.compression = 0
+        p.x = origin.x
+        p.y = origin.y
+        p.facing = -1
+        p.vx = .random(in: -230 ... -100)
+        p.vy = 430
+        p.state = .fall
+        p.hearts(5)
+        p.say("醒啦！正在启动 \(p.def.name)~", 3.5)
+        nestExpanded = false
+        onModeChanged?()
+    }
+
+    /// 强制让桌面上的宠物回窝睡觉（不影响正在运行的软件）
+    func forceBackToNest(_ p: Pet, immediate: Bool = false) {
+        p.setMode(p.appRunning ? .forceSleep : .auto)
+        p.wakeGraceUntil = .distantPast
+        sendToNest(p, immediate: immediate)
+        if !immediate {
+            p.say("那我先回窝补觉啦~💤", 2.0)
+        }
+        onModeChanged?()
+    }
+
+    func restoreAutomaticPresence(_ p: Pet) {
+        p.setMode(.auto)
+        onModeChanged?()
+    }
+
+    // MARK: - 每帧更新
+
+    func tick(_ dt: Double) {
+        t += dt
+        if cabinEnv.desktopAtmosphereEnabled && cabinEnv.weather == .snow {
+            if snowAccumulationProgress < 0.06 {
+                snowAccumulationProgress = 0.06
+            } else {
+                snowAccumulationProgress = min(1.0, snowAccumulationProgress + CGFloat(dt) / 40.0)
+            }
+            cabinEnv.snowProgress = snowAccumulationProgress
+        } else if snowAccumulationProgress > 0 {
+            snowAccumulationProgress = max(0, snowAccumulationProgress - CGFloat(dt) / 8.0)
+            cabinEnv.snowProgress = snowAccumulationProgress
+        }
+        if t >= nextTimeDerivedRefresh {
+            nextTimeDerivedRefresh = t + 1.0
+            let now = Date()
+            for p in pets { p.refreshTimeDerived(now: now) }
+            if t >= nextHourRefresh {
+                nextHourRefresh = t + 60.0
+                cachedHour = Calendar.current.component(.hour, from: now)
+            }
+        }
+
+        fillSortedActivePets(into: &activeScratch)
+        let active = activeScratch
+        refreshWindowGeometry(for: active)
+
+        // 小窝展开过渡动画
+        let hasSleepers = nestExpanded && pets.contains(where: { $0.inNest })
+        if nestExpanded && !hasSleepers { nestExpanded = false }
+        let targetExpand: CGFloat = hasSleepers ? 1 : 0
+        expandProgress += (targetExpand - expandProgress) * min(1, CGFloat(dt) * 10)
+        if abs(expandProgress - targetExpand) < 0.004 { expandProgress = targetExpand }
+
+        // 右键像素环形菜单展开动画
+        if let menuPet = radialMenuPet, menuPet.inNest || menuPet.state == .returningToNest {
+            closeRadialMenu()
+        }
+        let targetRadial: CGFloat = radialMenuPet != nil ? 1 : 0
+        radialProgress += (targetRadial - radialProgress) * min(1, CGFloat(dt) * 18)
+        if abs(radialProgress - targetRadial) < 0.004 { radialProgress = targetRadial }
+
+        if nestToastTimer > 0 {
+            nestToastTimer -= dt
+            if nestToastTimer <= 0 { nestToast = nil }
+        }
+
+        for p in active { p.stackLoad = 0 }
+        for p in active {
+            var base = p.standingOn
+            while let support = base, !support.inNest, support.grounded {
+                support.stackLoad += 1
+                base = support.standingOn
+            }
+        }
+
+        useSpatialGrid = active.count >= 12
+        if useSpatialGrid {
+            spatialGrid.rebuild(from: active)
+        }
+
+        let fdt = CGFloat(dt)
+        for p in active {
+            let previousCenterX = p.cx
+            updateStackCompression(p, fdt)
+            updatePetSquish(p, fdt)
+            update(p, fdt, active: active)
+            p.dx = p.cx - previousCenterX
+        }
+    }
+
+    private func updateStackCompression(_ p: Pet, _ dt: CGFloat) {
+        let target: CGFloat = p.stackLoad > 0 ? min(0.22, 0.12 + CGFloat(p.stackLoad - 1) * 0.06) : 0
+        guard p.compression != target else { return }
+        let centerX = p.cx
+        let step = dt * (target > p.compression ? 1.25 : 0.88)
+        p.compression += max(-step, min(step, target - p.compression))
+        p.x = centerX - p.w / 2
+    }
+
+    private func updatePetSquish(_ p: Pet, _ dt: CGFloat) {
+        if p.pettingTimer > 0 {
+            p.pettingTimer = max(0, p.pettingTimer - Double(dt))
+            p.petHoldDuration += Double(dt)
+            if p.pettingTimer == 0 {
+                p.petHoldDuration = 0
+                p.petRollResolved = false
+            }
+        }
+        if p.petCooldown > 0 { p.petCooldown = max(0, p.petCooldown - Double(dt)) }
+        if p.petTickleShakeTimer > 0 { p.petTickleShakeTimer = max(0, p.petTickleShakeTimer - Double(dt)) }
+        if p.petHeartCooldown > 0 { p.petHeartCooldown = max(0, p.petHeartCooldown - Double(dt)) }
+        if p.petQuipCooldown > 0 { p.petQuipCooldown = max(0, p.petQuipCooldown - Double(dt)) }
+        if p.petSprintTimer > 0 {
+            p.petSprintTimer = max(0, p.petSprintTimer - Double(dt))
+            if p.petSprintTimer == 0 {
+                p.petSprintSpeedMul = 1
+                if p.petShyLookBack {
+                    p.petShyLookBack = false
+                    p.facing *= -1
+                    p.state = .idle
+                    p.stateTimer = 1.6
+                }
+            }
+        }
+        if !p.isBeingPetted && p.petRubAccum > 0 {
+            p.petRubAccum = max(0, p.petRubAccum - 45 * dt)
+        }
+        if !p.grounded || dragPet === p || radialMenuPet === p {
+            p.resetPetting()
+        }
+
+        if p.pokeFaintTimer > 0 {
+            p.pokeFaintTimer = max(0, p.pokeFaintTimer - Double(dt))
+        }
+        if p.pokeSpinTimer > 0 {
+            p.pokeSpinTimer = max(0, p.pokeSpinTimer - Double(dt))
+            p.pokeSpinFlipTimer -= Double(dt)
+            if p.pokeSpinFlipTimer <= 0 {
+                p.facing *= -1
+                p.pokeSpinFlipTimer = 0.11
+            }
+        }
+
+        let target: CGFloat = p.isFainting ? 0.32 : (p.isBeingPetted ? (0.26 + 0.03 * CGFloat(sin(t * 14))) : 0)
+        guard abs(p.petSquish - target) > 0.0005 || abs(p.petSquishVel) > 0.0005 else {
+            p.petSquish = target
+            p.petSquishVel = 0
+            return
+        }
+        let centerX = p.cx
+        let stiffness: CGFloat = p.isBeingPetted ? 180 : 210
+        let damping: CGFloat = p.isBeingPetted ? 18 : 13.5
+        let acc = (target - p.petSquish) * stiffness - p.petSquishVel * damping
+        p.petSquishVel += acc * dt
+        p.petSquish = min(0.34, max(-0.08, p.petSquish + p.petSquishVel * dt))
+        p.x = centerX - p.w / 2
+    }
+
+    private func update(_ p: Pet, _ dt: CGFloat, active: [Pet]) {
+        if p.state.usesLocomotionFrames {
+            let animInterval: Double
+            if p.state == .returningToNest {
+                animInterval = 0.09
+            } else if p.state == .climbWindow {
+                animInterval = 0.06
+            } else if p.surface == .ceiling {
+                animInterval = p.hunger == .skinny ? 0.22 : 0.17
+            } else {
+                animInterval = p.working ? 0.1 : (p.hunger == .skinny ? 0.22 : 0.16)
+            }
+            p.animTimer += Double(dt)
+            let elapsedFrames = Int(p.animTimer / animInterval)
+            p.animTimer -= Double(elapsedFrames) * animInterval
+            p.frame = (p.frame + elapsedFrames) % SpriteMotionArtwork.frameCount
+        }
+
+        p.blinkTimer -= Double(dt)
+        if p.blinkTimer <= 0 {
+            p.blinking.toggle()
+            p.blinkTimer = p.blinking ? 0.12 : .random(in: 2.2...5.5)
+        }
+        if p.bubbleTimer > 0 {
+            p.bubbleTimer -= Double(dt)
+            if p.bubbleTimer <= 0 { p.bubble = nil }
+        }
+        p.meetCooldown -= Double(dt)
+        p.updateParticles(dt)
+
+        let hasStackPassenger = p.stackLoad > 0
+        if radialMenuPet === p, !hasStackPassenger { return }
+        if (p.isBeingPetted || p.isFainting), !hasStackPassenger { return }
+        if dragPet === p, !dragMoved, !hasStackPassenger { return }
+
+        switch p.state {
+        case .drag:
+            updateDragPose(p, center: CGPoint(x: p.cx, y: p.cy))
+            return
+
+        case .returningToNest:
+            updateNestReturn(p, dt)
+            return
+
+        case .climbWindow:
+            // 窗口上移时的丝滑爬升效果
+            let sAbove = support(for: p, minY: p.y - 8, maxY: p.y + 130, active: active)
+            if sAbove.hasSupport {
+                p.climbTargetY = sAbove.y
+            }
+            let step = 420 * dt
+            if p.y + step >= p.climbTargetY {
+                p.y = p.climbTargetY
+                p.state = .idle
+                p.stateTimer = .random(in: 0.6...1.6)
+            } else {
+                p.y += step
+                // 检查窗口是否中途被拖走了
+                if !sAbove.hasSupport && p.y > screenContaining(CGPoint(x: p.cx, y: p.cy)).minY + 4 {
+                    startFall(p)
+                }
+            }
+            return
+
+        case .fall:
+            if p.edgeLeap != nil {
+                updateEdgeLeap(p, dt)
+                return
+            }
+            p.surface = .floor
+            let prevY = p.y
+            let start = CGPoint(x: p.cx, y: p.cy)
+            p.vy = max(p.vy - gravity * p.def.gravity * dt, -1650)
+            p.y += p.vy * dt
+            p.x += p.vx * dt
+            if p.fallCanGrabWall, let target = thrownWallContact(for: p, from: start) {
+                attachPet(p, to: target)
+                return
+            }
+            clampHorizontalAcrossScreens(p, bounce: true)
+
+            let cur = screenContaining(CGPoint(x: p.cx, y: p.cy))
+            if p.top > cur.maxY {
+                p.y = cur.maxY - p.h
+                p.vy = min(p.vy, 0)
+            }
+            if p.vy <= 0 {
+                let s = support(for: p, minY: cur.minY - 10, maxY: prevY + 4, active: active)
+                if p.y <= s.y {
+                    land(p, y: s.y, onPet: s.pet, window: s.window, impact: p.vy)
+                }
+            }
+            return
+
+        default:
+            break
+        }
+
+        if let grip = p.windowGrip {
+            updateWindowWalk(p, grip, dt, active: active)
+            return
+        }
+
+        // MARK: 四条屏幕边框攀爬（左墙 / 右墙 / 顶边倒挂）
+        if p.surface != .floor {
+            updateBorderClimb(p, dt)
+            return
+        }
+
+        // MARK: 地面或窗口顶边行走
+        if let base = p.standingOn {
+            if !base.inNest && base.grounded && p.cx >= base.x - base.dx - 2 && p.cx <= base.x + base.w - base.dx + 2 {
+                p.x += base.dx
+                p.y = base.top
+            } else {
+                p.standingOn = nil
+                startFall(p)
+                return
+            }
+        } else {
+            let cur = screenContaining(CGPoint(x: p.cx, y: p.y + 4))
+            // 1) 若窗口往上移动顶到了宠物（高度差在 2..120pt 之间），触发爬升动作而非瞬移卡顿！
+            let rising = support(for: p, minY: p.y + 2, maxY: p.y + 120, active: active)
+            if rising.hasSupport && rising.pet == nil && p.stackLoad == 0 {
+                p.climbTargetY = rising.y
+                p.state = .climbWindow
+                if p.bubble == nil && chance(0.45, dt: 1) { p.say(pickRandom(["爬上去!", "等等我~", "嘿咻!"]), 1.4) }
+                return
+            }
+            // 2) 若窗口往下移动或横向抽走，触发丝滑重力下坠！
+            let below = support(for: p, minY: cur.minY - 10, maxY: p.y + 3, active: active)
+            if below.y < p.y - 2 {
+                startFall(p)
+                if p.bubble == nil && below.y < p.y - 30 && chance(0.35, dt: 1) {
+                    p.say(pickRandom(["诶诶诶?!", "窗口跑了!", "哇~"]), 1.3)
+                }
+                return
+            }
+            p.y = below.y
+            p.windowGrip = below.window
+            if let newPet = below.pet, p.standingOn == nil { p.standingOn = newPet }
+        }
+
+        updateActivity(p, dt)
+
+        if p.petTickleJumps > 0 && p.grounded && !hasStackPassenger {
+            p.petTickleJumps -= 1
+            jump(p, 260)
+            p.emit(.star, count: 2)
+            return
+        }
+
+        let speedMul: CGFloat = (p.hunger == .skinny ? 0.65 : 1.0) * (p.petSprintTimer > 0 ? p.petSprintSpeedMul : 1.0)
+        if p.state == .walk {
+            p.x += p.facing * p.walkSpeed * speedMul * dt
+            handleFloorHorizontalBounds(p)
+            if p.petSprintTimer <= 0 { checkMeet(p, active: active) }
+        } else {
+            updateGroundedAnimations(p, dt)
+        }
+    }
+
+    func updateGroundedAnimations(_ p: Pet, _ dt: CGFloat) {
+        switch p.state {
+        case .sleep:
+            p.sleepZzzTimer -= Double(dt)
+            if p.sleepZzzTimer <= 0 {
+                p.emit(.zzz, count: 1)
+                p.sleepZzzTimer = .random(in: 0.9...1.5)
+            }
+        case .idle:
+            if p.bubble == nil {
+                if p.activity == .work && chance(0.16, dt: dt) {
+                    p.say(pickRandom(workLines))
+                } else if p.hunger == .skinny && chance(0.06, dt: dt) {
+                    p.say(pickRandom(hungryLines), 3.0)
+                } else if abs(p.cx - (nestPos.x + nestW / 2)) < 90 && abs(p.y - nestPos.y) < 25
+                            && pets.contains(where: { $0.inNest }) && chance(0.08, dt: dt) {
+                    p.say("羡慕窝里睡觉的…", 2.5)
+                } else if chance(0.02, dt: dt) {
+                    p.say(pickRandom(p.def.quips), 3.0)
+                }
+            }
+        default:
+            break
+        }
+    }
+}

@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-hygiene:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desensitization check
+        run: |
+          if grep -rnE "(/Users/|/home/)[A-Za-z0-9._-]+" Sources/ Tests/ scripts/ docs/ AGENTS.md README.md README.en.md .github/; then
+            echo "Found forbidden absolute local home path!"
+            exit 1
+          fi
+      - name: Run Swift unit tests
+        run: swift test

@@ -1,0 +1,748 @@
+import AppKit
+
+/// 无界面 CLI 调试与离屏渲染入口（`--bench` / `--dump` / `--preview*`）。
+enum PreviewCommands {
+    static func runIfRequested(arguments: [String] = CommandLine.arguments) -> Bool {
+        if arguments.contains("--bench") {
+            BenchmarkRunner.run()
+            return true
+        }
+
+        if arguments.contains("--dump") {
+            runDump()
+            return true
+        }
+
+        if let i = arguments.firstIndex(of: "--preview-ui"), i + 1 < arguments.count {
+            runPreviewUI(outputDirPath: arguments[i + 1])
+            return true
+        }
+
+        if let i = arguments.firstIndex(of: "--preview"), i + 1 < arguments.count {
+            runPreviewDesktop(outputPath: arguments[i + 1])
+            return true
+        }
+
+        if let i = arguments.firstIndex(of: "--preview-genes"), i + 1 < arguments.count {
+            runPreviewGenes(outputPath: arguments[i + 1])
+            return true
+        }
+
+        if let i = arguments.firstIndex(of: "--preview-motion"), i + 1 < arguments.count {
+            runPreviewMotion(outputDirPath: arguments[i + 1])
+            return true
+        }
+
+        if let i = arguments.firstIndex(of: "--preview-atmosphere"), i + 1 < arguments.count {
+            runPreviewAtmosphere(outputPath: arguments[i + 1])
+            return true
+        }
+
+        return false
+    }
+
+    private static func runDump() {
+        let scanner = AgentScanner()
+        let tracker = AppUsageTracker()
+        let now = Date()
+        for def in Catalog.all where scanner.isInstalled(def) {
+            var st = scanner.scan(def)
+            let usage = tracker.mergedUsage(forBundleIDs: def.bundleIDs, now: now)
+            st.activeSeconds = usage.totalSeconds
+            st.recent24hSeconds = usage.recent24hSeconds
+            st.activationCount = usage.activationCount
+            st.lastActive = max(st.lastActive, usage.lastActive)
+            let p = Pet(def: def)
+            p.stats = st
+            p.level = levelFor(st)
+            let running = AgentRuntime.isRunning(def, recentActive: st.lastActive)
+            print("\(def.name)\tLv.\(p.level)\t\(p.hungerLabel)\t\(running ? "运行中" : "窝内睡觉")\t\(fmtDuration(st.activeSeconds)) 活跃\t\(fmtTokens(st.tokens)) tokens\t\(st.sessions) 会话")
+        }
+    }
+
+    private static func runPreviewUI(outputDirPath: String) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let outDir = URL(fileURLWithPath: outputDirPath, isDirectory: true)
+        try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+        assert(PortalArtwork.rows.count == PortalArtwork.height, "PortalArtwork height mismatch")
+        assert(PortalArtwork.rows.allSatisfy { $0.count == PortalArtwork.width }, "PortalArtwork width mismatch")
+
+        let world = PetWorld()
+        let now = Date()
+        let sampleLevels = [7, 8, 5, 4, 6, 3, 2]
+        let sampleTokens = [21_400_000, 26_900_000, 9_200_000, 2_300_000, 12_500_000, 1_100_000, 600_000]
+        let sampleSessions = [41, 17, 22, 18, 29, 9, 5]
+        for (idx, def) in Catalog.all.enumerated() {
+            let p = Pet(def: def)
+            p.level = sampleLevels[idx % sampleLevels.count]
+            p.stats = AgentStats(
+                sessions: sampleSessions[idx % sampleSessions.count],
+                tokens: sampleTokens[idx % sampleTokens.count],
+                lastActive: idx == 3 ? now.addingTimeInterval(-3 * 86400) : now.addingTimeInterval(-600)
+            )
+            p.inNest = idx < 5
+            p.appRunning = idx >= 5
+            world.pets.append(p)
+        }
+
+        let previewStore = PetRosterStore(storageURL: nil, nowProvider: { now })
+        let previousDay = Calendar.current.startOfDay(for: now).addingTimeInterval(-4 * 3600)
+        _ = previewStore.evaluateEncounters(
+            agentSnapshots: [],
+            usageRecords: [
+                AppUsageRecord(bundleID: "com.google.Chrome", appName: "Chrome", category: .browser,
+                               totalActiveSeconds: 1800, activationCount: 6, firstSeen: now.addingTimeInterval(-3600), lastActive: now)
+            ],
+            now: previousDay
+        )
+        _ = previewStore.evaluateEncounters(
+            agentSnapshots: [],
+            usageRecords: [
+                AppUsageRecord(bundleID: "com.apple.weather", appName: "天气", category: .utility,
+                               totalActiveSeconds: 1500, activationCount: 5, firstSeen: now.addingTimeInterval(-2000), lastActive: now)
+            ],
+            now: now
+        )
+
+        let controller = MainWindowController(world: world, rosterStore: previewStore, useMetal: false) { done in done() }
+
+        let extraApps: [(String, String, AppCategory)] = [
+            ("com.tencent.xinWeChat", "微信", .social),
+            ("md.obsidian", "Obsidian", .productivity),
+            ("com.apple.Notes", "备忘录", .productivity),
+            ("com.apple.Photos", "照片", .design),
+            ("com.electron.lark", "飞书", .social),
+        ]
+        for (idx, item) in extraApps.enumerated() {
+            let rec = AppUsageRecord(bundleID: item.0, appName: item.1, category: item.2)
+            let def = AgentDef.fromAppRecord(rec)
+            let p = Pet(def: def)
+            p.level = 4 + idx
+            p.stats = AgentStats(
+                sessions: 0, tokens: 0, lastActive: now.addingTimeInterval(-300),
+                activeSeconds: Double(3600 * (idx + 2)), recent24hSeconds: 2400, activationCount: 8 + idx * 3
+            )
+            p.inNest = idx >= 2
+            p.appRunning = idx < 2
+            world.pets.append(p)
+        }
+
+        AppearanceManager.shared.overrideAppearance = .light
+        if let rep = controller.renderSnapshot(page: .pets) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petspace-day.png"))
+        }
+        if let rep = controller.renderSnapshot(page: .dex) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petdex-day.png"))
+        }
+        controller.showPetDexEncounters()
+        if let rep = controller.renderSnapshot(page: .dex, size: NSSize(width: 780, height: 425)) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petdex-wild-day.png"))
+        }
+        if let rep = controller.renderSnapshot(page: .settings) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("settings-day.png"))
+        }
+
+        AppearanceManager.shared.overrideAppearance = .dark
+        if let rep = controller.renderSnapshot(page: .pets) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petspace-night.png"))
+        }
+        if let rep = controller.renderSnapshot(page: .dex) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petdex-night.png"))
+        }
+        AppearanceManager.shared.overrideAppearance = nil
+
+        let cw: CGFloat = 460, ch: CGFloat = 240
+        let cabinRep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(cw), pixelsHigh: Int(ch),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        NSGraphicsContext.saveGraphicsState()
+        if let gctx = NSGraphicsContext(bitmapImageRep: cabinRep) {
+            NSGraphicsContext.current = gctx
+            let ctx = gctx.cgContext
+            ctx.setFillColor(hex("1E2430").cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: cw / 2, height: ch))
+            ctx.setFillColor(hex("EBD9B7").cgColor)
+            ctx.fill(CGRect(x: cw / 2, y: 0, width: cw / 2, height: ch))
+            ctx.setShouldAntialias(false)
+            let px: CGFloat = 4.0
+            let gw = CGFloat(PortalArtwork.width) * px
+            let gh = CGFloat(PortalArtwork.height) * px
+            let pal = PortalArtwork.palette(hovered: false, glow: 0.5)
+            ScreenOverlayView.drawGrid(
+                PortalArtwork.rows, palette: pal,
+                x: ((cw / 2 - gw) / 2).rounded(), y: ((ch - gh) / 2).rounded(),
+                px: px, stickerOutline: true, outlineColor: .white,
+                connectOutlineCorners: true, pixelBleed: 0.15, ctx: ctx
+            )
+            ScreenOverlayView.drawGrid(
+                PortalArtwork.rows, palette: pal,
+                x: (cw / 2 + (cw / 2 - gw) / 2).rounded(), y: ((ch - gh) / 2).rounded(),
+                px: px, stickerOutline: true, outlineColor: .white,
+                connectOutlineCorners: true, pixelBleed: 0.15, ctx: ctx
+            )
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try? cabinRep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("portal-cabin.png"))
+    }
+
+    private static func runPreviewDesktop(outputPath: String) {
+        let size = CGSize(width: 432, height: 128)
+        let frame = CGRect(origin: .zero, size: size)
+        let world = PetWorld()
+        world.updateScreens([frame])
+        world.nestPos = CGPoint(x: size.width - world.nestW - 56, y: 26)
+
+        let now = Date()
+        let agent = Pet(def: Catalog.all.first { $0.id == "codex" }!)
+        agent.stats = AgentStats(sessions: 25, tokens: 8_000_000, lastActive: now)
+        agent.level = 8
+        agent.x = 70
+        agent.y = 26
+        agent.state = .idle
+
+        let weather = AppUsageRecord(bundleID: "com.apple.weather", appName: "天气", category: .utility)
+        let appPet = Pet(def: AgentDef.fromAppRecord(weather))
+        appPet.stats = AgentStats(lastActive: now, activeSeconds: 3600, recent24hSeconds: 1500)
+        appPet.level = 7
+        appPet.x = 190
+        appPet.y = 26
+        appPet.state = .idle
+        world.pets = [agent, appPet]
+
+        let v = ScreenOverlayView(frame: frame, world: world, screenOrigin: .zero)
+        let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+        let bg = NSImage(size: v.bounds.size, flipped: false) { r in hex("161922").setFill(); r.fill(); return true }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        bg.draw(in: v.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        v.cacheDisplay(in: v.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: outputPath))
+    }
+
+    private static func runPreviewGenes(outputPath: String) {
+        let outURL = URL(fileURLWithPath: outputPath)
+        let samples: [(bundleID: String, name: String, category: AppCategory, shiny: Bool)] = [
+            ("com.google.Chrome", "Chrome", .browser, false),
+            ("com.tencent.xinWeChat", "微信", .social, false),
+            ("com.figma.Desktop", "Figma", .design, false),
+            ("com.microsoft.VSCode", "VS Code", .coding, false),
+            ("notion.id", "Notion", .productivity, false),
+            ("com.spotify.client", "Spotify", .media, false),
+            ("com.apple.finder", "Finder", .utility, false),
+            ("company.thebrowser.Browser", "Arc ★", .browser, true),
+        ]
+        let cols = 4, rowsCount = 2
+        let cellW: CGFloat = 216, cellH: CGFloat = 204
+        let stripH: CGFloat = 152
+        let W = CGFloat(cols) * cellW + 40
+        let H = CGFloat(rowsCount) * cellH + stripH + 74
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(W), pixelsHigh: Int(H),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        NSGraphicsContext.saveGraphicsState()
+        if let gctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = gctx
+            let ctx = gctx.cgContext
+            ctx.setFillColor(hex("F6EFE2").cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+
+            let titleAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 15, weight: .bold),
+                .foregroundColor: hex("3D2B1F"),
+            ]
+            ("PawHerd 通用软件宠物渲染预览（梨形团子底座 + 模块化配饰与独立徽章）" as NSString)
+                .draw(at: CGPoint(x: 24, y: H - 34), withAttributes: titleAttrs)
+
+            let nameAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .bold),
+                .foregroundColor: hex("3D2B1F"),
+            ]
+            let subAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
+                .foregroundColor: hex("7A5F4D"),
+            ]
+
+            var builtPets: [(name: String, pet: Pet)] = []
+            for (idx, item) in samples.enumerated() {
+                let col = idx % cols
+                let row = idx / cols
+                let cardX = 20 + CGFloat(col) * cellW + 8
+                let cardY = H - 48 - CGFloat(row + 1) * cellH + 8
+                let cardRect = CGRect(x: cardX, y: cardY, width: cellW - 16, height: cellH - 16)
+
+                ctx.setFillColor(hex("FFFDF7").cgColor)
+                ctx.fill(cardRect)
+                ctx.setStrokeColor(hex("5C4033").cgColor)
+                ctx.setLineWidth(2)
+                ctx.stroke(cardRect)
+
+                let rec = AppUsageRecord(bundleID: item.bundleID, appName: item.name, category: item.category)
+                let def = AgentDef.fromAppRecord(rec, isShinyOverride: item.shiny)
+                let pet = Pet(def: def)
+                builtPets.append((item.name, pet))
+
+                let px: CGFloat = 2.6
+                let variant = pet.def.sprite.normal
+                let sw = CGFloat(variant.width) * px
+                let sh = CGFloat(variant.height) * px
+                let hasBadge = (def.gene?.badge ?? .none) != .none
+                let ox = (cardRect.midX - sw / 2 - (hasBadge ? 18 : 0)).rounded()
+                let oy = (cardRect.minY + 46 + (cardRect.height - 56 - sh) / 2).rounded()
+
+                ctx.setFillColor(hex("E6DCCB").cgColor)
+                ctx.fillEllipse(in: CGRect(x: ox + sw * 0.14, y: oy - 6, width: sw * 0.72, height: 12))
+
+                ctx.saveGState()
+                ctx.setShouldAntialias(false)
+                ScreenOverlayView.drawGrid(
+                    variant.rows(),
+                    palette: pet.def.sprite.palette,
+                    x: ox, y: oy, px: px,
+                    stickerOutline: false,
+                    outlineColor: .white,
+                    connectOutlineCorners: false,
+                    pixelBleed: 0.1,
+                    ctx: ctx
+                )
+                if let badge = def.gene?.badge, let art = badge.artwork {
+                    let bh = CGFloat(art.rows.count) * px
+                    let bx = (ox + sw - 2.0 * px).rounded()
+                    let by = (oy + sh - bh + 1.0 * px).rounded()
+                    ScreenOverlayView.drawGrid(
+                        art.rows,
+                        palette: art.palette,
+                        x: bx, y: by, px: px,
+                        stickerOutline: false,
+                        outlineColor: .white,
+                        connectOutlineCorners: false,
+                        pixelBleed: 0.1,
+                        ctx: ctx
+                    )
+                }
+                ctx.restoreGState()
+
+                let label = "\(item.name)" as NSString
+                let labelSize = label.size(withAttributes: nameAttrs)
+                label.draw(at: CGPoint(x: cardRect.midX - labelSize.width / 2, y: cardRect.minY + 24), withAttributes: nameAttrs)
+
+                let sub = "\(pet.personality.archetype.displayName)" as NSString
+                let subSize = sub.size(withAttributes: subAttrs)
+                sub.draw(at: CGPoint(x: cardRect.midX - subSize.width / 2, y: cardRect.minY + 8), withAttributes: subAttrs)
+            }
+
+            let stripRect = CGRect(x: 28, y: 18, width: W - 56, height: stripH - 12)
+            ctx.setFillColor(hex("1B202C").cgColor)
+            ctx.fill(stripRect)
+            ctx.setStrokeColor(hex("5C4033").cgColor)
+            ctx.setLineWidth(2)
+            ctx.stroke(stripRect)
+
+            let stripTitleAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                .foregroundColor: hex("D9E1EC"),
+            ]
+            ("桌面 1:1 真实尺寸（px = 1.55）· Coding Agent 与通用软件宠物同屏画风对比" as NSString)
+                .draw(at: CGPoint(x: stripRect.minX + 12, y: stripRect.maxY - 22), withAttributes: stripTitleAttrs)
+
+            let stripLabelAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 9.5, weight: .medium),
+                .foregroundColor: hex("C8D3E3"),
+            ]
+
+            let origItems: [(String, Sprite)] = [
+                ("Claude", Sprites.claude),
+                ("WorkBuddy", Sprites.workbuddy),
+                ("Codex", Sprites.codex),
+                ("Antigravity", Sprites.antigravity),
+            ]
+            let newIndices = [0, 2, 3, 5]
+            let slotCount = 8
+            let slotSpan = (stripRect.width - 24) / CGFloat(slotCount)
+            let dpx: CGFloat = 1.55
+            let floorY = stripRect.minY + 26
+
+            for sIdx in 0..<slotCount {
+                let slotMidX = stripRect.minX + 12 + slotSpan * (CGFloat(sIdx) + 0.5)
+                let label: String
+                let sprite: Sprite
+                let badge: BadgeGene?
+                if sIdx < 4 {
+                    label = origItems[sIdx].0
+                    sprite = origItems[sIdx].1
+                    badge = nil
+                } else {
+                    let bp = builtPets[newIndices[sIdx - 4]]
+                    label = bp.name
+                    sprite = bp.pet.def.sprite
+                    badge = bp.pet.def.gene?.badge
+                }
+                let v = sprite.normal
+                let sw = CGFloat(v.width) * dpx
+                let sh = CGFloat(v.height) * dpx
+                let ox = (slotMidX - sw / 2 - (badge != nil ? 6 : 0)).rounded()
+                let oy = floorY.rounded()
+                ctx.saveGState()
+                ctx.setShouldAntialias(false)
+                ScreenOverlayView.drawGrid(
+                    v.rows(),
+                    palette: sprite.palette,
+                    x: ox, y: oy, px: dpx,
+                    stickerOutline: false,
+                    outlineColor: .white,
+                    connectOutlineCorners: false,
+                    pixelBleed: 0.05,
+                    ctx: ctx
+                )
+                if let badge, let art = badge.artwork {
+                    let bh = CGFloat(art.rows.count) * dpx
+                    let bx = (ox + sw - 2.0 * dpx).rounded()
+                    let by = (oy + sh - bh + 1.5 * dpx).rounded()
+                    ScreenOverlayView.drawGrid(
+                        art.rows,
+                        palette: art.palette,
+                        x: bx, y: by, px: dpx,
+                        stickerOutline: false,
+                        outlineColor: .white,
+                        connectOutlineCorners: false,
+                        pixelBleed: 0.05,
+                        ctx: ctx
+                    )
+                }
+                ctx.restoreGState()
+                let lbl = label as NSString
+                let ls = lbl.size(withAttributes: stripLabelAttrs)
+                lbl.draw(at: CGPoint(x: slotMidX - ls.width / 2, y: stripRect.minY + 6), withAttributes: stripLabelAttrs)
+            }
+
+            let divX = stripRect.midX
+            ctx.setStrokeColor(hex("475569").cgColor)
+            ctx.setLineWidth(1)
+            ctx.move(to: CGPoint(x: divX, y: stripRect.minY + 10))
+            ctx.addLine(to: CGPoint(x: divX, y: stripRect.maxY - 28))
+            ctx.strokePath()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: outURL)
+    }
+
+    private static func runPreviewMotion(outputDirPath: String) {
+        let dir = URL(fileURLWithPath: outputDirPath, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let outURL = dir.appendingPathComponent("motion-qa.png")
+
+        let figmaDef = AgentDef.fromAppRecord(AppUsageRecord(bundleID: "com.figma.Desktop", appName: "Figma", category: .design))
+        let rowsMeta: [(String, Sprite)] = [
+            ("Claude", Sprites.claude),
+            ("Codex", Sprites.codex),
+            ("Antigravity", Sprites.antigravity),
+            ("Cursor", Sprites.cursor),
+            ("CodeBuddy", Sprites.codebuddy),
+            ("WorkBuddy", Sprites.workbuddy),
+            ("Trae", Sprites.trae),
+            ("Figma", figmaDef.sprite),
+            ("微信", CustomAppSprites.wechatSprite),
+            ("微信开发工具", CustomAppSprites.wechatDevToolsSprite),
+            ("企业微信", CustomAppSprites.wecomSprite),
+            ("备忘录", CustomAppSprites.notesSprite),
+            ("照片", CustomAppSprites.photosSprite),
+            ("股市", CustomAppSprites.stocksSprite),
+            ("日历", CustomAppSprites.calendarSprite),
+            ("天气", CustomAppSprites.weatherSprite),
+            ("时钟", CustomAppSprites.clockSprite),
+            ("提醒事项", CustomAppSprites.remindersSprite),
+            ("Gemini", CustomAppSprites.geminiSprite),
+            ("飞书", CustomAppSprites.feishuSprite),
+            ("DeepSeek", CustomAppSprites.deepseekSprite),
+            ("Chrome", CustomAppSprites.chromeSprite),
+            ("Obsidian", CustomAppSprites.obsidianSprite),
+        ]
+        let colsMeta: [(String, (SpriteVariant) -> [String])] = [
+            ("Standing", { $0.rows() }),
+            ("Walk f1", { $0.rows(surface: .floor, facing: 1, frame: 1) }),
+            ("Climb R f1", { $0.rows(surface: .rightWall, facing: 1, frame: 1) }),
+            ("Hang f0", { $0.rows(surface: .ceiling, facing: 1, frame: 0) }),
+            ("Hang f1", { $0.rows(surface: .ceiling, facing: 1, frame: 1) }),
+            ("Hang f2", { $0.rows(surface: .ceiling, facing: 1, frame: 2) }),
+            ("Hang f3", { $0.rows(surface: .ceiling, facing: 1, frame: 3) }),
+            ("Held f1", { $0.heldRows(near: .floor, frame: 1) }),
+        ]
+
+        let labelColW: CGFloat = 112
+        let cellW: CGFloat = 122
+        let cellH: CGFloat = 120
+        let headerH: CGFloat = 44
+        let W = labelColW + CGFloat(colsMeta.count) * cellW + 24
+        let H = headerH + CGFloat(rowsMeta.count) * cellH + 24
+
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(W), pixelsHigh: Int(H),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        NSGraphicsContext.saveGraphicsState()
+        if let gctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = gctx
+            let ctx = gctx.cgContext
+            ctx.setFillColor(hex("D8D4CC").cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+
+            let titleAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .bold),
+                .foregroundColor: hex("2C2620"),
+            ]
+            let colAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold),
+                .foregroundColor: hex("3E372F"),
+            ]
+            ("Motion Pose QA Sheet (Standing / Walk / Climb / Hang / Held)" as NSString)
+                .draw(at: CGPoint(x: 18, y: H - 24), withAttributes: titleAttrs)
+
+            for (cIdx, col) in colsMeta.enumerated() {
+                let cx = labelColW + CGFloat(cIdx) * cellW + cellW / 2
+                let s = col.0 as NSString
+                let sz = s.size(withAttributes: colAttrs)
+                s.draw(at: CGPoint(x: cx - sz.width / 2, y: H - headerH + 6), withAttributes: colAttrs)
+            }
+
+            let basePixel: CGFloat = 1.85
+            for (rIdx, (name, sprite)) in rowsMeta.enumerated() {
+                let rowTop = H - headerH - CGFloat(rIdx) * cellH
+                let rowBot = rowTop - cellH
+                let label = name as NSString
+                let lsz = label.size(withAttributes: titleAttrs)
+                label.draw(at: CGPoint(x: 16, y: rowBot + (cellH - lsz.height) / 2), withAttributes: titleAttrs)
+
+                let v = sprite.normal
+                let px = basePixel / sprite.pixelDensity
+                for (cIdx, (colTitle, poseFn)) in colsMeta.enumerated() {
+                    let cardRect = CGRect(
+                        x: labelColW + CGFloat(cIdx) * cellW + 5,
+                        y: rowBot + 5,
+                        width: cellW - 10,
+                        height: cellH - 10
+                    )
+                    ctx.setFillColor(hex("CFCAC0").cgColor)
+                    ctx.fill(cardRect)
+                    ctx.setStrokeColor(hex("B6B0A4").cgColor)
+                    ctx.setLineWidth(1)
+                    ctx.stroke(cardRect)
+
+                    let rows = poseFn(v)
+                    let sw = CGFloat(v.width) * px
+                    let sh = CGFloat(v.height) * px
+                    let ox = (cardRect.midX - sw / 2).rounded()
+                    let oy = (cardRect.midY - sh / 2 - (colTitle.hasPrefix("Hang") ? 6 : 0)).rounded()
+                    if colTitle.hasPrefix("Hang") {
+                        let gripLineY = oy + sh - CGFloat(v.ceilingGripRow) * px
+                        ctx.setStrokeColor(hex("D9534F").withAlphaComponent(0.6).cgColor)
+                        ctx.setLineWidth(1)
+                        ctx.move(to: CGPoint(x: cardRect.minX + 6, y: gripLineY))
+                        ctx.addLine(to: CGPoint(x: cardRect.maxX - 6, y: gripLineY))
+                        ctx.strokePath()
+                    }
+                    ctx.saveGState()
+                    ctx.setShouldAntialias(false)
+                    ScreenOverlayView.drawGrid(
+                        rows,
+                        palette: sprite.palette,
+                        x: ox, y: oy, px: px,
+                        stickerOutline: false,
+                        outlineColor: .white,
+                        connectOutlineCorners: false,
+                        pixelBleed: 0.05,
+                        ctx: ctx
+                    )
+                    ctx.restoreGState()
+                }
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: outURL)
+    }
+
+    private static func runPreviewAtmosphere(outputPath: String) {
+        let outURL = URL(fileURLWithPath: outputPath)
+        try? FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let totalW: CGFloat = 1120
+        let totalH: CGFloat = 1040
+        let pad: CGFloat = 16
+        let cols = 2
+        let rows = 3
+        let cellW = (totalW - pad * CGFloat(cols + 1)) / CGFloat(cols)
+        let cellH = (totalH - pad * CGFloat(rows + 1)) / CGFloat(rows)
+
+        struct PanelSpec {
+            let title: String
+            let weather: ResolvedWeather
+            let isNight: Bool
+            let coversWindows: Bool
+            let snowProgress: CGFloat
+            let stageManagerDemo: Bool
+            let bgHex: String
+            let winBgHex: String
+            let winTitleHex: String
+            let labelHex: String
+        }
+
+        let panelsMeta: [PanelSpec] = [
+            PanelSpec(title: "晴天 · 夜晚 · 避让窗口", weather: .sunny, isNight: true, coversWindows: false, snowProgress: 0, stageManagerDemo: false, bgHex: "141926", winBgHex: "1F2638", winTitleHex: "CBD5E1", labelHex: "F8FAFC"),
+            PanelSpec(title: "下雨 · 夜晚 · 避让窗口（窗顶+房屋层）", weather: .rain, isNight: true, coversWindows: false, snowProgress: 0, stageManagerDemo: false, bgHex: "162032", winBgHex: "222D42", winTitleHex: "CBD5E1", labelHex: "F8FAFC"),
+            PanelSpec(title: "刮风 · 白天 · 避让窗口（窗顶+房屋层）", weather: .wind, isNight: false, coversWindows: false, snowProgress: 0, stageManagerDemo: false, bgHex: "E7EFF6", winBgHex: "FFFFFF", winTitleHex: "334155", labelHex: "1E293B"),
+            PanelSpec(title: "下雪 · 初期薄积雪 (16%) · 避让窗口", weather: .snow, isNight: false, coversWindows: false, snowProgress: 0.16, stageManagerDemo: false, bgHex: "4B607F", winBgHex: "F8FAFC", winTitleHex: "334155", labelHex: "F8FAFC"),
+            PanelSpec(title: "下雪 · 台前调度斜窗口 + 渐进堆积 (65%)", weather: .snow, isNight: true, coversWindows: false, snowProgress: 0.65, stageManagerDemo: true, bgHex: "122624", winBgHex: "E2E8F0", winTitleHex: "334155", labelHex: "F8FAFC"),
+            PanelSpec(title: "下雪 · 大堆积随机起伏 (100%) · 避让窗口", weather: .snow, isNight: true, coversWindows: false, snowProgress: 1.0, stageManagerDemo: false, bgHex: "121826", winBgHex: "1E2638", winTitleHex: "CBD5E1", labelHex: "F8FAFC"),
+        ]
+
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(totalW), pixelsHigh: Int(totalH),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+
+        NSGraphicsContext.saveGraphicsState()
+        if let gctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = gctx
+            let ctx = gctx.cgContext
+            ctx.setFillColor(hex("0F172A").cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
+
+            for (idx, meta) in panelsMeta.enumerated() {
+                let col = idx % cols
+                let row = idx / cols
+                let cx = pad + CGFloat(col) * (cellW + pad)
+                let cy = totalH - pad - CGFloat(row + 1) * (cellH + pad) + pad
+                let panelRect = CGRect(x: cx, y: cy, width: cellW, height: cellH)
+
+                let screen = CGRect(x: 0, y: 0, width: cellW, height: cellH)
+                let frames: PetWorld.WindowFrames
+                let stageIDs: Set<Int>
+                if meta.stageManagerDemo {
+                    frames = [
+                        (id: 101, rect: CGRect(x: 12, y: 212, width: 112, height: 74)),
+                        (id: 102, rect: CGRect(x: 12, y: 124, width: 112, height: 70)),
+                        (id: 103, rect: CGRect(x: 12, y: 36, width: 112, height: 74)),
+                        (id: 104, rect: CGRect(x: 162, y: 46, width: 286, height: 174)),
+                    ]
+                    stageIDs = [101, 102, 103]
+                } else {
+                    frames = [(id: 1, rect: CGRect(x: 24, y: 42, width: 416, height: 156))]
+                    stageIDs = []
+                }
+
+                let world = PetWorld { frames }
+                world.updateScreens([screen])
+                world.acceptWindowFrames(frames, stageManagerIDs: stageIDs)
+                world.t = 44.32
+                world.snowAccumulationProgress = meta.snowProgress
+                world.cabinEnv = PetWorld.CabinEnvironment(
+                    weather: meta.weather,
+                    isNight: meta.isNight,
+                    intensity: 1.0,
+                    desktopAtmosphereEnabled: true,
+                    coversWindows: meta.coversWindows,
+                    snowProgress: meta.snowProgress
+                )
+                world.nestPos = CGPoint(x: cellW - world.nestW - 22, y: 4)
+
+                let mainWin = frames.last!.rect
+                let p1 = Pet(def: Catalog.all.first { $0.id == "claude" } ?? Catalog.all[0])
+                p1.level = 5
+                p1.x = mainWin.minX + 86
+                p1.y = mainWin.maxY
+                p1.state = .idle
+                world.pets.append(p1)
+
+                let p2 = Pet(def: Catalog.all.first { $0.id == "codex" } ?? Catalog.all[1])
+                p2.level = 6
+                p2.x = cellW - world.nestW - 96
+                p2.y = 4
+                p2.facing = -1
+                p2.state = .walk
+                world.pets.append(p2)
+
+                let view = ScreenOverlayView(frame: screen, world: world, screenOrigin: .zero)
+                let subRep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: subRep)
+                if let subCtx = NSGraphicsContext.current?.cgContext {
+                    subCtx.setFillColor(hex(meta.bgHex).cgColor)
+                    subCtx.fill(screen)
+
+                    for (wid, wRect) in frames {
+                        if let tilt = world.windows[wid]?.stageManagerTilt {
+                            let quad = CGMutablePath()
+                            quad.move(to: CGPoint(x: wRect.minX, y: tilt.leftBottomY))
+                            quad.addLine(to: CGPoint(x: wRect.maxX, y: tilt.rightBottomY))
+                            quad.addLine(to: CGPoint(x: wRect.maxX, y: tilt.rightTopY))
+                            quad.addLine(to: CGPoint(x: wRect.minX, y: tilt.leftTopY))
+                            quad.closeSubpath()
+                            subCtx.addPath(quad)
+                            subCtx.setFillColor(hex(meta.winBgHex).cgColor)
+                            subCtx.fillPath()
+                            subCtx.addPath(quad)
+                            subCtx.setStrokeColor(hex("475569").cgColor)
+                            subCtx.setLineWidth(1.5)
+                            subCtx.strokePath()
+                        } else {
+                            let winPath = CGPath(roundedRect: wRect, cornerWidth: 10, cornerHeight: 10, transform: nil)
+                            subCtx.addPath(winPath)
+                            subCtx.setFillColor(hex(meta.winBgHex).cgColor)
+                            subCtx.fillPath()
+                            subCtx.addPath(winPath)
+                            subCtx.setStrokeColor(hex(meta.isNight ? "334155" : "CBD5E1").cgColor)
+                            subCtx.setLineWidth(1.5)
+                            subCtx.strokePath()
+
+                            for (ti, dotHex) in ["FF5F56", "FFBD2E", "27C93F"].enumerated() {
+                                subCtx.setFillColor(hex(dotHex).cgColor)
+                                subCtx.fillEllipse(in: CGRect(x: wRect.minX + 12 + CGFloat(ti) * 16, y: wRect.maxY - 18, width: 8, height: 8))
+                            }
+                            let winTitle = "Workspace.swift" as NSString
+                            winTitle.draw(
+                                at: CGPoint(x: wRect.minX + 68, y: wRect.maxY - 20),
+                                withAttributes: [
+                                    .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
+                                    .foregroundColor: hex(meta.winTitleHex),
+                                ]
+                            )
+                        }
+                    }
+                }
+                NSGraphicsContext.restoreGraphicsState()
+
+                view.cacheDisplay(in: view.bounds, to: subRep)
+
+                NSGraphicsContext.current = gctx
+                ctx.saveGState()
+                ctx.clip(to: panelRect)
+                subRep.draw(in: panelRect)
+                ctx.restoreGState()
+
+                ctx.setStrokeColor(hex("334155").cgColor)
+                ctx.setLineWidth(2)
+                ctx.stroke(panelRect)
+
+                let labelAttr: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 12, weight: .bold),
+                    .foregroundColor: hex(meta.labelHex),
+                ]
+                let titleStr = meta.title as NSString
+                let tsz = titleStr.size(withAttributes: labelAttr)
+                let pillRect = CGRect(x: panelRect.minX + 12, y: panelRect.maxY - tsz.height - 16, width: tsz.width + 16, height: tsz.height + 8)
+                ctx.setFillColor(hex(meta.isNight ? "0F172A" : (meta.weather == .snow ? "1E293B" : "FFFFFF")).withAlphaComponent(0.82).cgColor)
+                ctx.fill(pillRect)
+                titleStr.draw(at: CGPoint(x: pillRect.minX + 8, y: pillRect.minY + 4), withAttributes: labelAttr)
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: outURL)
+    }
+}
