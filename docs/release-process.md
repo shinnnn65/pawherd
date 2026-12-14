@@ -78,37 +78,20 @@ open dist/PawHerd.app
 
 ---
 
-## 4. Git 提交、打 Tag 与推送
+## 4. 通过 main 自动发版
 
-使用 `git status` 核对工作区，只暂存本次发版文件。用 `git diff --cached` 检查暂存内容，再提交及推送对应的 tag。
+[CI](../.github/workflows/ci.yml) 在原仓库 `main` 收到 push（包括合并 PR 和直接推送）后，先跑脱敏检查和单测。[版本检查脚本](../scripts/check-release.sh) 对比整次推送前后的 `scripts/build.sh`。版本相同时跳过发布。建议用专门的发版 PR 完成第 1、2 节，方便审阅变更范围和发布说明。
 
-```zsh
-git commit -m "Release v<version>: <简要说明>"
-git tag -a "v<version>" -m "Release v<version>"
-git push origin main "v<version>"
-```
+- 正式版 `major.minor.patch` 和构建号必须同时递增。CI 核对两份 README、应用兜底版本和 CHANGE 首节，并取该节作为发布说明。
+- macOS runner 构建安装包，验证 DMG、ZIP 中的签名、arm64 架构和版本。发布步骤使用 `GITHUB_TOKEN` 的 `contents: write` 权限，在触发提交上创建 `v<version>` 和 GitHub Release，附带 DMG 和固定名称 `PawHerd-macos.zip`。仓库规则需允许 Actions 创建该标签及 Release。
+- 演练时在 Actions → CI → Run workflow 选择 `main`。手动运行会打包和校验，发布步骤仅在 push 时执行。
+- 失败时先查该次运行和 GitHub Releases 草稿。已有同提交标签和公开发布时重跑会跳过。标签冲突、孤立标签或残留草稿需核对提交与两份附件后再处理。
 
----
+## 5. 更新验收
 
-## 5. 发布到 GitHub Releases
+发布后用 `gh release view v<version> --json assets,tagName,isDraft` 核对附件，再用旧版副本检查更新。启动自动检查默认关闭，开启后启动约 5 秒检查一次。手动和启动检查共用 GitHub 公开 API，在返回的最多 100 条记录中按版本选择，包含预发布版。用户确认后才下载并重启。限流时启动检查静默结束，可手动进入发布页。
 
-> [!IMPORTANT]
-> 应用内热更新 [`AutoUpdater`](../Sources/PawHerd/App/Updater.swift) 会匹配最新 Release 中文件名固定为 **`PawHerd-macos.zip`** 的资产。因此上传时务必同时附带 `.dmg` 与 `PawHerd-macos.zip`（文件名不要附加版本号到 `.zip`）。
-
-使用 GitHub CLI 创建发布（预发布版本加 `--prerelease`，正式版去掉即可）：
-
-```zsh
-gh release create "v<version>" \
-  "dist/PawHerd-<version>-macos.dmg" \
-  "dist/PawHerd-macos.zip" \
-  --title "PawHerd v<version>" \
-  --notes-file <(awk '/^## \[<version>\]/{flag=1} /^## \[/{if(seen && flag) exit; seen=1} flag' CHANGE.md) \
-  --prerelease
-```
-
-也可在 GitHub 网页端手动从刚推送的 `v<version>` Tag 创建 Release，直接拖入 `dist/PawHerd-<version>-macos.dmg` 与 `dist/PawHerd-macos.zip`。
-
----
+一键安装依赖 GitHub 返回 ZIP 的 SHA-256、匹配的包标识与版本、有效签名和可写安装目录。ad-hoc 签名只可验证签名完整性。后台脚本在 `open` 命令失败时恢复旧包，无法检测启动后的崩溃。已发布的旧客户端仍沿用各自的更新逻辑。
 
 ## 6. 常见问题与回滚指引
 

@@ -1,9 +1,10 @@
 import AppKit
+import CryptoKit
 import ServiceManagement
 
 enum AppVersion {
     static var current: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1"
     }
 
     /// 语义化版本比对（支持 0.1.0-alpha.1 < 0.1.0-alpha.2 < 0.1.0-beta.1 < 0.1.0）
@@ -88,14 +89,20 @@ final class AutoUpdater {
         struct Asset: Decodable {
             let name: String
             let browser_download_url: String
+            let digest: String?
         }
+    }
+
+    static func newest(_ releases: [ReleaseInfo]) -> ReleaseInfo? {
+        releases.filter { $0.tag_name.range(of: #"^v?[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$"#, options: .regularExpression) != nil }
+            .max { AppVersion.isNewer($1.tag_name, than: $0.tag_name) }
     }
 
     func checkForUpdates(silent: Bool) {
         guard !isChecking else { return }
         isChecking = true
 
-        let apiURL = URL(string: "https://api.github.com/repos/\(Self.repo)/releases?per_page=5")!
+        let apiURL = URL(string: "https://api.github.com/repos/\(Self.repo)/releases?per_page=100")!
         var req = URLRequest(url: apiURL)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.timeoutInterval = 12
@@ -107,7 +114,7 @@ final class AutoUpdater {
 
                 guard err == nil, code == 200, let data,
                       let releases = try? JSONDecoder().decode([ReleaseInfo].self, from: data),
-                      let latest = releases.first else {
+                      let latest = Self.newest(releases) else {
                     guard !silent else { return }
                     let alert = NSAlert()
                     alert.messageText = "暂时无法在线获取版本列表"
@@ -116,6 +123,9 @@ final class AutoUpdater {
                         : "请检查网络连接，或直接打开 GitHub Releases 页面查看。"
                     alert.addButton(withTitle: "打开 Releases 页面")
                     alert.addButton(withTitle: "取消")
+                    if code == 429 || (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0" {
+                        alert.informativeText = "GitHub 请求次数已达上限，请稍后重试或直接打开发布页。"
+                    }
                     if alert.runModal() == .alertFirstButtonReturn {
                         NSWorkspace.shared.open(Self.releasesPageURL)
                     }
@@ -145,7 +155,7 @@ final class AutoUpdater {
         let notes = (release.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         alert.informativeText = "当前版本：\(current)\n\n" + (notes.isEmpty ? "包含体验优化与问题修复。" : String(notes.prefix(400)))
 
-        let zipAsset = release.assets.first { $0.name.hasSuffix(".zip") }
+        let zipAsset = release.assets.first { $0.name == "PawHerd-macos.zip" && $0.digest?.hasPrefix("sha256:") == true }
         if zipAsset != nil {
             alert.addButton(withTitle: "一键下载并重启更新")
             alert.addButton(withTitle: "前往下载页 (.dmg)")
@@ -157,25 +167,43 @@ final class AutoUpdater {
 
         let res = alert.runModal()
         if let zipAsset, res == .alertFirstButtonReturn, let url = URL(string: zipAsset.browser_download_url) {
-            downloadAndInstall(zipURL: url)
+            downloadAndInstall(zipURL: url, asset: zipAsset, tag: release.tag_name)
         } else if (zipAsset != nil && res == .alertSecondButtonReturn) || (zipAsset == nil && res == .alertFirstButtonReturn) {
             if let u = URL(string: release.html_url) { NSWorkspace.shared.open(u) }
         }
     }
 
-    private func downloadAndInstall(zipURL: URL) {
+    private func downloadAndInstall(zipURL: URL, asset: ReleaseInfo.Asset, tag: String) {
         let bundleURL = Bundle.main.bundleURL
-        guard bundleURL.pathExtension == "app" else {
+        guard bundleURL.pathExtension == "app",
+              FileManager.default.isWritableFile(atPath: bundleURL.deletingLastPathComponent().path) else {
             NSWorkspace.shared.open(Self.releasesPageURL)
             return
         }
 
         URLSession.shared.downloadTask(with: zipURL) { tmpFile, resp, err in
-            let ok = err == nil && ((resp as? HTTPURLResponse)?.statusCode ?? 0) == 200
-            guard ok, let tmpFile else {
+            let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("pawherd-update-\(UUID().uuidString)")
+            do {
+                guard err == nil, (resp as? HTTPURLResponse)?.statusCode == 200, let tmpFile else {
+                    throw URLError(.badServerResponse)
+                }
+                let newApp = try Self.prepareUpdate(tmpFile, in: stageDir, digest: asset.digest, tag: tag)
+                let runner = Process()
+                runner.executableURL = URL(fileURLWithPath: "/bin/zsh")
+                runner.arguments = ["-c", Self.buildAtomicReplaceScript()]
+                var env = ProcessInfo.processInfo.environment
+                env["PAW_PID"] = String(ProcessInfo.processInfo.processIdentifier)
+                env["PAW_NEW_APP"] = newApp.path
+                env["PAW_TARGET"] = bundleURL.path
+                env["PAW_STAGE"] = stageDir.path
+                runner.environment = env
+                try runner.run()
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            } catch {
+                try? FileManager.default.removeItem(at: stageDir)
                 DispatchQueue.main.async {
                     let a = NSAlert()
-                    a.messageText = "更新包下载失败"
+                    a.messageText = "更新包下载、校验或安装失败"
                     a.informativeText = "请前往 GitHub Releases 页面手动下载安装。"
                     a.addButton(withTitle: "打开下载页")
                     a.addButton(withTitle: "关闭")
@@ -184,52 +212,55 @@ final class AutoUpdater {
                 return
             }
 
-            let fm = FileManager.default
-            let stageDir = fm.temporaryDirectory.appendingPathComponent("pawherd-update-\(UUID().uuidString)")
-            try? fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
-            let zipPath = stageDir.appendingPathComponent("update.zip")
-            try? fm.moveItem(at: tmpFile, to: zipPath)
-
-            let unzip = Process()
-            unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            unzip.arguments = ["-x", "-k", zipPath.path, stageDir.path]
-            try? unzip.run()
-            unzip.waitUntilExit()
-
-            let newApp = stageDir.appendingPathComponent("PawHerd.app")
-            let binary = newApp.appendingPathComponent("Contents/MacOS/PawHerd")
-            guard fm.fileExists(atPath: newApp.path), fm.fileExists(atPath: binary.path) else { return }
-
-            // 清除隔离属性并通过后台脚本完成原子热替换（带失败回滚）与自动重启
-            let runner = Process()
-            runner.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            runner.arguments = ["-c", Self.buildAtomicReplaceScript()]
-            var env = ProcessInfo.processInfo.environment
-            env["PAW_PID"] = String(ProcessInfo.processInfo.processIdentifier)
-            env["PAW_NEW_APP"] = newApp.path
-            env["PAW_TARGET"] = bundleURL.path
-            env["PAW_STAGE"] = stageDir.path
-            runner.environment = env
-            try? runner.run()
-
-            DispatchQueue.main.async { NSApp.terminate(nil) }
         }.resume()
+    }
+
+    static func prepareUpdate(_ zip: URL, in stage: URL, digest: String?, tag: String) throws -> URL {
+        let hash = SHA256.hash(data: try Data(contentsOf: zip, options: .mappedIfSafe))
+        guard digest == "sha256:" + hash.map({ String(format: "%02x", $0) }).joined() else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false)
+        try runTool("/usr/bin/ditto", ["-x", "-k", zip.path, stage.path])
+        let app = stage.appendingPathComponent("PawHerd.app")
+        let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        guard let bundle = Bundle(url: app), bundle.bundleIdentifier == "io.github.shinnnn65.pawherd",
+              bundle.infoDictionary?["CFBundleShortVersionString"] as? String == version,
+              bundle.executableURL?.lastPathComponent == "PawHerd",
+              FileManager.default.isExecutableFile(atPath: app.appendingPathComponent("Contents/MacOS/PawHerd").path) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        try runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+        return app
+    }
+
+    private static func runTool(_ path: String, _ arguments: [String]) throws {
+        let tool = Process()
+        tool.executableURL = URL(fileURLWithPath: path)
+        tool.arguments = arguments
+        try tool.run()
+        tool.waitUntilExit()
+        guard tool.terminationStatus == 0 else { throw URLError(.cannotDecodeContentData) }
     }
 
     static func buildAtomicReplaceScript() -> String {
         """
         set -e
         while kill -0 "$PAW_PID" 2>/dev/null; do sleep 0.2; done
-        xattr -cr "$PAW_NEW_APP" 2>/dev/null || true
         BACKUP="${PAW_TARGET}.pawherd-bak"
-        rm -rf "$BACKUP"
+        [[ ! -e "$BACKUP" ]] || exit 1
         mv "$PAW_TARGET" "$BACKUP"
         if ! mv "$PAW_NEW_APP" "$PAW_TARGET"; then
             mv "$BACKUP" "$PAW_TARGET" 2>/dev/null || true
             exit 1
         fi
+        if ! open "$PAW_TARGET"; then
+            mv "$PAW_TARGET" "$PAW_NEW_APP"
+            mv "$BACKUP" "$PAW_TARGET"
+            open "$PAW_TARGET"
+            exit 1
+        fi
         rm -rf "$BACKUP" "$PAW_STAGE"
-        open "$PAW_TARGET"
         """
     }
 }
