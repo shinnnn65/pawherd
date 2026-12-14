@@ -1,9 +1,6 @@
 name: CI
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [main, "feat/**"]
   pull_request:
     branches: [main]
 
@@ -23,45 +20,3 @@ jobs:
           fi
       - name: Run Swift unit tests
         run: swift test
-
-  release:
-    needs: test-and-hygiene
-    if: github.repository == 'shinnnn65/pawherd' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: macos-15
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check release version and notes
-        id: check
-        env:
-          BASE: ${{ github.event.before || github.sha }}
-        run: bash scripts/check-release.sh "$BASE"
-      - name: Package and verify distribution
-        if: steps.check.outputs.version
-        env:
-          VERSION: ${{ steps.check.outputs.version }}
-        run: |
-          ./scripts/package-release.sh
-          hdiutil verify "dist/PawHerd-$VERSION-macos.dmg"
-          ditto -xk dist/PawHerd-macos.zip "$RUNNER_TEMP/verify"
-          app="$RUNNER_TEMP/verify/PawHerd.app"
-          codesign --verify --deep --strict "$app"
-          lipo "$app/Contents/MacOS/PawHerd" -verify_arch arm64
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$VERSION"
-      - name: Publish stable release
-        if: steps.check.outputs.version && github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.check.outputs.version }}
-        run: |
-          if git rev-parse --verify --quiet "refs/tags/v$VERSION"; then
-            test "$(git rev-list -1 "v$VERSION")" = "$GITHUB_SHA"
-            test "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" = false
-            exit 0
-          fi
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "PawHerd $VERSION" \
-            --notes-file "$RUNNER_TEMP/release-notes.md" "dist/PawHerd-$VERSION-macos.dmg" dist/PawHerd-macos.zip dist/latest.json

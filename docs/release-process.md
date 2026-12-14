@@ -79,14 +79,19 @@ open dist/PawHerd.app
 
 ---
 
-## 4. 通过 main 自动发版
+## 4. 在本地 Mac 发布
 
-[CI](../.github/workflows/ci.yml) 在原仓库 `main` 收到 push（包括合并 PR 和直接推送）后，先跑脱敏检查和单测。[版本检查脚本](../scripts/check-release.sh) 对比整次推送前后的 `scripts/build.sh`。版本相同时跳过发布。建议用专门的发版 PR 完成第 1、2 节，方便审阅变更范围和发布说明。
+GitHub Actions 仅在面向 `main` 的 PR 上执行单测与脱敏检查。正式版由维护者在 Apple 芯片 Mac 上使用 GitHub CLI 发布。先完成版本与变更日志同步，提交并推送到 `origin/main`。
 
-- 正式版 `major.minor.patch` 和构建号必须同时递增。CI 核对两份 README、应用兜底版本和 CHANGE 首节，并取该节作为发布说明。
-- macOS runner 构建安装包，验证 DMG、ZIP 中的签名、arm64 架构和版本。发布步骤使用 `GITHUB_TOKEN` 的 `contents: write` 权限，在触发提交上创建 `v<version>` 和 GitHub Release，附带 DMG、`PawHerd-macos.zip` 和 `latest.json`。仓库规则需允许 Actions 创建该标签及 Release。
-- 演练时在 Actions → CI → Run workflow 选择 `main`。手动运行会打包和校验，发布步骤仅在 push 时执行。
-- 失败时先查该次运行和 GitHub Releases 草稿。若版本提交的工作流需要修复且标签尚未创建，可在紧接着的修复提交末尾空一行写 `Retry-Release: v<version>`，重新对照版本提交前的版本和构建号校验。已有同提交标签和公开发布时重跑会跳过。标签冲突、孤立标签或残留草稿需核对提交与三份附件后再处理。
+```zsh
+# 本地演练，检查版本、运行测试与基准、打包并验证三份附件
+./scripts/release.sh
+
+# 需要发布时直接运行此命令，包含完整本地检查
+./scripts/release.sh --publish
+```
+
+发布模式要求工作区干净、当前提交与远端 main 一致、版本号和构建号均高于最新正式版。脚本从 CHANGE 首节提取说明，核对 ZIP 的版本、架构、签名和清单摘要，使用当前提交创建 GitHub Release 和标签。上传中断时，先检查远端标签和草稿，核对三份附件后再继续。
 
 ## 5. 更新验收
 
