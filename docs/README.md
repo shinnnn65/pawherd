@@ -11,6 +11,7 @@
 | **工程规范** | [`AGENTS.md`](../AGENTS.md) | `active` | 最高约束：零三方依赖、只读隐私、脱敏、变更影响护栏与验证命令 |
 | **架构约定** | [`architecture.md`](./architecture.md) | `active` | 7 层源码域划分、三端渲染契约（`PetRenderSnapshot`）、扩展示例清单 |
 | **真相源 Spec** | [`specs/pet-interactions.md`](./specs/pet-interactions.md) | `active` | 仅记录当前代码**已落地**的桌面互动、姿态、粒子与行为权重 |
+| **真相源 Spec** | [`specs/desktop-weather.md`](./specs/desktop-weather.md) | `active` | 桌面天气粒子、积累位置、增长与生命周期 |
 | **真相源 Spec** | [`specs/modular-pets.md`](./specs/modular-pets.md) | `active` | 仅记录当前代码**已落地**的零权限追踪、性格原型与 16-bit 4 层像素系统 |
 | **美术规范** | [`specs/art-style.md`](./specs/art-style.md) | `active` | 16-bit 画风、皮肤融合式身份设计、可实施验收门槛、Prompt 模板与导入工作流 |
 | **发版规范** | [`release-process.md`](./release-process.md) | `active` | 版本号同步、签名打包与脱敏自查流程 |

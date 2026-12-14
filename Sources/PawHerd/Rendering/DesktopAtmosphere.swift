@@ -41,6 +41,28 @@ enum DesktopAtmosphere {
         let range: ClosedRange<CGFloat>
         let isWindowTop: Bool
         let growthStep: Int
+        let rainGrowthStep: Int
+        let windGrowthStep: Int
+
+        init(
+            id: Int,
+            startY: CGFloat,
+            endY: CGFloat,
+            range: ClosedRange<CGFloat>,
+            isWindowTop: Bool,
+            growthStep: Int,
+            rainGrowthStep: Int? = nil,
+            windGrowthStep: Int? = nil
+        ) {
+            self.id = id
+            self.startY = startY
+            self.endY = endY
+            self.range = range
+            self.isWindowTop = isWindowTop
+            self.growthStep = growthStep
+            self.rainGrowthStep = rainGrowthStep ?? growthStep
+            self.windGrowthStep = windGrowthStep ?? growthStep
+        }
 
         var minY: CGFloat { min(startY, endY) }
 
@@ -353,6 +375,38 @@ enum DesktopAtmosphere {
         let intensity = max(0.35, min(1.0, Double(env.intensity)))
         let activeOcclusion = env.coversWindows ? [] : occludingRects
 
+        for span in accumulationSpans where env.snowProgress > 0 {
+            appendSnowBank(
+                into: &buffer,
+                span: span,
+                px: px,
+                alpha: 0.90,
+                isNight: env.isNight
+            )
+        }
+        for span in accumulationSpans where env.rainProgress > 0 {
+            appendRainPuddles(
+                into: &buffer,
+                span: span,
+                growthStep: span.rainGrowthStep,
+                px: px,
+                time: time,
+                isRaining: env.weather == .rain,
+                isNight: env.isNight
+            )
+        }
+        for span in accumulationSpans where env.windProgress > 0 {
+            appendLeafLitter(
+                into: &buffer,
+                span: span,
+                growthStep: span.windGrowthStep,
+                px: px,
+                time: time,
+                isWindy: env.weather == .wind,
+                isNight: env.isNight
+            )
+        }
+
         switch env.weather {
         case .sunny:
             let count = max(8, min(14, Int((11.0 * areaScale * (0.7 + 0.3 * intensity)).rounded())))
@@ -406,29 +460,6 @@ enum DesktopAtmosphere {
 
         case .rain:
             if !accumulationSpans.isEmpty {
-                for (sIdx, span) in accumulationSpans.enumerated() {
-                    let spanW = span.range.upperBound - span.range.lowerBound
-                    let puddleSize = spriteSize(for: .rainPuddle, px: px)
-                    if spanW >= puddleSize.width + 32 {
-                        let puddleCount = spanW >= 380 ? 2 : 1
-                        for k in 0..<puddleCount {
-                            let frac = CGFloat(puddleCount == 1 ? 0.45 : (k == 0 ? 0.25 : 0.72))
-                            let pxOrigin = span.range.lowerBound + (spanW - puddleSize.width) * frac
-                            let spanY = span.y(atFraction: frac)
-                            let pyOrigin = span.isWindowTop ? (spanY - 1) : spanY
-                            let shimmer = 0.5 + 0.5 * sin(time * 2.4 + Double(sIdx * 3 + k))
-                            appendAccumulationParticle(
-                                into: &buffer,
-                                spriteKey: .fixed(.rainPuddle),
-                                rawOrigin: CGPoint(x: pxOrigin, y: pyOrigin),
-                                px: px,
-                                rawAlpha: (0.34 + 0.22 * shimmer) * intensity,
-                                isNight: env.isNight
-                            )
-                        }
-                    }
-                }
-
                 let splashCount = min(7, max(4, accumulationSpans.count + 2))
                 for i in 0..<splashCount {
                     let target = accumulationSpans[i % accumulationSpans.count]
@@ -490,16 +521,6 @@ enum DesktopAtmosphere {
             }
 
         case .snow:
-            for span in accumulationSpans {
-                appendSnowBank(
-                    into: &buffer,
-                    span: span,
-                    px: px,
-                    alpha: 0.90 * intensity,
-                    isNight: env.isNight
-                )
-            }
-
             let count = max(16, min(34, Int((28.0 * areaScale * (0.5 + 0.5 * intensity)).rounded())))
             let wrapW = Double(screen.width + 48)
             let wrapH = Double(screen.height + 32)
@@ -544,30 +565,6 @@ enum DesktopAtmosphere {
             }
 
         case .wind:
-            for (sIdx, span) in accumulationSpans.enumerated() {
-                let spanW = span.range.upperBound - span.range.lowerBound
-                guard spanW >= 72 else { continue }
-                let leafCountOnSpan = spanW >= 320 ? 2 : 1
-                for k in 0..<leafCountOnSpan {
-                    let u = CGFloat(unit(index: sIdx &* 13 &+ k, salt: 613))
-                    let kind: DesktopAtmosphereSpriteKind = (sIdx + k).isMultiple(of: 2) ? .leafGold : .leafGreen
-                    let sz = spriteSize(for: kind, px: px)
-                    let lx = span.range.lowerBound + 16 + u * max(1, spanW - sz.width - 32)
-                    let frac = max(0, min(1, (lx - span.range.lowerBound) / spanW))
-                    let spanY = span.y(atFraction: frac)
-                    let ly = span.isWindowTop ? (spanY - 1) : spanY
-                    let swayX = CGFloat(sin(time * 2.2 + Double(sIdx + k)) * 1.5)
-                    appendAccumulationParticle(
-                        into: &buffer,
-                        spriteKey: .fixed(kind),
-                        rawOrigin: CGPoint(x: lx + swayX, y: ly),
-                        px: px,
-                        rawAlpha: 0.85 * intensity,
-                        isNight: env.isNight
-                    )
-                }
-            }
-
             let streakCount = max(4, min(6, Int((5.0 * areaScale * (0.6 + 0.4 * intensity)).rounded())))
             for i in 0..<streakCount {
                 let u0 = unit(index: i, salt: 401)
@@ -632,6 +629,85 @@ enum DesktopAtmosphere {
                     occludingRects: activeOcclusion
                 )
             }
+        }
+    }
+
+    private static func appendRainPuddles(
+        into buffer: inout [DesktopAtmosphereParticle],
+        span: AccumulationSpan,
+        growthStep: Int,
+        px: CGFloat,
+        time: Double,
+        isRaining: Bool,
+        isNight: Bool
+    ) {
+        let spanWidth = span.range.upperBound - span.range.lowerBound
+        let puddleSize = spriteSize(for: .rainPuddle, px: px)
+        guard spanWidth >= puddleSize.width + 32 else { return }
+
+        let maxPuddles = max(1, min(6, Int(spanWidth / 260)))
+        let step = max(1, min(snowGrowthSteps, growthStep))
+        let visiblePuddles = max(1, (maxPuddles * step + snowGrowthSteps - 1) / snowGrowthSteps)
+        let progress = Double(step) / Double(snowGrowthSteps)
+
+        for index in 0..<visiblePuddles {
+            let slotWidth = spanWidth / CGFloat(maxPuddles)
+            let jitter = CGFloat(unit(index: span.id &* 31 &+ index, salt: 719) - 0.5) * slotWidth * 0.14
+            let centerX = span.range.lowerBound + (CGFloat(index) + 0.5) * slotWidth + jitter
+            let fraction = max(0, min(1, (centerX - span.range.lowerBound) / spanWidth))
+            let spanY = span.y(atFraction: fraction)
+            let shimmer = isRaining ? 0.04 * (0.5 + 0.5 * sin(time * 2.4 + Double(span.id &* 3 &+ index))) : 0
+
+            appendAccumulationParticle(
+                into: &buffer,
+                spriteKey: .fixed(.rainPuddle),
+                rawOrigin: CGPoint(
+                    x: centerX - puddleSize.width / 2,
+                    y: span.isWindowTop ? spanY - 1 : spanY
+                ),
+                px: px,
+                rawAlpha: 0.38 + 0.16 * progress + shimmer,
+                isNight: isNight
+            )
+        }
+    }
+
+    private static func appendLeafLitter(
+        into buffer: inout [DesktopAtmosphereParticle],
+        span: AccumulationSpan,
+        growthStep: Int,
+        px: CGFloat,
+        time: Double,
+        isWindy: Bool,
+        isNight: Bool
+    ) {
+        let spanWidth = span.range.upperBound - span.range.lowerBound
+        guard spanWidth >= 72 else { return }
+
+        let maxLeaves = max(2, min(7, Int(spanWidth / 140)))
+        let step = max(1, min(snowGrowthSteps, growthStep))
+        let visibleLeaves = max(1, (maxLeaves * step + snowGrowthSteps - 1) / snowGrowthSteps)
+        let clusterWidth = CGFloat(min(3, maxLeaves)) * px * 2
+        let clusterStartX = span.range.upperBound - clusterWidth - 6
+
+        for index in 0..<visibleLeaves {
+            let column = index % 3
+            let row = index / 3
+            let kind: DesktopAtmosphereSpriteKind = index.isMultiple(of: 2) ? .leafGold : .leafGreen
+            let fraction = max(0, min(1, (span.range.upperBound - 8 - CGFloat(column) * px * 2 - span.range.lowerBound) / spanWidth))
+            let spanY = span.y(atFraction: fraction)
+            let swayX = isWindy ? CGFloat(sin(time * 2.2 + Double(span.id + index)) * 1.5) : 0
+            let x = clusterStartX + CGFloat(column) * px * 2 + swayX
+            let y = spanY + CGFloat(row) * px
+
+            appendAccumulationParticle(
+                into: &buffer,
+                spriteKey: .fixed(kind),
+                rawOrigin: CGPoint(x: x, y: span.isWindowTop ? y - 1 : y),
+                px: px,
+                rawAlpha: 0.86,
+                isNight: isNight
+            )
         }
     }
 

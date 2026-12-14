@@ -77,6 +77,8 @@ final class PetWorld {
     var screenLayoutRevision = 0
     var windowQueryInFlight = false
     var snowAccumulationProgress: CGFloat = 0
+    var rainAccumulationProgress: CGFloat = 0
+    var windAccumulationProgress: CGFloat = 0
     var windowAccumulationStates: [Int: WindowAccumulationState] = [:]
     let behavior: PetBehavior
     var activeScratch: [Pet] = []
@@ -138,7 +140,9 @@ final class PetWorld {
         var intensity: CGFloat = 1.0
         var desktopAtmosphereEnabled: Bool = false
         var coversWindows: Bool = false
-        var snowProgress: CGFloat = 1.0
+        var snowProgress: CGFloat = 0
+        var rainProgress: CGFloat = 0
+        var windProgress: CGFloat = 0
     }
 
     var cabinEnv = CabinEnvironment()
@@ -149,13 +153,17 @@ final class PetWorld {
         let lighting = RoomTimeLighting.current(isDark: isNight)
         let weather = lighting.weather.kind
         let enabled = mgr.desktopAtmosphereEnabled
-        if enabled && weather == .snow {
-            if snowAccumulationProgress < 0.06 {
-                snowAccumulationProgress = 0.06
+        if enabled {
+            switch weather {
+            case .snow:
+                snowAccumulationProgress = max(snowAccumulationProgress, 0.06)
+            case .rain:
+                rainAccumulationProgress = max(rainAccumulationProgress, 0.06)
+            case .wind:
+                windAccumulationProgress = max(windAccumulationProgress, 0.06)
+            case .sunny:
+                break
             }
-        } else {
-            snowAccumulationProgress = 0
-            windowAccumulationStates.removeAll(keepingCapacity: true)
         }
         cabinEnv = CabinEnvironment(
             weather: weather,
@@ -163,7 +171,9 @@ final class PetWorld {
             intensity: lighting.weather.intensity,
             desktopAtmosphereEnabled: enabled,
             coversWindows: mgr.desktopWeatherWindowMode == .coverWindows,
-            snowProgress: (enabled && weather == .snow) ? snowAccumulationProgress : 0
+            snowProgress: snowAccumulationProgress,
+            rainProgress: rainAccumulationProgress,
+            windProgress: windAccumulationProgress
         )
     }
 
@@ -220,15 +230,18 @@ final class PetWorld {
     }
 
     func windowSnowProgress(for windowID: Int) -> CGFloat {
-        let base = cabinEnv.snowProgress
+        windowAccumulationProgress(for: windowID, baseProgress: cabinEnv.snowProgress)
+    }
+
+    func windowAccumulationProgress(for windowID: Int, baseProgress: CGFloat) -> CGFloat {
         guard let state = windowAccumulationStates[windowID] else {
-            return base
+            return baseProgress
         }
-        if t == 0 && state.startTime == 0 && base >= 0.99 {
-            return base
+        if t == 0 && state.startTime == 0 && baseProgress >= 0.99 {
+            return baseProgress
         }
         let age = max(0, t - state.startTime)
-        return min(base, CGFloat(0.06 + age / 40.0))
+        return min(baseProgress, CGFloat(0.06 + age / 40.0))
     }
 
     var nestW: CGFloat { CGFloat(PortalArtwork.width) * PortalArtwork.pixel }
@@ -343,6 +356,8 @@ final class PetWorld {
     ) -> [DesktopAtmosphere.AccumulationSpan] {
         var result: [DesktopAtmosphere.AccumulationSpan] = []
         let floorGrowthStep = DesktopAtmosphere.quantizedGrowthStep(cabinEnv.snowProgress)
+        let floorRainGrowthStep = DesktopAtmosphere.quantizedGrowthStep(cabinEnv.rainProgress)
+        let floorWindGrowthStep = DesktopAtmosphere.quantizedGrowthStep(cabinEnv.windProgress)
 
         // 1. 房屋所在的那一层（屏幕底部地面层，始终可积累；避让窗口模式下会扣除被窗口盖住的区间）
         let floorStart = screen.minX + 2
@@ -371,7 +386,9 @@ final class PetWorld {
                     endY: screen.minY,
                     range: span,
                     isWindowTop: false,
-                    growthStep: floorGrowthStep
+                    growthStep: floorGrowthStep,
+                    rainGrowthStep: floorRainGrowthStep,
+                    windGrowthStep: floorWindGrowthStep
                 ))
             }
         }
@@ -389,6 +406,12 @@ final class PetWorld {
             guard !isWindowSettling(w.id) else { continue }
             guard let spans = w.exposed[.floor] else { continue }
             let growthStep = DesktopAtmosphere.quantizedGrowthStep(windowSnowProgress(for: w.id))
+            let rainGrowthStep = DesktopAtmosphere.quantizedGrowthStep(
+                windowAccumulationProgress(for: w.id, baseProgress: cabinEnv.rainProgress)
+            )
+            let windGrowthStep = DesktopAtmosphere.quantizedGrowthStep(
+                windowAccumulationProgress(for: w.id, baseProgress: cabinEnv.windProgress)
+            )
             for span in spans {
                 let lo = max(span.lowerBound + 6, screen.minX + 6)
                 let hi = min(span.upperBound - 6, screen.maxX - 6)
@@ -402,7 +425,9 @@ final class PetWorld {
                     endY: endY,
                     range: lo...hi,
                     isWindowTop: true,
-                    growthStep: growthStep
+                    growthStep: growthStep,
+                    rainGrowthStep: rainGrowthStep,
+                    windGrowthStep: windGrowthStep
                 ))
             }
         }
@@ -665,16 +690,20 @@ final class PetWorld {
 
     func tick(_ dt: Double) {
         t += dt
-        if cabinEnv.desktopAtmosphereEnabled && cabinEnv.weather == .snow {
-            if snowAccumulationProgress < 0.06 {
-                snowAccumulationProgress = 0.06
-            } else {
+        if cabinEnv.desktopAtmosphereEnabled {
+            switch cabinEnv.weather {
+            case .snow:
                 snowAccumulationProgress = min(1.0, snowAccumulationProgress + CGFloat(dt) / 40.0)
+                cabinEnv.snowProgress = snowAccumulationProgress
+            case .rain:
+                rainAccumulationProgress = min(1.0, rainAccumulationProgress + CGFloat(dt) / 40.0)
+                cabinEnv.rainProgress = rainAccumulationProgress
+            case .wind:
+                windAccumulationProgress = min(1.0, windAccumulationProgress + CGFloat(dt) / 40.0)
+                cabinEnv.windProgress = windAccumulationProgress
+            case .sunny:
+                break
             }
-            cabinEnv.snowProgress = snowAccumulationProgress
-        } else if snowAccumulationProgress > 0 {
-            snowAccumulationProgress = max(0, snowAccumulationProgress - CGFloat(dt) / 8.0)
-            cabinEnv.snowProgress = snowAccumulationProgress
         }
         if t >= nextTimeDerivedRefresh {
             nextTimeDerivedRefresh = t + 1.0

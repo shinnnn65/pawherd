@@ -572,10 +572,10 @@ enum PreviewCommands {
         try? FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 
         let totalW: CGFloat = 1120
-        let totalH: CGFloat = 1040
+        let totalH: CGFloat = 1360
         let pad: CGFloat = 16
         let cols = 2
-        let rows = 3
+        let rows = 4
         let cellW = (totalW - pad * CGFloat(cols + 1)) / CGFloat(cols)
         let cellH = (totalH - pad * CGFloat(rows + 1)) / CGFloat(rows)
 
@@ -585,6 +585,8 @@ enum PreviewCommands {
             let isNight: Bool
             let coversWindows: Bool
             let snowProgress: CGFloat
+            let rainProgress: CGFloat
+            let windProgress: CGFloat
             let stageManagerDemo: Bool
             let bgHex: String
             let winBgHex: String
@@ -593,12 +595,14 @@ enum PreviewCommands {
         }
 
         let panelsMeta: [PanelSpec] = [
-            PanelSpec(title: "晴天 · 夜晚 · 避让窗口", weather: .sunny, isNight: true, coversWindows: false, snowProgress: 0, stageManagerDemo: false, bgHex: "141926", winBgHex: "1F2638", winTitleHex: "CBD5E1", labelHex: "F8FAFC"),
-            PanelSpec(title: "下雨 · 夜晚 · 避让窗口（窗顶+房屋层）", weather: .rain, isNight: true, coversWindows: false, snowProgress: 0, stageManagerDemo: false, bgHex: "162032", winBgHex: "222D42", winTitleHex: "CBD5E1", labelHex: "F8FAFC"),
-            PanelSpec(title: "刮风 · 白天 · 避让窗口（窗顶+房屋层）", weather: .wind, isNight: false, coversWindows: false, snowProgress: 0, stageManagerDemo: false, bgHex: "E7EFF6", winBgHex: "FFFFFF", winTitleHex: "334155", labelHex: "1E293B"),
-            PanelSpec(title: "下雪 · 初期薄积雪 (16%) · 避让窗口", weather: .snow, isNight: false, coversWindows: false, snowProgress: 0.16, stageManagerDemo: false, bgHex: "4B607F", winBgHex: "F8FAFC", winTitleHex: "334155", labelHex: "F8FAFC"),
-            PanelSpec(title: "下雪 · 台前调度斜窗口 + 渐进堆积 (65%)", weather: .snow, isNight: true, coversWindows: false, snowProgress: 0.65, stageManagerDemo: true, bgHex: "122624", winBgHex: "E2E8F0", winTitleHex: "334155", labelHex: "F8FAFC"),
-            PanelSpec(title: "下雪 · 大堆积随机起伏 (100%) · 避让窗口", weather: .snow, isNight: true, coversWindows: false, snowProgress: 1.0, stageManagerDemo: false, bgHex: "121826", winBgHex: "1E2638", winTitleHex: "CBD5E1", labelHex: "F8FAFC"),
+            PanelSpec(title: "晴天 · 天气切换后保留积累", weather: .sunny, isNight: true, coversWindows: false, snowProgress: 0.52, rainProgress: 0.72, windProgress: 0.60, stageManagerDemo: false, bgHex: "141926", winBgHex: "1F2638", winTitleHex: "CBD5E1", labelHex: "F8FAFC"),
+            PanelSpec(title: "下雨 · 初期积水 (20%) · 避让窗口", weather: .rain, isNight: true, coversWindows: false, snowProgress: 0, rainProgress: 0.20, windProgress: 0, stageManagerDemo: false, bgHex: "162032", winBgHex: "222D42", winTitleHex: "CBD5E1", labelHex: "F8FAFC"),
+            PanelSpec(title: "下雨 · 充分积水 · 窗顶+房屋层", weather: .rain, isNight: true, coversWindows: false, snowProgress: 0, rainProgress: 1.0, windProgress: 0, stageManagerDemo: false, bgHex: "162032", winBgHex: "222D42", winTitleHex: "CBD5E1", labelHex: "F8FAFC"),
+            PanelSpec(title: "刮风 · 初期落叶 (20%) · 避让窗口", weather: .wind, isNight: false, coversWindows: false, snowProgress: 0, rainProgress: 0, windProgress: 0.20, stageManagerDemo: false, bgHex: "E7EFF6", winBgHex: "FFFFFF", winTitleHex: "334155", labelHex: "1E293B"),
+            PanelSpec(title: "刮风 · 叶堆形成 · 台前调度斜窗", weather: .wind, isNight: false, coversWindows: false, snowProgress: 0, rainProgress: 0, windProgress: 1.0, stageManagerDemo: true, bgHex: "E7EFF6", winBgHex: "FFFFFF", winTitleHex: "334155", labelHex: "1E293B"),
+            PanelSpec(title: "下雪 · 初期薄积雪 (16%) · 避让窗口", weather: .snow, isNight: false, coversWindows: false, snowProgress: 0.16, rainProgress: 0, windProgress: 0, stageManagerDemo: false, bgHex: "4B607F", winBgHex: "F8FAFC", winTitleHex: "334155", labelHex: "F8FAFC"),
+            PanelSpec(title: "下雪 · 台前调度斜窗口 + 渐进堆积 (65%)", weather: .snow, isNight: true, coversWindows: false, snowProgress: 0.65, rainProgress: 0, windProgress: 0, stageManagerDemo: true, bgHex: "122624", winBgHex: "E2E8F0", winTitleHex: "334155", labelHex: "F8FAFC"),
+            PanelSpec(title: "下雪 · 大堆积随机起伏 (100%) · 避让窗口", weather: .snow, isNight: true, coversWindows: false, snowProgress: 1.0, rainProgress: 0, windProgress: 0, stageManagerDemo: false, bgHex: "121826", winBgHex: "1E2638", winTitleHex: "CBD5E1", labelHex: "F8FAFC"),
         ]
 
         let rep = NSBitmapImageRep(
@@ -642,13 +646,17 @@ enum PreviewCommands {
                 world.acceptWindowFrames(frames, stageManagerIDs: stageIDs)
                 world.t = 44.32
                 world.snowAccumulationProgress = meta.snowProgress
+                world.rainAccumulationProgress = meta.rainProgress
+                world.windAccumulationProgress = meta.windProgress
                 world.cabinEnv = PetWorld.CabinEnvironment(
                     weather: meta.weather,
                     isNight: meta.isNight,
                     intensity: 1.0,
                     desktopAtmosphereEnabled: true,
                     coversWindows: meta.coversWindows,
-                    snowProgress: meta.snowProgress
+                    snowProgress: meta.snowProgress,
+                    rainProgress: meta.rainProgress,
+                    windProgress: meta.windProgress
                 )
                 world.nestPos = CGPoint(x: cellW - world.nestW - 22, y: 4)
 

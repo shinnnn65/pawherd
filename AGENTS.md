@@ -37,7 +37,7 @@
 | 分类 | 文档 | 约束说明 |
 | :--- | :--- | :--- |
 | **架构约定** | [`docs/architecture.md`](docs/architecture.md) | 7 域目录边界、三端桌面渲染契约（`PetRenderSnapshot`）与变更地图 |
-| **已实现 Spec** | [`docs/specs/pet-interactions.md`](docs/specs/pet-interactions.md) · [`docs/specs/modular-pets.md`](docs/specs/modular-pets.md) · [`docs/specs/art-style.md`](docs/specs/art-style.md) | 唯一已落地行为、16-bit 模块化像素/衣物系统与宠物美术设计规范真相源 |
+| **已实现 Spec** | [`docs/specs/pet-interactions.md`](docs/specs/pet-interactions.md) · [`docs/specs/desktop-weather.md`](docs/specs/desktop-weather.md) · [`docs/specs/modular-pets.md`](docs/specs/modular-pets.md) · [`docs/specs/art-style.md`](docs/specs/art-style.md) | 唯一已落地行为、桌面天气氛围、16-bit 模块化像素/衣物系统与宠物美术设计规范真相源 |
 | **成长与偶遇规则** | [`docs/decisions/growth-and-encounter.md`](docs/decisions/growth-and-encounter.md) | `decided`：活跃日+溢出成长、1 只初始宠+慢节奏统一偶遇、手动出行上限 |
 | **计划与任务** | [`docs/plans/roadmap.md`](docs/plans/roadmap.md) · [`docs/plans/tasks.md`](docs/plans/tasks.md) | 按「当前可执行 / 阻塞于决策」拆分的任务板 |
 | **发版与归档** | [`docs/release-process.md`](docs/release-process.md) · [`docs/archive/ai-pet-director-spec.md`](docs/archive/ai-pet-director-spec.md) | 发版清单与远期归档（AI 导演层暂不实现） |
