@@ -101,6 +101,8 @@ final class PetRoomCanvasView: NSView {
         let lighting: RoomTimeLighting
         let foodBucket: Int
         let showFootprints: Bool
+        let theme = AppearanceManager.shared.worldTheme
+        let revision = AppearanceManager.shared.worldTheme.layout.revision
     }
 
     private struct RoomSpriteKey: Hashable {
@@ -204,7 +206,7 @@ final class PetRoomCanvasView: NSView {
     static let zzzLightFg = hex("2D3A59")
     static let zzzDarkOut = hex("0C101B")
 
-    let isoSlope: Double = 0.47
+    var isoSlope: Double { RoomScene.usesArtwork ? RoomScene.slope : 0.47 }
 
     init(world: PetWorld, useMetal: Bool = false) {
         self.world = world
@@ -216,12 +218,13 @@ final class PetRoomCanvasView: NSView {
             let mv = MetalRoomLayerView(engine: engine)
             self.metalRoomView = mv
             addSubview(mv)
+            addSubview(weatherView)
         } else {
             for plane in [backdropView, weatherView, actorContainer, effectsView] { addSubview(plane) }
             backdropView.paint = { [weak self] ctx in self?.drawBackdrop(ctx) }
-            weatherView.paint = { [weak self] ctx in self?.drawWeather(ctx) }
             effectsView.paint = { [weak self] ctx in self?.drawRoomEffects(ctx) }
         }
+        weatherView.paint = { [weak self] ctx in self?.drawWeather(ctx) }
     }
 
     @available(*, unavailable)
@@ -243,6 +246,7 @@ final class PetRoomCanvasView: NSView {
     }
 
     func invalidateBackdrop() {
+        weatherLayout = nil
         nextLightingCheck = 0
         hasPresentedMetalRoom = false
         refreshScene()
@@ -313,10 +317,24 @@ final class PetRoomCanvasView: NSView {
         let m = gridMetrics()
         let gx = Double(pt.x) * Double(m.gridW) / Double(bounds.width)
         let gy = Double(bounds.height - pt.y) * Double(m.gridH) / Double(bounds.height)
+        if RoomScene.usesArtwork {
+            let quad = windowQuadInView()
+            let path = CGMutablePath()
+            path.addLines(between: [quad.tl, quad.tr, quad.br, quad.bl])
+            path.closeSubpath()
+            return path.contains(pt)
+        }
         let v = (m.cx - gx) / m.halfW
         let floorY = m.topY + v * (m.halfW * isoSlope)
         let z = floorY - gy
         return v >= 0.43 && v <= 0.75 && z >= 22.0 && z <= 73.0
+    }
+
+    // Map the existing weather and sash animation into the tilted cabin window.
+    func windowPoint(u: Double, v: Double, z: Double, m: GridMetrics) -> (x: Double, y: Double) {
+        guard RoomScene.usesArtwork else { return project(u: u, v: v, z: z, m: m) }
+        let x = (0.59 - v) * 420
+        return (m.cx - 201 + x + u * m.halfW, m.topY - 79 - x * 0.41 - (z - 49) * 3.1 + u * 180)
     }
 
     private func windowQuadInView() -> (tl: CGPoint, tr: CGPoint, br: CGPoint, bl: CGPoint) {
@@ -325,7 +343,7 @@ final class PetRoomCanvasView: NSView {
         let sy = bounds.height / CGFloat(m.gridH)
         let h = bounds.height
         func viewPt(v: Double, z: Double) -> CGPoint {
-            let pt = project(u: 0, v: v, z: z, m: m)
+            let pt = windowPoint(u: 0, v: v, z: z, m: m)
             return CGPoint(x: CGFloat(pt.x) * sx, y: h - CGFloat(pt.y) * sy)
         }
         return (viewPt(v: 0.74, z: 72), viewPt(v: 0.44, z: 72), viewPt(v: 0.44, z: 26), viewPt(v: 0.74, z: 26))
@@ -573,6 +591,9 @@ final class PetRoomCanvasView: NSView {
     private func gridMetrics() -> GridMetrics {
         let w = max(120, bounds.width)
         let h = max(80, bounds.height)
+        if RoomScene.usesArtwork {
+            return RoomScene.metrics(for: CGSize(width: w, height: h))
+        }
         let gridW = 384
         let gridH = max(180, Int((Double(gridW) * Double(h / w)).rounded()))
         let cx = Double(gridW) * 0.50
@@ -604,6 +625,15 @@ final class PetRoomCanvasView: NSView {
             effectsKey = nil
         }
 
+        weatherView.isHidden = lighting.weather.kind == .sunny || (useMetal && !RoomScene.usesArtwork)
+        if !weatherView.isHidden {
+            if weatherLayout?.kind != lighting.weather.kind || weatherLayout?.size != bounds.size {
+                weatherLayout = (lighting.weather.kind, bounds.size)
+                weatherView.frame = weatherFrame(kind: lighting.weather.kind, m: metrics)
+            }
+            weatherView.needsDisplay = true
+        }
+
         if useMetal, let mv = metalRoomView, let engine = MetalEngine.shared {
             if mv.frame != bounds { mv.frame = bounds }
             renderMetalScene(metrics: metrics, lighting: lighting, scale: scale, metalView: mv, engine: engine)
@@ -624,37 +654,29 @@ final class PetRoomCanvasView: NSView {
             backdropView.needsDisplay = true
         }
         if actorContainer.frame != bounds { actorContainer.frame = bounds }
-        weatherView.isHidden = lighting.weather.kind == .sunny
-        if !weatherView.isHidden {
-            if weatherLayout?.kind != lighting.weather.kind || weatherLayout?.size != bounds.size {
-                weatherLayout = (lighting.weather.kind, bounds.size)
-                weatherView.frame = weatherFrame(kind: lighting.weather.kind, m: metrics)
-            }
-            weatherView.needsDisplay = true
-        }
         updateActorLayers(m: metrics)
         refreshEffects()
     }
 
+    private static let contactShadow = hex("321B17").withAlphaComponent(0.38)
+    private static let softShadow = hex("321B17").withAlphaComponent(0.19)
+
+    private func roomPetPixel(scaleX: CGFloat) -> CGFloat {
+        RoomScene.usesArtwork ? scaleX * 1.45 : max(1.18, min(1.52, scaleX * 0.72))
+    }
+
     private func roomPetTint(for actor: RoomPetActor, lighting: RoomTimeLighting) -> SIMD4<Float> {
-        let tr = Float(0.35 + 0.65 * lighting.propTintR)
-        let tg = Float(0.35 + 0.65 * lighting.propTintG)
-        let tb = Float(0.35 + 0.65 * lighting.propTintB)
-        var r = tr
-        var g = tg
-        var b = tb
-        let lampStrength = Float(lighting.lampGlowStrength)
-        if lampStrength > 0.01 {
-            let du = Float(actor.u) - 0.78
-            let dv = Float(actor.v) - 0.22
-            let distSq = du * du + dv * dv
-            let falloff = max(0, 1.0 - distSq / 0.30)
-            let w = falloff * falloff * lampStrength
-            r = min(1.08, r + 0.22 * w)
-            g = min(1.08, g + 0.14 * w)
-            b = min(1.08, b + 0.02 * w)
+        let u = Float(actor.u), v = Float(actor.v)
+        func falloff(_ x: Float, _ y: Float) -> Float {
+            let dx = u - x, dy = v - y
+            return max(0, 1 - (dx * dx + dy * dy) / 0.24)
         }
-        return SIMD4<Float>(r, g, b, 1)
+        let lamp = falloff(0.39, 0.07) * Float(lighting.lampGlowStrength)
+        let fire = falloff(0.13, 0.13) * (roomPalette.isDark || AppearanceManager.shared.worldTheme == .christmas ? 1 : 0)
+        let warmth = max(lamp, fire)
+        let ambient = SIMD3<Float>(Float(lighting.propTintR), Float(lighting.propTintG), Float(lighting.propTintB))
+        let color = ambient * SIMD3<Float>(0.68, 0.61, 0.53) + SIMD3<Float>(0.31, 0.29, 0.30)
+        return SIMD4<Float>(color + SIMD3<Float>(0.18, 0.08, 0.01) * warmth, 1)
     }
 
     private func renderMetalScene(
@@ -677,11 +699,11 @@ final class PetRoomCanvasView: NSView {
 
         let scaleX = bounds.width / CGFloat(m.gridW)
         let scaleY = bounds.height / CGFloat(m.gridH)
-        let pixel = max(1.18, min(1.52, scaleX * 0.72))
+        let pixel = roomPetPixel(scaleX: scaleX)
         let scaleKey = Int((scale * 100).rounded())
-        let shadowCore = RoomLightingUniforms.srgbVector(p.border.withAlphaComponent(p.isDark ? 0.42 : 0.20))
-        let shadowSoft = RoomLightingUniforms.srgbVector(p.border.withAlphaComponent(p.isDark ? 0.22 : 0.10))
-        let selectedColor = RoomLightingUniforms.srgbVector(p.dockSlotSelectedBorder.withAlphaComponent(0.32))
+        let shadowCore = RoomLightingUniforms.srgbVector(Self.contactShadow)
+        let shadowSoft = RoomLightingUniforms.srgbVector(Self.softShadow)
+        let selectedColor = RoomLightingUniforms.srgbVector(p.dockSlotSelectedBorder.withAlphaComponent(0.14))
 
         for actor in sorted {
             let id = actor.pet.def.id
@@ -745,7 +767,7 @@ final class PetRoomCanvasView: NSView {
                 rows: variant.rows(surface: .floor, facing: facing, frame: walkFrame,
                                    resting: resting, sitting: sleeping, eyesClosed: closedEyes),
                 palette: sp.palette,
-                stickerOutline: false,
+                stickerOutline: false, indoorShading: true,
                 override: dimCursor
             ) {
                 let dest = CGRect(
@@ -839,6 +861,9 @@ final class PetRoomCanvasView: NSView {
 
         var roomSig: UInt64 = 14_695_981_039_346_656_037
         let fnvPrime: UInt64 = 1_099_511_628_211
+        let layout = AppearanceManager.shared.worldTheme.layout
+        roomSig = (roomSig ^ UInt64(layout.revision)) &* fnvPrime
+        roomSig = (roomSig ^ (layout.theme == .classic ? 0 : 1)) &* fnvPrime
         roomSig = (roomSig ^ roomSpriteBatch.frameSignature) &* fnvPrime
         roomSig = (roomSig ^ roomUIBatch.frameSignature) &* fnvPrime
         roomSig = (roomSig ^ UInt64(bounds.width.bitPattern)) &* fnvPrime
@@ -862,7 +887,7 @@ final class PetRoomCanvasView: NSView {
         roomSig = (roomSig ^ UInt64(lighting.propTintR.bitPattern)) &* fnvPrime
         roomSig = (roomSig ^ UInt64(lighting.propTintG.bitPattern)) &* fnvPrime
         roomSig = (roomSig ^ UInt64(lighting.propTintB.bitPattern)) &* fnvPrime
-        if lighting.weather.kind != .sunny || lighting.showDustMotes || lighting.starAlpha > 0 {
+        if !RoomScene.usesArtwork && (lighting.weather.kind != .sunny || lighting.showDustMotes || lighting.starAlpha > 0) {
             roomSig = (roomSig ^ UInt64(bitPattern: Int64((elapsed * 30.0).rounded()))) &* fnvPrime
         }
 
@@ -932,7 +957,7 @@ final class PetRoomCanvasView: NSView {
             for u in [0.0, 0.5] {
                 for v in [0.44, 0.75] {
                     for z in [10.0, 72.0] {
-                        let pt = project(u: u, v: v, z: z, m: m)
+                        let pt = windowPoint(u: u, v: v, z: z, m: m)
                         points.append(CGPoint(x: CGFloat(pt.x) * bounds.width / CGFloat(m.gridW),
                                               y: bounds.height - CGFloat(pt.y) * bounds.height / CGFloat(m.gridH)))
                     }
@@ -990,7 +1015,7 @@ final class PetRoomCanvasView: NSView {
         lastDrawnRects.removeAll(keepingCapacity: true)
         let scaleX = bounds.width / CGFloat(m.gridW)
         let scaleY = bounds.height / CGFloat(m.gridH)
-        let pixel = max(1.18, min(1.52, scaleX * 0.72))
+        let pixel = roomPetPixel(scaleX: scaleX)
         for actor in sorted {
             updateActorLayer(actor, m: m, scaleX: scaleX, scaleY: scaleY, pixel: pixel)
         }
@@ -1092,11 +1117,11 @@ final class PetRoomCanvasView: NSView {
             let at = appearance.spriteOrigin
             if let sprite = self.spriteCache.sprite(key: spriteKey, rows: rows(), palette: sp.palette,
                                                     pixel: pixel, scale: appearance.backingScale,
-                                                    bleed: 0.2, stickerOutline: false, override: dimCursor) {
+                                                    bleed: 0.2, stickerOutline: false, indoorShading: true, override: dimCursor) {
                 sprite.draw(at: at, ctx: ctx)
             } else {
                 ScreenOverlayView.drawGrid(rows(), palette: sp.palette, x: at.x, y: at.y, px: pixel,
-                                           stickerOutline: false, connectOutlineCorners: true, pixelBleed: 0.2,
+                                           stickerOutline: false, connectOutlineCorners: true, pixelBleed: 0.2, indoorShading: true,
                                            ctx: ctx, override: dimCursor)
             }
             if let zzz = appearance.zzzOrigin { self.drawSleepArtwork(at: zzz, palette: p, ctx: ctx) }
@@ -1110,11 +1135,11 @@ final class PetRoomCanvasView: NSView {
     private func drawActorShadow(_ rect: CGRect, selected: Bool, palette p: PixelPalette, ctx: CGContext) {
         ctx.saveGState()
         ctx.setShouldAntialias(true)
-        ctx.setFillColor(p.border.withAlphaComponent(p.isDark ? 0.22 : 0.10).cgColor)
+        ctx.setFillColor(Self.softShadow.cgColor)
         ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 5, cornerHeight: 5, transform: nil))
         ctx.fillPath()
 
-        ctx.setFillColor(p.border.withAlphaComponent(p.isDark ? 0.42 : 0.20).cgColor)
+        ctx.setFillColor(Self.contactShadow.cgColor)
         ctx.addPath(CGPath(roundedRect: CGRect(x: rect.minX + 4, y: rect.minY + 1.5, width: rect.width - 8, height: 7),
                            cornerWidth: 3.5, cornerHeight: 3.5, transform: nil))
         ctx.fillPath()
@@ -1123,7 +1148,7 @@ final class PetRoomCanvasView: NSView {
         ctx.fillPath()
 
         if selected {
-            ctx.setFillColor(p.dockSlotSelectedBorder.withAlphaComponent(0.32).cgColor)
+            ctx.setFillColor(p.dockSlotSelectedBorder.withAlphaComponent(0.14).cgColor)
             ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: -2, dy: -1), cornerWidth: 6, cornerHeight: 6, transform: nil))
             ctx.fillPath()
         }

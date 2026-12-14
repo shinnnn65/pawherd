@@ -6,7 +6,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
     var overlayView: NSView { self }
 
     private enum StaticSpriteKey: Hashable {
-        case cabin(step: Int, highlighted: Bool, weather: ResolvedWeather, isNight: Bool)
+        case cabin(step: Int, scene: CabinScene)
         case cabinWeather(kind: ResolvedWeather, frame: Int, isNight: Bool)
         case atmosphere(DesktopAtmosphereSpriteKey, isNight: Bool)
         case cabinZzz
@@ -247,7 +247,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
 
         // 1. Mini Cabin + Sleep Zzz
         let cabinBounds = CGRect(origin: world.nestPos, size: CGSize(width: world.nestW, height: world.nestH))
-            .insetBy(dx: -8, dy: -12)
+            .insetBy(dx: -CabinScene.margin - 3, dy: -12)
         if screen.intersects(cabinBounds) {
             appendCabin(scale: scale)
         }
@@ -395,29 +395,27 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         let ny = world.nestPos.y
         let draggingNearNest = world.dragPet.map { world.nestDropRect.contains(CGPoint(x: $0.cx, y: $0.cy)) } ?? false
         let highlighted = world.hoveredNest || draggingNearNest
-        let liftY: CGFloat = world.hoveredNest ? 2.0 : 0
-        let origin = CGPoint(x: nx.rounded(), y: (ny + liftY).rounded())
+        let origin = CGPoint(x: nx.rounded(), y: ny.rounded())
+        let scene = CabinScene(world.cabinEnv)
         let glow = 0.5 + 0.5 * sin(world.t * 2.2)
         let steps = Self.cabinGlowSteps
         let step = highlighted ? steps + 1 : Int((Double(steps) * glow).rounded())
         let env = world.cabinEnv
 
         if let sprite = staticSprite(
-            key: .cabin(step: step, highlighted: highlighted, weather: env.weather, isNight: env.isNight),
-            rows: { PortalArtwork.rows(for: env.weather) },
+            key: .cabin(step: step, scene: scene),
+            rows: { scene.artwork() },
             palette: {
-                PortalArtwork.palette(
+                scene.palette(
                     hovered: highlighted,
-                    glow: CGFloat(min(step, steps)) / CGFloat(steps),
-                    weather: env.weather,
-                    isNight: env.isNight
+                    glow: CGFloat(min(step, steps)) / CGFloat(steps)
                 )
             },
             stickerOutline: true,
             outlineColor: { highlighted ? Self.cabinHoverOutlineColor : NSColor.white },
             connectOutlineCorners: true
         ) {
-            appendSpriteLayer(sprite, at: origin, px: PortalArtwork.pixel)
+            appendSpriteLayer(sprite, at: CabinScene.origin(origin), px: PortalArtwork.pixel)
         }
 
         // 屋周 6 帧预缓存天气叠加层（仅多 1 个复用 CALayer，顺应 DisplayClock 降频）

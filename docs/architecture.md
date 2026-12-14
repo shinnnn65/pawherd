@@ -18,9 +18,9 @@ App ──▶ CLI ──▶ Domain / Physics ──▶ Sprites ──▶ Renderi
 | :--- | :--- | :--- |
 | `App/` | 进程入口、菜单栏状态栏项、VSync 低功耗时钟、热更新 | `main.swift`, `DisplayClock.swift`, `Updater.swift` |
 | `CLI/` | 无界面调试与离屏渲染命令（`--dump`, `--bench`, `--preview*`） | `PreviewCommands.swift`, `Benchmark.swift` |
-| `Domain/` | 注册表、只读会话扫描、无权限前台活跃采集、宠物状态与性格/行为权重 | `Agents.swift`, `AppUsageTracker.swift`, `ScannerEngine.swift`, `Pet.swift`, `PetPersonality.swift`, `PetBehavior.swift` |
+| `Domain/` | 注册表、只读会话扫描、无权限前台活跃采集、宠物状态与性格/行为权重 | `WorldTheme.swift`, `Agents.swift`, `AppUsageTracker.swift`, `ScannerEngine.swift`, `Pet.swift`, `PetPersonality.swift`, `PetBehavior.swift` |
 | `Physics/` | 跨屏移动、窗口边缘吸附、抓墙/吊顶/叠罗汉、键鼠交互 | `PetWorld.swift`, `PetWorld+Movement.swift`, `PetWorld+Windows.swift`, `PetWorld+Input.swift`, `WindowEdges.swift`, `NestRoute.swift` |
-| `Sprites/` | 16-bit 字符网格（支持 `Sprite.pixelDensity` 高密度源图）、衣物/四肢运动帧生成、4 层基因合成、小木屋像素画 | `Sprites.swift`, `SpriteArtwork.swift`, `SpriteMotionArtwork.swift`, `PixelGeneSynthesizer.swift`, `NestArtwork.swift` |
+| `Sprites/` | 16-bit 字符网格（支持 `Sprite.pixelDensity` 高密度源图）、衣物/四肢运动帧生成、4 层基因合成、小木屋像素画 | `Sprites.swift`, `SpriteArtwork.swift`, `SpriteMotionArtwork.swift`, `PixelGeneSynthesizer.swift`, `NestArtwork.swift`, `RoomScene.swift` |
 | `Rendering/` | 共享渲染快照（`PetRenderSnapshot`）与三套桌面覆盖层实现、桌面光标层、桌面天气氛围、Metal 2.5D 着色 | `PetRenderSnapshot.swift`, `DesktopCursorOverlay.swift`, `DesktopAtmosphere.swift`, `SpriteLayerOverlayView.swift`, `PetView.swift`, `MetalOverlayView.swift`, `MetalEngine.swift`, `MetalShaders.swift`, `MetalTypes.swift`, `MetalRoomRenderer.swift`, `RoomLighting.swift` |
 | `UI/` | 2.5D 宠物空间窗口、图鉴页、设置页、环形菜单、像素控件主题 | `MainWindow.swift`, `PetSpace.swift`, `PetSpacePanels.swift`, `PetRoomCanvasView*.swift`, `PetDexViewController.swift`, `PetRadialMenu.swift`, `SettingsWindow.swift`, `PixelTheme.swift` |
 

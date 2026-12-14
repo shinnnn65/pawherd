@@ -7,6 +7,7 @@ final class SettingsViewController: NSViewController {
     var onToggleWildAlerts: ((Bool) -> Void)?
     var onChangeMaxDesktopPets: ((Int?) -> Void)?
 
+    private let themeChoices = WorldTheme.allCases.map(ThemeChoiceButton.init)
     private let appearanceControl = AppearanceSettingsControlView(compact: false)
     private let loginToggle = PixelToggleSwitch()
     private let loginStatus = NSTextField(labelWithString: "")
@@ -92,6 +93,16 @@ final class SettingsViewController: NSViewController {
 
         // 1. 外观卡片（与空间窗户弹窗共用同一套控件）
         let appearanceCard = makeCard(title: "外观") { content in
+            content.addArrangedSubview(self.makeBodyLabel("全局主题"))
+            let themes = NSStackView(views: self.themeChoices)
+            themes.distribution = .fill
+            themes.spacing = 12
+            content.addArrangedSubview(themes)
+            themes.heightAnchor.constraint(equalToConstant: 106).isActive = true
+            for choice in self.themeChoices {
+                choice.widthAnchor.constraint(equalTo: choice.heightAnchor).isActive = true
+                choice.heightAnchor.constraint(equalTo: themes.heightAnchor).isActive = true
+            }
             content.addArrangedSubview(self.appearanceControl)
             self.appearanceControl.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         }
@@ -247,6 +258,10 @@ final class SettingsViewController: NSViewController {
 
     func applyTheme() {
         let p = AppearanceManager.shared.palette
+        for choice in themeChoices {
+            choice.state = choice.theme == AppearanceManager.shared.worldTheme ? .on : .off
+            choice.needsDisplay = true
+        }
         cards.forEach { $0.needsDisplay = true }
         headingLabels.forEach { $0.textColor = p.textPrimary }
         bodyLabels.forEach { $0.textColor = p.textPrimary }
@@ -373,5 +388,65 @@ private final class SettingsMascotView: NSView {
             ctx: ctx
         )
         ctx.restoreGState()
+    }
+}
+
+private final class ThemeChoiceButton: NSButton {
+    let theme: WorldTheme
+    override var isFlipped: Bool { false }
+
+    init(_ theme: WorldTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        title = theme.title
+        isBordered = false
+        setButtonType(.pushOnPushOff)
+        target = self
+        action = #selector(selectTheme)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func selectTheme() {
+        state = .on
+        AppearanceManager.shared.worldTheme = theme
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let palette = AppearanceManager.shared.palette
+        let active = AppearanceManager.shared.worldTheme == theme
+        let border = active ? hex("E98A22") : palette.border
+        ctx.setShouldAntialias(false)
+        func panel(_ rect: CGRect, _ color: NSColor) {
+            ctx.setFillColor(color.cgColor)
+            ctx.fill(rect.insetBy(dx: 4, dy: 0))
+            ctx.fill(rect.insetBy(dx: 0, dy: 4))
+        }
+        panel(bounds, border)
+        let inner = bounds.insetBy(dx: active ? 3 : 2, dy: active ? 3 : 2)
+        panel(inner, palette.cardBg)
+        let sky = CGRect(x: inner.minX, y: 27, width: inner.width, height: inner.maxY - 27)
+        ctx.saveGState()
+        ctx.clip(to: sky)
+        panel(inner, hex(isHighlighted ? "477980" : "639DA5"))
+        let scene = CabinScene(.init(), theme: theme)
+        let px = min((sky.width - 6) / CGFloat(CabinScene.columns), (sky.height - 5) / CGFloat(CabinScene.rows))
+        ScreenOverlayView.drawGrid(scene.artwork(), palette: scene.palette(hovered: false, glow: 0.5),
+                                   x: (bounds.midX - CGFloat(CabinScene.columns) * px / 2).rounded(), y: sky.minY,
+                                   px: px, stickerOutline: true, connectOutlineCorners: true, ctx: ctx)
+        if active {
+            let x = inner.maxX - 23
+            let y = inner.maxY - 23
+            ctx.setFillColor(border.cgColor)
+            ctx.fill(CGRect(x: x, y: y, width: 18, height: 18))
+            ScreenOverlayView.drawGrid(["......X", ".....XX", "X...XX.", "XX.XX..", ".XXX...", "..X...."],
+                                       palette: ["X": .white], x: x + 2, y: y + 3, px: 2, ctx: ctx)
+        }
+        ctx.restoreGState()
+        ctx.setShouldAntialias(true)
+        let text = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                                                                  .foregroundColor: palette.textPrimary])
+        text.draw(at: CGPoint(x: (bounds.midX - text.size().width / 2).rounded(), y: 6))
     }
 }

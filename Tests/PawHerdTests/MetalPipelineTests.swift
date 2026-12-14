@@ -226,6 +226,36 @@ final class MetalPipelineTests: XCTestCase {
         XCTAssertNotNil(roomImg)
     }
 
+    func testChristmasRoomMetalPreservesPrelitArtwork() throws {
+        guard let engine = MetalEngine.shared else { throw XCTSkip("Metal unavailable") }
+        let manager = AppearanceManager.shared
+        let previous = manager.worldTheme
+        defer { manager.worldTheme = previous }
+        manager.worldTheme = .christmas
+        let renderer = MetalRoomRenderer(engine: engine)
+        let metrics = RoomStaticGeometryBuilder.Metrics(
+            gridW: 760, gridH: 730, cx: 380, topY: 340, halfW: 360, isoSlope: 0.5
+        )
+        let viewport = ViewportUniforms(viewportSize: SIMD2<Float>(760, 730), backingScale: 1, time: 0)
+        for dark in [false, true] {
+            let uniforms = RoomLightingUniforms(
+                lighting: dark ? .night : .day, gridW: 760, gridH: 730, cx: 380, topY: 340,
+                halfW: 360, isoSlope: 0.5, elapsed: 1, isDark: dark, windowHovered: false
+            )
+            let image = try XCTUnwrap(renderer.renderOffscreen(
+                metrics: metrics, palette: dark ? .night : .day, showFootprints: false,
+                uniforms: uniforms, spriteInstances: [], uiInstances: [], viewport: viewport
+            ))
+            let output = NSBitmapImageRep(cgImage: image)
+            let scene = RoomScene.compose(width: 760, height: 730, isDark: dark, layout: .christmas)
+            for (x, y) in [(565, 380), (495, 260), (377, 480)] {
+                let pixel = scene.pixels[y * 760 + x]
+                let color = try XCTUnwrap(output.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                XCTAssertEqual(color.redComponent * 255, CGFloat(pixel & 255), accuracy: 3)
+            }
+        }
+    }
+
     func testDesktopSceneBatcherSkipsPaletteEvaluationOnCacheHit() {
         let world = PetWorld { [] }
         let screen = CGRect(x: 0, y: 0, width: 1280, height: 720)

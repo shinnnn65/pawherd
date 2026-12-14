@@ -12,6 +12,8 @@ enum RoomStaticGeometryBuilder {
         let gridH: Int
         let isDark: Bool
         let showFootprints: Bool
+        let theme = AppearanceManager.shared.worldTheme
+        let revision = AppearanceManager.shared.worldTheme.layout.revision
     }
 
     struct Buffers {
@@ -55,6 +57,11 @@ enum RoomStaticGeometryBuilder {
         palette p: PixelPalette,
         showFootprints: Bool
     ) -> Buffers {
+        if RoomScene.usesArtwork, m.gridW >= RoomScene.width, m.gridH >= RoomScene.height {
+            let scene = RoomScene.compose(width: m.gridW, height: m.gridH, isDark: p.isDark, layout: AppearanceManager.shared.worldTheme.layout)
+            let key = Key(gridW: m.gridW, gridH: m.gridH, isDark: p.isDark, showFootprints: showFootprints)
+            return Buffers(key: key, basePixels: scene.pixels, maskPixels: Array(repeating: 0, count: scene.pixels.count))
+        }
         let count = m.gridW * m.gridH
         var base = [UInt32](repeating: pack(p.roomFrameBg), count: count)
         var mask = [UInt32](repeating: 0, count: count)
@@ -416,56 +423,12 @@ enum RoomStaticGeometryBuilder {
             }
         }
 
-        let shelfPos = m.project(u: 0.09, v: 0.23)
-        if let img = PixelPropLibrary.sprite(named: "bookshelf") {
-            let ax = Int(shelfPos.x.rounded()), ay = Int(shelfPos.y.rounded())
-            drawContactShadow(img, anchorX: ax, anchorBottomY: ay, baseRows: 18, castDX: 3, castDY: 1)
-            drawUntintedProp(img, anchorX: ax, anchorBottomY: ay)
-        }
-
-        for (i, name) in ["bowl_red", "bowl_blue", "bowl_green"].enumerated() {
-            let bp = m.project(u: 0.16, v: 0.43 + Double(i) * 0.12)
-            if let img = PixelPropLibrary.sprite(named: name) {
-                let ax = Int(bp.x.rounded()), ay = Int(bp.y.rounded())
-                drawContactShadow(img, anchorX: ax, anchorBottomY: ay, baseRows: 8, castDX: 2, castDY: 1)
-                drawUntintedProp(img, anchorX: ax, anchorBottomY: ay)
+        RoomLayout.compact.drawFurniture(project: m.project) { prop, image, x, y in
+            if prop.shadowRows > 0 {
+                drawContactShadow(image, anchorX: x, anchorBottomY: y, baseRows: prop.shadowRows,
+                                  castDX: prop.dx, castDY: prop.dy)
             }
-        }
-
-        let plantPos = m.project(u: 0.14, v: 0.87)
-        if let img = PixelPropLibrary.sprite(named: "plant") {
-            let ax = Int(plantPos.x.rounded()), ay = Int(plantPos.y.rounded())
-            drawContactShadow(img, anchorX: ax, anchorBottomY: ay, baseRows: 14, castDX: 3, castDY: 1)
-            drawUntintedProp(img, anchorX: ax, anchorBottomY: ay)
-        }
-
-        let cushions: [(Double, Double, String)] = [
-            (0.30, 0.12, "cushion_purple"),
-            (0.76, 0.42, "cushion_green"),
-            (0.82, 0.60, "cushion_blue"),
-            (0.38, 0.86, "cushion_red"),
-        ]
-        for (cu, cv, name) in cushions {
-            let cp = m.project(u: cu, v: cv)
-            if let img = PixelPropLibrary.sprite(named: name) {
-                let ax = Int(cp.x.rounded()), ay = Int(cp.y.rounded())
-                drawContactShadow(img, anchorX: ax, anchorBottomY: ay, baseRows: 16, castDX: 2, castDY: 2)
-                drawUntintedProp(img, anchorX: ax, anchorBottomY: ay)
-            }
-        }
-
-        let toyPos = m.project(u: 0.42, v: 0.14)
-        if let img = PixelPropLibrary.sprite(named: "fish_toy") {
-            let ax = Int(toyPos.x.rounded()), ay = Int(toyPos.y.rounded())
-            drawContactShadow(img, anchorX: ax, anchorBottomY: ay, baseRows: 10, castDX: 1, castDY: 1)
-            drawUntintedProp(img, anchorX: ax, anchorBottomY: ay)
-        }
-
-        let lampPos = m.project(u: 0.88, v: 0.25)
-        if let img = PixelPropLibrary.sprite(named: "floor_lamp") {
-            let ax = Int(lampPos.x.rounded()), ay = Int(lampPos.y.rounded())
-            drawContactShadow(img, anchorX: ax, anchorBottomY: ay, baseRows: 8, castDX: 2, castDY: 1)
-            drawUntintedProp(img, anchorX: ax, anchorBottomY: ay, litTopRows: 18)
+            drawUntintedProp(image, anchorX: x, anchorBottomY: y, litTopRows: prop.litRows)
         }
 
         return Buffers(

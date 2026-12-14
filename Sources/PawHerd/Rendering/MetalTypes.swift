@@ -57,7 +57,7 @@ struct RoomLightingUniforms {
     var envFlags: SIMD4<Float>
     /// `(weatherIntensity, windowHovered, propTintR, propTintG)`
     var weatherParams: SIMD4<Float>
-    /// `(propTintB, 0, 0, 0)`
+    /// `(propTintB, 0, 0, prelit room)`
     var propParams: SIMD4<Float>
 
     init(
@@ -123,7 +123,8 @@ struct RoomLightingUniforms {
             Float(lighting.propTintR),
             Float(lighting.propTintG)
         )
-        self.propParams = SIMD4<Float>(Float(lighting.propTintB), 0, 0, 0)
+        self.propParams = SIMD4<Float>(Float(lighting.propTintB), 0, 0,
+                                       RoomScene.usesArtwork && gridW >= RoomScene.width && gridH >= RoomScene.height ? 1 : 0)
     }
 
     static func srgbVector(_ color: NSColor) -> SIMD4<Float> {

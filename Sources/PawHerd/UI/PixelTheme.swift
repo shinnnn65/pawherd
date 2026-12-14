@@ -528,6 +528,14 @@ final class AppearanceManager: NSObject {
         didSet { notify() }
     }
 
+    var worldTheme = WorldTheme(rawValue: UserDefaults.standard.string(forKey: "pawherd.worldTheme") ?? "") ?? .classic {
+        didSet {
+            guard worldTheme != oldValue else { return }
+            UserDefaults.standard.set(worldTheme.rawValue, forKey: "pawherd.worldTheme")
+            notify()
+        }
+    }
+
     var selection: AppAppearance {
         didSet {
             guard selection != oldValue else { return }

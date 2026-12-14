@@ -253,3 +253,95 @@ enum PortalArtwork {
         return grid.map { String($0) }
     }
 }
+
+extension CabinScene {
+    func palette(hovered: Bool, glow: CGFloat) -> [Character: NSColor] {
+        var colors = PortalArtwork.palette(hovered: hovered, glow: glow, weather: weather, isNight: night)
+        let accents: [Character: String] = ["r":"B72F35", "h":"EF5C48", "s":"7E1F2B", "g":"235838",
+            "f":"102F29", "a":"548439", "b":"8CA840", "m":"59432C", "t":"BCA581", "u":"706055",
+            "w":"538EA6", "l":"EA9128"]
+        for (key, value) in accents {
+            let base = hex(value)
+            colors[key] = night ? base.blended(withFraction: 0.34, of: hex("152345")) : base
+        }
+        colors["*"] = hex(night ? "FFFBC3" : "FFDE63")
+        colors["+"] = hex(night ? "FFAA36" : "D88B1F")
+        colors["T"] = hex(night ? "FDC374" : "DFCCA7")
+        return colors
+    }
+
+    func artwork() -> [String] {
+        var grid = Array(repeating: Array(repeating: Character("."), count: Self.columns), count: Self.rows)
+        func stamp(_ x: Int, _ y: Int, _ rows: [String]) {
+            for (j, row) in rows.enumerated() {
+                for (i, ch) in row.enumerated() where ch != "." { grid[y+j][x+i] = ch }
+            }
+        }
+        for x in 0..<Self.columns {
+            let edge = min(x, Self.columns - 1 - x)
+            let top = 41 - min(4, edge / 3) + (x * 7 % 3)
+            for y in top..<Self.rows {
+                let turf: Character = (x * 5 + y * 2) % 4 == 0 ? "a" : "g"
+                grid[y][x] = y >= 42 ? "m" : (y == top ? "b" : turf)
+            }
+            if snow > 0 {
+                let line = 42 - snow - min(2, edge / 3) + x / 3 % 2
+                for y in line..<Self.rows { grid[y][x] = y < line + 2 ? "N" : "n" }
+            }
+        }
+        let roof = PortalArtwork.snowRows.map(Array.init)
+        let original = weather == .rain ? PortalArtwork.rainRows : PortalArtwork.rows
+        let shingles: [Character: Character] = ["R":"r", "H":"h", "L":"h", "S":"s"]
+        for (y, row) in original.enumerated() {
+            for (x, ch) in row.enumerated() where ch != "." {
+                var pixel = ch
+                if theme == .christmas && (y < 10 || (y < 20 && x > y + 4)) { pixel = shingles[ch] ?? ch }
+                if snow > 0 && y <= snow * 4 && (roof[y][x] == "N" || roof[y][x] == "n") {
+                    pixel = roof[y][x]
+                }
+                grid[y][x + Self.side] = pixel
+            }
+        }
+        if rain > 0 {
+            for x in [4, 43] {
+                for i in 0..<(rain * 4) {
+                    grid[41][x+i] = i % 5 == 1 ? "C" : "w"
+                    if i > 0 && i < rain * 4 - 1 { grid[40][x+i] = "w" }
+                }
+            }
+        }
+        for i in 0..<(2 * leaves) {
+            stamp(36 + i * 4, 40 - i % 2, [".l+", "lmm"])
+        }
+        if theme == .christmas {
+            for i in 0...12 {
+                for side in [-1, 1] {
+                    let x = 23 + i * side
+                    let y = 9 + i
+                    stamp(x - 1, y, ["ggg", "fgf"])
+                    if i % 4 == 0 { stamp(x - 1, y, ["+*+", ".+."]) }
+                }
+            }
+            stamp(1, 19, [".......*.......", ".....+***+.....", "......+*+......", ".......g.......",
+                "......aga......", ".....agggg.....", "....ggg*ggg....", "...gg+gggfgf...", "....ffggffg....",
+                "....agggg+g....", "...ag*gggggg...", "..gggggg*gggf..", ".gggg+ggggfgff.", "...ffgggffgg...",
+                "...agg*gggggg..", "..aggggggg+ggf.", ".ggg+ggggggggg.", "ggggggg*gggfgff", ".ffffgggfffff..",
+                "......KDK......", ".....KBBBK.....", ".....KDDDK....."])
+            stamp(42, 30, [".++..++.", "..+**+..", "Khh**hhK", "Krr++rsK", "Krr++rsK", "Krr++rsK", "Krr++rsK", "KssssssK"])
+            stamp(50, 34, [".+**+.", "Ka*aaK", "Kg+ggK", "Kg+gfK", "KffffK"])
+            if snow > 1 {
+                stamp(5, 25, ["..NNN..", ".NNnnN."])
+                stamp(43, 32, ["NNN.NN"])
+            }
+            if snow > 2 {
+                stamp(3, 30, [".NNN...NN.", "Nnn..NnnnN"])
+                stamp(51, 35, ["NNNN"])
+            }
+            if night && snow > 0 {
+                stamp(14, 40, ["....TTTTTTTTTTTT", "..TTTTTTTTTTTTTTTTT", "TTTTTTTTTTTTTTTTTTTT"])
+            }
+            stamp(16, 38, [".....TTTTTTu", "....uttttttu", "...uuuuuuuu", "..TTTTTTTTu", ".uttttttttu", "uuuuuuuuuu"])
+        }
+        return grid.map { String($0) }
+    }
+}

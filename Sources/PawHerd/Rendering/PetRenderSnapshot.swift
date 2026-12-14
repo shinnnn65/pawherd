@@ -252,3 +252,30 @@ struct PetRenderSnapshot {
         return aura.map { String($0) }
     }
 }
+
+/// The artwork extends beyond the fixed interactive doorway and into the floor margin.
+struct CabinScene: Hashable {
+    static let side = 9
+    static let columns = PortalArtwork.width + 2 * side
+    static let rows = PortalArtwork.height + 2
+    static let margin = CGFloat(side) * PortalArtwork.pixel
+    let theme: WorldTheme
+    let weather: ResolvedWeather
+    let night: Bool
+    let snow: Int
+    let rain: Int
+    let leaves: Int
+
+    init(_ env: PetWorld.CabinEnvironment, theme: WorldTheme = AppearanceManager.shared.worldTheme) {
+        self.theme = theme
+        weather = env.weather
+        night = env.isNight
+        snow = Int(ceil(env.snowProgress * 4))
+        rain = Int(ceil(env.rainProgress * 3))
+        leaves = Int(ceil(env.windProgress * 3))
+    }
+
+    static func origin(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x - margin, y: point.y - 2 * PortalArtwork.pixel)
+    }
+}

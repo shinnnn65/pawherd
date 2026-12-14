@@ -191,7 +191,7 @@ struct DesktopSceneBatcher {
 
         // 1. Mini Cabin + Sleep Zzz
         let cabinBounds = CGRect(origin: world.nestPos, size: CGSize(width: world.nestW, height: world.nestH))
-            .insetBy(dx: -8, dy: -12)
+            .insetBy(dx: -CabinScene.margin - 3, dy: -12)
         if screen.intersects(cabinBounds) {
             appendCabin(world: world, screenOrigin: screenOrigin, scale: scale, atlas: atlas)
         }
@@ -246,22 +246,20 @@ struct DesktopSceneBatcher {
         let ny = world.nestPos.y
         let draggingNearNest = world.dragPet.map { world.nestDropRect.contains(CGPoint(x: $0.cx, y: $0.cy)) } ?? false
         let highlighted = world.hoveredNest || draggingNearNest
-        let liftY: CGFloat = world.hoveredNest ? 2.0 : 0
-        let origin = CGPoint(x: nx.rounded(), y: (ny + liftY).rounded())
+        let origin = CGPoint(x: nx.rounded(), y: ny.rounded())
+        let scene = CabinScene(world.cabinEnv)
         let glow = 0.5 + 0.5 * sin(world.t * 2.2)
         let steps = Self.cabinGlowSteps
         let step = highlighted ? steps + 1 : Int((Double(steps) * glow).rounded())
 
         let env = world.cabinEnv
         if let entry = atlas.spriteLookup(
-            .cabin(step: step, weather: env.weather, isNight: env.isNight),
-            { PortalArtwork.rows(for: env.weather) },
+            .cabin(step: step, scene: scene),
+            { scene.artwork() },
             {
-                PortalArtwork.palette(
+                scene.palette(
                     hovered: highlighted,
-                    glow: CGFloat(min(step, steps)) / CGFloat(steps),
-                    weather: env.weather,
-                    isNight: env.isNight
+                    glow: CGFloat(min(step, steps)) / CGFloat(steps)
                 )
             },
             true,
@@ -272,8 +270,8 @@ struct DesktopSceneBatcher {
         ) {
             let px = PortalArtwork.pixel
             let dest = CGRect(
-                x: origin.x - screenOrigin.x - entry.padding * px,
-                y: origin.y - screenOrigin.y - entry.padding * px,
+                x: CabinScene.origin(origin).x - screenOrigin.x - entry.padding * px,
+                y: CabinScene.origin(origin).y - screenOrigin.y - entry.padding * px,
                 width: entry.logicalSize.width * px,
                 height: entry.logicalSize.height * px
             )

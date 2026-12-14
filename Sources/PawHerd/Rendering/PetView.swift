@@ -27,6 +27,7 @@ struct PixelSpriteCache<Key: Hashable> {
     private var scale: CGFloat = 0
     private var bleed: CGFloat = 0
     private var stickerOutline: Bool = false
+    private var indoorShading = false
 
     init(capacity: Int = 512) {
         self.capacity = max(16, capacity)
@@ -41,14 +42,15 @@ struct PixelSpriteCache<Key: Hashable> {
 
     mutating func sprite(key: Key, rows: @autoclosure () -> [String], palette: [Character: NSColor],
                          pixel: CGFloat = 1, scale: CGFloat = 1, bleed: CGFloat = 0,
-                         stickerOutline: Bool = false,
+                         stickerOutline: Bool = false, indoorShading: Bool = false,
                          override: ((Character) -> NSColor?)? = nil) -> Sprite? {
-        if pixel != self.pixel || scale != self.scale || bleed != self.bleed || stickerOutline != self.stickerOutline {
+        if pixel != self.pixel || scale != self.scale || bleed != self.bleed || stickerOutline != self.stickerOutline || indoorShading != self.indoorShading {
             entries.removeAll(keepingCapacity: true)
             self.pixel = pixel
             self.scale = scale
             self.bleed = bleed
             self.stickerOutline = stickerOutline
+            self.indoorShading = indoorShading
         }
         clock &+= 1
         if var cached = entries[key] {
@@ -70,7 +72,7 @@ struct PixelSpriteCache<Key: Hashable> {
         raster.setShouldAntialias(false)
         ScreenOverlayView.drawGrid(rows, palette: palette, x: padding, y: padding, px: pixel,
                                    stickerOutline: stickerOutline, connectOutlineCorners: true,
-                                   pixelBleed: bleed, ctx: raster, override: override)
+                                   pixelBleed: bleed, indoorShading: indoorShading, ctx: raster, override: override)
         guard let image = raster.makeImage() else { return nil }
         let sprite = Sprite(image: image, padding: padding,
                             size: CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale))
@@ -151,7 +153,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         case pet(PetDrawing)
         case particle(ParticleKind, CGPoint, CGFloat)
         case atmosphere(DesktopAtmosphereSpriteKey, CGPoint, CGFloat, Float, Bool)
-        case cabin(CGPoint, Int, CGPoint?, Bool)
+        case cabin(CGPoint, Int, CGPoint?, Bool, CabinScene)
         case tag(String)
         case bubble(String)
         case menu
@@ -283,7 +285,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
 
     private var cabinDrawingBounds: CGRect {
         CGRect(origin: world.nestPos, size: CGSize(width: world.nestW, height: world.nestH))
-            .insetBy(dx: -8, dy: -12)
+            .insetBy(dx: -CabinScene.margin - 3, dy: -12)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -351,9 +353,12 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
 
     // MARK: - 像素网格绘制
 
+    private static let indoorShade = hex("48243A")
+    private static let indoorHighlight = hex("FFDA9A")
+
     static func drawGrid(_ rows: [String], palette: [Character: NSColor], x: CGFloat, y: CGFloat, px: CGFloat,
                          stickerOutline: Bool = false, outlineColor: NSColor = .white, connectOutlineCorners: Bool = false,
-                         pixelBleed: CGFloat = 0.25, ctx: CGContext,
+                         pixelBleed: CGFloat = 0.25, indoorShading: Bool = false, ctx: CGContext,
                          override: ((Character) -> NSColor?)? = nil) {
         let W = rows.map { $0.count }.max() ?? 0
         let H = rows.count
@@ -379,8 +384,24 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             }
         }
         for (ri, row) in rows.enumerated() {
+            var span: ClosedRange<Int>?
+            if indoorShading, let start = row.firstIndex(where: { $0 != "." }),
+               let end = row.lastIndex(where: { $0 != "." }) {
+                span = row.distance(from: row.startIndex, to: start)...row.distance(from: row.startIndex, to: end)
+            }
             for (ci, ch) in row.enumerated() where ch != "." {
-                guard let color = override?(ch) ?? palette[ch] else { continue }
+                guard var color = override?(ch) ?? palette[ch] else { continue }
+                if let span, ci > span.lowerBound, ci < span.upperBound {
+                    // Discrete bands follow the silhouette, preserving the outermost ink pixels.
+                    let band = (ci - span.lowerBound) * 10 / span.count + ri * 5 / H
+                    if band >= 10 {
+                        color = color.blended(withFraction: 0.22, of: indoorShade) ?? color
+                    } else if band >= 8 {
+                        color = color.blended(withFraction: 0.11, of: indoorShade) ?? color
+                    } else if band < 3 {
+                        color = color.blended(withFraction: 0.16, of: indoorHighlight) ?? color
+                    }
+                }
                 ctx.setFillColor(color.cgColor)
                 ctx.fill(pixelRect(ri: ri, col: ci).insetBy(dx: -pixelBleed, dy: -pixelBleed))
             }
@@ -635,8 +656,8 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         let ny = world.nestPos.y
         let highlighted = world.hoveredNest || draggingNearNest
 
-        let liftY: CGFloat = world.hoveredNest ? 2.0 : 0
-        let origin = CGPoint(x: nx.rounded(), y: (ny + liftY).rounded())
+        let origin = CGPoint(x: nx.rounded(), y: ny.rounded())
+        let scene = CabinScene(world.cabinEnv)
         let scale = window?.backingScaleFactor ?? 2
         let glow = 0.5 + 0.5 * sin(world.t * 2.2)
         let steps = Self.cabinGlowSteps
@@ -654,10 +675,10 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         } else {
             cornerBadgePt = nil
         }
-        return DrawItem(bounds: cabinDrawingBounds, artwork: .cabin(origin, step, cornerBadgePt, showsAlert)) { [weak self] ctx in
+        return DrawItem(bounds: cabinDrawingBounds, artwork: .cabin(origin, step, cornerBadgePt, showsAlert, scene)) { [weak self] ctx in
             guard let self else { return }
             ctx.setShouldAntialias(false)
-            self.drawCabin(at: origin, step: step, ctx: ctx)
+            self.drawCabin(at: origin, step: step, scene: scene, ctx: ctx)
             if let badgePt = cornerBadgePt {
                 if showsAlert {
                     if let sprite = self.staticSprite(
@@ -682,10 +703,11 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         }
     }
 
-    private func drawCabin(at origin: CGPoint, step: Int, ctx: CGContext) {
+    private func drawCabin(at origin: CGPoint, step: Int, scene: CabinScene, ctx: CGContext) {
         let scale = window?.backingScaleFactor ?? 2
         let env = world.cabinEnv
-        let envHash = (env.weather.rawValue.hashValue &* 31) ^ (env.isNight ? 1 : 0)
+        let envHash = scene.hashValue
+        let base = CabinScene.origin(origin)
         let cacheKey = (step &* 131) ^ envHash
         if scale != cabinBackingScale {
             cachedCabinFrames.removeAll(keepingCapacity: true)
@@ -694,18 +716,16 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         let steps = Self.cabinGlowSteps
         let highlighted = step > steps
         let padding: CGFloat = 2
-        let width = Int(ceil((world.nestW + 2 * padding) * scale))
-        let height = Int(ceil((world.nestH + 2 * padding) * scale))
-        let destination = CGRect(x: origin.x - padding, y: origin.y - padding,
+        let width = Int(ceil((CGFloat(CabinScene.columns) * PortalArtwork.pixel + 2 * padding) * scale))
+        let height = Int(ceil((CGFloat(CabinScene.rows) * PortalArtwork.pixel + 2 * padding) * scale))
+        let destination = CGRect(x: base.x - padding, y: base.y - padding,
                                  width: CGFloat(width) / scale, height: CGFloat(height) / scale)
         if let image = cachedCabinFrames[cacheKey] {
             ctx.draw(image, in: destination)
         } else {
-            let palette = PortalArtwork.palette(
+            let palette = scene.palette(
                 hovered: highlighted,
-                glow: CGFloat(min(step, steps)) / CGFloat(steps),
-                weather: env.weather,
-                isNight: env.isNight
+                glow: CGFloat(min(step, steps)) / CGFloat(steps)
             )
             let outline = highlighted ? Self.cabinHoverOutlineColor : NSColor.white
             let raster = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
@@ -713,8 +733,8 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             raster?.scaleBy(x: scale, y: scale)
             raster?.setShouldAntialias(false)
-            Self.drawGrid(PortalArtwork.rows(for: env.weather), palette: palette,
-                          x: raster == nil ? origin.x : padding, y: raster == nil ? origin.y : padding,
+            Self.drawGrid(scene.artwork(), palette: palette,
+                          x: raster == nil ? base.x : padding, y: raster == nil ? base.y : padding,
                           px: PortalArtwork.pixel, stickerOutline: true, outlineColor: outline,
                           connectOutlineCorners: true, pixelBleed: 0.2, ctx: raster ?? ctx)
             if let image = raster?.makeImage() {

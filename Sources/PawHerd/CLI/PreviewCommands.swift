@@ -138,6 +138,11 @@ enum PreviewCommands {
         if let rep = controller.renderSnapshot(page: .pets) {
             try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petspace-day.png"))
         }
+        for (name, size) in [("wide", NSSize(width: 1300, height: 600)), ("tall", NSSize(width: 780, height: 1150))] {
+            if let rep = controller.renderSnapshot(page: .pets, size: size) {
+                try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petspace-\(name).png"))
+            }
+        }
         if let rep = controller.renderSnapshot(page: .dex) {
             try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petdex-day.png"))
         }
@@ -158,40 +163,34 @@ enum PreviewCommands {
         }
         AppearanceManager.shared.overrideAppearance = nil
 
-        let cw: CGFloat = 460, ch: CGFloat = 240
-        let cabinRep = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(cw), pixelsHigh: Int(ch),
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-        )!
-        NSGraphicsContext.saveGraphicsState()
-        if let gctx = NSGraphicsContext(bitmapImageRep: cabinRep) {
-            NSGraphicsContext.current = gctx
-            let ctx = gctx.cgContext
-            ctx.setFillColor(hex("1E2430").cgColor)
-            ctx.fill(CGRect(x: 0, y: 0, width: cw / 2, height: ch))
-            ctx.setFillColor(hex("EBD9B7").cgColor)
-            ctx.fill(CGRect(x: cw / 2, y: 0, width: cw / 2, height: ch))
-            ctx.setShouldAntialias(false)
-            let px: CGFloat = 4.0
-            let gw = CGFloat(PortalArtwork.width) * px
-            let gh = CGFloat(PortalArtwork.height) * px
-            let pal = PortalArtwork.palette(hovered: false, glow: 0.5)
-            ScreenOverlayView.drawGrid(
-                PortalArtwork.rows, palette: pal,
-                x: ((cw / 2 - gw) / 2).rounded(), y: ((ch - gh) / 2).rounded(),
-                px: px, stickerOutline: true, outlineColor: .white,
-                connectOutlineCorners: true, pixelBleed: 0.15, ctx: ctx
-            )
-            ScreenOverlayView.drawGrid(
-                PortalArtwork.rows, palette: pal,
-                x: (cw / 2 + (cw / 2 - gw) / 2).rounded(), y: ((ch - gh) / 2).rounded(),
-                px: px, stickerOutline: true, outlineColor: .white,
-                connectOutlineCorners: true, pixelBleed: 0.15, ctx: ctx
-            )
+        let scenes = [
+            CabinScene(.init(), theme: .classic), CabinScene(.init(), theme: .christmas),
+            CabinScene(.init(weather: .rain, rainProgress: 1), theme: .christmas),
+            CabinScene(.init(weather: .wind, windProgress: 1), theme: .christmas),
+            CabinScene(.init(weather: .snow, snowProgress: 1), theme: .christmas),
+            CabinScene(.init(weather: .snow, isNight: true, snowProgress: 1), theme: .christmas)
+        ]
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1080, pixelsHigh: 500,
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let ctx = NSGraphicsContext(bitmapImageRep: rep)!.cgContext
+        ctx.setShouldAntialias(false)
+        for (index, scene) in scenes.enumerated() {
+            let cell = CGRect(x: index % 3 * 360, y: index < 3 ? 250 : 0, width: 360, height: 250)
+            ctx.saveGState()
+            ctx.clip(to: cell)
+            ctx.setFillColor(hex(["548C94", "609EA5", "456B83", "679197", "829DBB", "1C3456"][index]).cgColor)
+            ctx.fill(cell)
+            ScreenOverlayView.drawGrid(scene.artwork(), palette: scene.palette(hovered: false, glow: 0.5),
+                                       x: cell.minX + 25, y: cell.minY - 3, px: 5, stickerOutline: true,
+                                       connectOutlineCorners: true, ctx: ctx)
+            if let overlay = PortalArtwork.weatherOverlayRows(kind: scene.weather, frame: 2) {
+                ScreenOverlayView.drawGrid(overlay, palette: PortalArtwork.weatherOverlayPalette(kind: scene.weather, isNight: scene.night),
+                                           x: cell.minX + 50, y: cell.minY - 3, px: 5, ctx: ctx)
+            }
+            ctx.restoreGState()
         }
-        NSGraphicsContext.restoreGraphicsState()
-        try? cabinRep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("portal-cabin.png"))
+        try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("portal-cabin.png"))
     }
 
     private static func runPreviewDesktop(outputPath: String) {

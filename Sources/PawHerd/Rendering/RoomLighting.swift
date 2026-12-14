@@ -454,6 +454,16 @@ struct PixelSpriteBuffer {
 enum PixelPropLibrary {
     private static var cache: [String: PixelSpriteBuffer] = [:]
 
+    private static var sceneImages: [String: CGImage] = [:]
+
+    static func sceneImage(named name: String) -> CGImage? {
+        if let image = sceneImages[name] { return image }
+        guard let url = resolveURL(for: name), let image = NSImage(contentsOf: url),
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        sceneImages[name] = cg
+        return cg
+    }
+
     static func sprite(named name: String) -> PixelSpriteBuffer? {
         if let hit = cache[name] { return hit }
         guard let url = resolveURL(for: name),
@@ -486,11 +496,13 @@ enum PixelPropLibrary {
         return buf
     }
 
-    private static func resolveURL(for name: String) -> URL? {
+    static func resolveURL(for name: String) -> URL? {
         // 1. 打包后的 PawHerd.app/Contents/Resources/Props/<name>.png
         if let u = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Props") {
             return u
         }
+        // Packaged applications only ship Props, never the SwiftPM resource bundle.
+        if Bundle.main.bundleURL.pathExtension == "app" { return nil }
         // 2. SwiftPM 构建产物内的 Bundle.module（.build/release/PawHerd_PawHerd.bundle）
         if let u = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Resources/Props") {
             return u
@@ -499,5 +511,24 @@ enum PixelPropLibrary {
             return u
         }
         return nil
+    }
+}
+
+extension RoomLayout {
+    func drawFurniture(isDark: Bool = false, project: (Double, Double, Double) -> (x: Double, y: Double),
+                       paint: (FurnitureDefinition, PixelSpriteBuffer, Int, Int) -> Void) {
+        // Preserve preset order within each layer, including overlapping presents.
+        for item in items.sorted(by: { depth($0) < depth($1) }) {
+            let nightVariant = theme == .christmas || item.asset == "winterLamp" || item.asset == "winterShelf"
+            let name = isDark && nightVariant ? item.asset + "_night" : item.asset
+            guard let definition = Self.definitions[item.asset],
+                  let image = PixelPropLibrary.sprite(named: name) ?? PixelPropLibrary.sprite(named: item.asset) else { continue }
+            let point = project(item.u, item.v, item.elevation)
+            paint(definition, image, Int(point.x.rounded()), Int(point.y.rounded()))
+        }
+    }
+
+    private func depth(_ item: PlacedFurniture) -> Int {
+        Self.definitions[item.asset]?.layer.rawValue ?? 0
     }
 }

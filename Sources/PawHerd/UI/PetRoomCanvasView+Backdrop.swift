@@ -5,13 +5,32 @@ import AppKit
 struct IsoPixelCanvas {
     let width: Int
     let height: Int
-    private var pixels: [UInt32]
+    private(set) var pixels: [UInt32]
 
     init(width: Int, height: Int, fill: NSColor) {
         self.width = max(1, width)
         self.height = max(1, height)
         let rgba = Self.pack(fill)
         self.pixels = Array(repeating: rgba, count: self.width * self.height)
+    }
+
+    // Scale the soft background to cover the viewport. The room and its pixel art stay sharp.
+    mutating func drawLandscape(_ image: CGImage, room: CGImage) {
+        let w = width, h = height
+        let scale = max(CGFloat(w) / CGFloat(image.width), CGFloat(h) / CGFloat(image.height))
+        let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+        let rect = CGRect(x: (CGFloat(w) - size.width) / 2, y: (CGFloat(h) - size.height) / 2,
+                          width: size.width, height: size.height)
+        let format = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        pixels.withUnsafeMutableBytes { output in
+            guard let context = CGContext(data: output.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                          bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: format) else { return }
+            context.draw(image, in: rect.integral)
+            context.setShadow(offset: CGSize(width: 0, height: -6), blur: 22, color: NSColor.black.withAlphaComponent(0.42).cgColor)
+            context.interpolationQuality = .none
+            context.draw(room, in: CGRect(x: (w - room.width) / 2, y: h - room.height - (h - room.height) / 2,
+                                          width: room.width, height: room.height))
+        }
     }
 
     static func pack(_ color: NSColor) -> UInt32 {
@@ -229,6 +248,10 @@ extension PetRoomCanvasView {
         foodRatio: Double,
         showFootprints: Bool
     ) -> CGImage? {
+        if RoomScene.usesArtwork, m.gridW >= RoomScene.width, m.gridH >= RoomScene.height {
+            let scene = RoomScene.compose(width: m.gridW, height: m.gridH, isDark: p.isDark, layout: AppearanceManager.shared.worldTheme.layout)
+            return scene.makeCGImage()
+        }
         var canvas = IsoPixelCanvas(width: m.gridW, height: m.gridH, fill: p.roomFrameBg)
 
         let wallLMain = IsoPixelCanvas.pack(p.wallMain)
@@ -412,69 +435,13 @@ extension PetRoomCanvasView {
         let castF: CGFloat = p.isDark ? 0.64 : 0.78
         let tint = (r: light.propTintR, g: light.propTintG, b: light.propTintB)
 
-        // 7a. 后角 3D 书架 (u = 0.09, v = 0.23)
-        let shelfPos = project(u: 0.09, v: 0.23, z: 0, m: m)
-        let sx0 = Int(shelfPos.x.rounded()), sy0 = Int(shelfPos.y.rounded())
-        if let img = PixelPropLibrary.sprite(named: "bookshelf") {
-            canvas.drawContactShadow(for: img, anchorX: sx0, anchorBottomY: sy0, baseRows: 18,
-                                     castDX: 3, castDY: 1, contactFactor: contactF, castFactor: castF)
-            canvas.drawImage(img, anchorX: sx0, anchorBottomY: sy0, tint: tint)
-        }
-
-        // 7b. 左墙窗下三只立体陶瓷食盆
-        let bowlNames = ["bowl_red", "bowl_blue", "bowl_green"]
-        for i in 0..<3 {
-            let bv = 0.43 + Double(i) * 0.12
-            let bp = project(u: 0.16, v: bv, z: 0, m: m)
-            let bx = Int(bp.x.rounded()), by = Int(bp.y.rounded())
-            if let img = PixelPropLibrary.sprite(named: bowlNames[i]) {
-                canvas.drawContactShadow(for: img, anchorX: bx, anchorBottomY: by, baseRows: 8,
-                                         castDX: 2, castDY: 1, contactFactor: contactF, castFactor: castF)
-                canvas.drawImage(img, anchorX: bx, anchorBottomY: by, tint: tint)
+        RoomLayout.compact.drawFurniture(project: { self.project(u: $0, v: $1, z: $2, m: m) }) { prop, image, x, y in
+            if prop.shadowRows > 0 {
+                canvas.drawContactShadow(for: image, anchorX: x, anchorBottomY: y, baseRows: prop.shadowRows,
+                                         castDX: prop.dx, castDY: prop.dy, contactFactor: contactF, castFactor: castF)
             }
-        }
-
-        // 7c. 左角高大有机多层观叶盆栽 (u = 0.14, v = 0.87)
-        let plantPos = project(u: 0.14, v: 0.87, z: 0, m: m)
-        let px0 = Int(plantPos.x.rounded()), py0 = Int(plantPos.y.rounded())
-        if let img = PixelPropLibrary.sprite(named: "plant") {
-            canvas.drawContactShadow(for: img, anchorX: px0, anchorBottomY: py0, baseRows: 14,
-                                     castDX: 3, castDY: 1, contactFactor: contactF, castFactor: castF)
-            canvas.drawImage(img, anchorX: px0, anchorBottomY: py0, tint: tint)
-        }
-
-        // 7d. 4 只厚实饱满的等距方软垫 + 可爱小鱼干玩偶
-        let cushions: [(Double, Double, String)] = [
-            (0.30, 0.12, "cushion_purple"),
-            (0.76, 0.42, "cushion_green"),
-            (0.82, 0.60, "cushion_blue"),
-            (0.38, 0.86, "cushion_red"),
-        ]
-        for (cu, cv, name) in cushions {
-            let cp = project(u: cu, v: cv, z: 0, m: m)
-            let cx0 = Int(cp.x.rounded()), cy0 = Int(cp.y.rounded())
-            if let img = PixelPropLibrary.sprite(named: name) {
-                canvas.drawContactShadow(for: img, anchorX: cx0, anchorBottomY: cy0, baseRows: 16,
-                                         castDX: 2, castDY: 2, contactFactor: contactF, castFactor: castF)
-                canvas.drawImage(img, anchorX: cx0, anchorBottomY: cy0, tint: tint)
-            }
-        }
-        let toyPos = project(u: 0.42, v: 0.14, z: 0, m: m)
-        let tx0 = Int(toyPos.x.rounded()), ty0 = Int(toyPos.y.rounded())
-        if let img = PixelPropLibrary.sprite(named: "fish_toy") {
-            canvas.drawContactShadow(for: img, anchorX: tx0, anchorBottomY: ty0, baseRows: 10,
-                                     castDX: 1, castDY: 1, contactFactor: contactF, castFactor: castF)
-            canvas.drawImage(img, anchorX: tx0, anchorBottomY: ty0, tint: tint)
-        }
-
-        // 7e. 右角修长复古落地灯 (u = 0.88, v = 0.25)
-        let lampPos = project(u: 0.88, v: 0.25, z: 0, m: m)
-        let lx0 = Int(lampPos.x.rounded()), ly0 = Int(lampPos.y.rounded())
-        if let img = PixelPropLibrary.sprite(named: "floor_lamp") {
-            canvas.drawContactShadow(for: img, anchorX: lx0, anchorBottomY: ly0, baseRows: 8,
-                                     castDX: 2, castDY: 1, contactFactor: contactF, castFactor: castF)
-            canvas.drawImage(img, anchorX: lx0, anchorBottomY: ly0, tint: tint,
-                             litTopRows: light.lampGlowStrength > 0.1 ? 18 : 0)
+            canvas.drawImage(image, anchorX: x, anchorBottomY: y, tint: tint,
+                             litTopRows: light.lampGlowStrength > 0.1 ? prop.litRows : 0)
         }
 
         // 8. 空气中斜射入室的体积光束（叠加在墙面、地面与道具之上，呈现真实光照穿室感）
@@ -692,7 +659,7 @@ extension PetRoomCanvasView {
         let sy = bounds.height / CGFloat(m.gridH)
         let h = bounds.height
         func viewPt(u: Double = 0, v: Double, z: Double) -> CGPoint {
-            let pt = project(u: u, v: v, z: z, m: m)
+            let pt = windowPoint(u: u, v: v, z: z, m: m)
             return CGPoint(x: CGFloat(pt.x) * sx, y: h - CGFloat(pt.y) * sy)
         }
 

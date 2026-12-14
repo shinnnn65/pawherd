@@ -90,6 +90,7 @@ final class MetalEngine {
     static var isAvailable: Bool { shared != nil }
 
     enum AtlasPetKey: Hashable {
+        indirect case indoor(AtlasPetKey)
         case pet(id: String, hunger: HungerState, surface: BorderSurface, facingPositive: Bool,
                  isHeld: Bool, frame: Int, resting: Bool, sitting: Bool, eyesClosed: Bool,
                  cursorDimmed: Bool, outlined: Bool)
@@ -100,7 +101,7 @@ final class MetalEngine {
         case crown
         case badge(BadgeGene)
         case radialButton(PetRadialAction, hovered: Bool, pressed: Bool)
-        case cabin(step: Int, weather: ResolvedWeather, isNight: Bool)
+        case cabin(step: Int, scene: CabinScene)
         case cabinWeather(kind: ResolvedWeather, frame: Int, isNight: Bool)
         case atmosphere(DesktopAtmosphereSpriteKey, isNight: Bool)
     }
@@ -187,11 +188,13 @@ final class MetalEngine {
         rows: @autoclosure () -> [String],
         palette: @autoclosure () -> [Character: NSColor],
         stickerOutline: Bool = true,
+        indoorShading: Bool = false,
         outlineColor: @autoclosure () -> NSColor = .white,
         connectOutlineCorners: Bool = true,
         bleed: CGFloat = 0,
         override: ((Character) -> NSColor?)? = nil
     ) -> AtlasSpriteEntry? {
+        let key = indoorShading ? AtlasPetKey.indoor(key) : key
         if let hit = petEntries[key] { return hit }
         let grid = rows()
         let cols = grid.map(\.count).max() ?? 0
@@ -210,7 +213,7 @@ final class MetalEngine {
                 stickerOutline: stickerOutline,
                 outlineColor: resolvedOutlineColor,
                 connectOutlineCorners: connectOutlineCorners,
-                pixelBleed: bleed,
+                pixelBleed: bleed, indoorShading: indoorShading,
                 ctx: ctx,
                 override: override
             )
@@ -225,7 +228,7 @@ final class MetalEngine {
                     stickerOutline: stickerOutline,
                     outlineColor: resolvedOutlineColor,
                     connectOutlineCorners: connectOutlineCorners,
-                    pixelBleed: bleed,
+                    pixelBleed: bleed, indoorShading: indoorShading,
                     ctx: ctx,
                     override: override
                 )

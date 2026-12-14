@@ -33,7 +33,7 @@ enum MetalShaders {
         float4 shaft;          // (r, g, b, strength)
         float4 envFlags;       // (lampGlowStrength, doorGlowStrength, showDustMotes, weatherKind)
         float4 weatherParams;  // (weatherIntensity, windowHovered, propTintR, propTintG)
-        float4 propParams;     // (propTintB, 0, 0, 0)
+        float4 propParams;     // (propTintB, 0, 0, prelit room)
     };
 
     struct SpriteVaryings {
@@ -149,6 +149,7 @@ enum MetalShaders {
         constexpr sampler nearestSampler(coord::normalized, address::clamp_to_edge, filter::nearest);
 
         float3 color = baseTex.sample(nearestSampler, in.uv).rgb;
+        if (u.propParams.w > 0.5) return float4(color, 1.0);
         float4 mask = maskTex.sample(nearestSampler, in.uv);
 
         float gridW = u.gridMetrics.x;
