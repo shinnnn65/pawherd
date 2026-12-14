@@ -7,14 +7,14 @@ extension PetWorld {
     func refreshWindowGeometry(for active: [Pet]) {
         // Prime the geometry on startup and after a display change, before the first pet can be dragged.
         let needsWindowEdges = !active.isEmpty
-            || (cabinEnv.desktopAtmosphereEnabled && !cabinEnv.coversWindows)
+            || (cabinEnv.hasVisibleAtmosphere && !cabinEnv.coversWindows)
         guard !windowQueryInFlight, needsWindowEdges || lastWindowQuery == -.infinity else { return }
         let needsFastUpdates = dragPet != nil || active.contains {
             $0.windowGrip != nil || $0.edgeLeap != nil || $0.state == .fall
         }
         let inBurst = t < windowSyncBurstUntil
         let interval: Double = needsFastUpdates ? (1.0 / 30.0)
-            : (inBurst ? (1.0 / 20.0) : ((cabinEnv.desktopAtmosphereEnabled && !cabinEnv.coversWindows) ? 0.25 : 1.0))
+            : (inBurst ? (1.0 / 20.0) : ((cabinEnv.hasVisibleAtmosphere && !cabinEnv.coversWindows) ? 0.25 : 1.0))
         guard t - lastWindowQuery + 1e-9 >= interval else { return }
         lastWindowQuery = t
 

@@ -98,6 +98,12 @@ struct DesktopSceneBatcher {
     private static let starPalette: [Character: NSColor] = ["X": starColor]
     private static let sweatPalette: [Character: NSColor] = ["X": sweatColor, "W": .white]
     private static let zzzPalette: [Character: NSColor] = ["X": zzzColor]
+    private static let snowballPalette: [Character: NSColor] = [
+        "K": hex("326A8C"), "C": hex("7CCFFF"), "W": .white,
+    ]
+    private static let snowballAuraPalette: [Character: NSColor] = [
+        "W": hex("F3FBFF"), "C": hex("4EC9F5"),
+    ]
     private static let radialHoverGlowVector = RoomLightingUniforms.srgbVector(PetRadialArtwork.hoverGlowColor)
 
     private enum TextStyleKind: Hashable {
@@ -154,20 +160,9 @@ struct DesktopSceneBatcher {
         let scaleKey = Int((scale * 100).rounded())
 
         // 0. Desktop Weather Atmosphere Layer (behind cabin, pets, and UI)
-        if world.cabinEnv.desktopAtmosphereEnabled {
-            let spans = world.atmosphereAccumulationSpans(
-                intersecting: screen,
-                coversWindows: world.cabinEnv.coversWindows
-            )
-            let occluders = world.cabinEnv.coversWindows ? [] : world.occludingWindowRects(intersecting: screen)
-            DesktopAtmosphere.fillParticles(
-                into: &atmosphereScratch,
-                env: world.cabinEnv,
-                time: world.t,
-                screen: screen,
-                accumulationSpans: spans,
-                occludingRects: occluders
-            )
+        let atmosphere = DesktopAtmosphereRenderSnapshot(world: world, screen: screen)
+        if atmosphere.shouldRender {
+            atmosphere.fillParticles(into: &atmosphereScratch)
             for p in atmosphereScratch {
                 if let entry = atlas.spriteLookup(
                     .atmosphere(p.spriteKey, isNight: p.isNight),
@@ -217,7 +212,10 @@ struct DesktopSceneBatcher {
         // 4. Particles
         for p in activeScratch {
             for q in p.particles {
-                let bounds = CGRect(x: q.x - 3, y: q.y - 3, width: 20, height: 20)
+                let extent: CGFloat = q.kind == .snowImpact ? 32 : 20
+                let bounds = q.renderCenterOffset == .zero
+                    ? CGRect(x: q.x - 3, y: q.y - 3, width: extent, height: extent)
+                    : CGRect(x: q.x - extent / 2, y: q.y - extent / 2, width: extent, height: extent)
                 guard screen.intersects(bounds) else { continue }
                 appendParticle(q, screenOrigin: screenOrigin, atlas: atlas)
             }
@@ -369,6 +367,35 @@ struct DesktopSceneBatcher {
         let snapshot = PetRenderSnapshot(pet: p, world: world, scale: scale, quantizeSleepBreath: true)
         let override: (Character) -> NSColor? = { $0 == "_" ? snapshot.cursorColor : nil }
 
+        if snapshot.snowballHitFlashOpacity > 0 {
+            let auraRows = snapshot.makeSnowballHitAuraRows()
+            let auraWidth = auraRows.map(\.count).max() ?? 0
+            if auraWidth > 0,
+               let auraEntry = atlas.spriteLookup(
+                   .petSnowballAura(snapshot.spriteKey),
+                   { auraRows },
+                   { Self.snowballAuraPalette },
+                   false,
+                   { .white },
+                   false,
+                   0,
+                   nil
+               ) {
+                let auraPx = snapshot.px
+                let auraDest = CGRect(
+                    x: snapshot.drawOrigin.x - screenOrigin.x - 2 * auraPx * snapshot.scaleX,
+                    y: snapshot.drawOrigin.y - screenOrigin.y - 2 * auraPx * snapshot.scaleY,
+                    width: auraEntry.logicalSize.width * auraPx * snapshot.scaleX,
+                    height: auraEntry.logicalSize.height * auraPx * snapshot.scaleY
+                )
+                spriteBatch.appendTexturedQuad(
+                    destRect: auraDest,
+                    uvRect: auraEntry.uvRect,
+                    tint: SIMD4<Float>(1, 1, 1, Float(snapshot.snowballHitFlashOpacity))
+                )
+            }
+        }
+
         if let entry = atlas.spriteLookup(
             snapshot.atlasKey,
             { snapshot.makeRows() },
@@ -428,7 +455,7 @@ struct DesktopSceneBatcher {
         screenOrigin: CGPoint,
         atlas: DesktopAtlasProvider
     ) {
-        let a = Float(min(1, max(0, q.life)))
+        let a = Float(q.opacity)
         let px: CGFloat
         let rows: () -> [String]
         let palette: () -> [Character: NSColor]
@@ -446,12 +473,22 @@ struct DesktopSceneBatcher {
             px = 2.0; rows = { Sprites.sweat }; palette = { Self.sweatPalette }; outline = false; outlineColor = { .white }
         case .zzz:
             px = 1.9; rows = { Sprites.zzz }; palette = { Self.zzzPalette }; outline = true; outlineColor = { Self.zzzOutlineColor }
+        case .snowball:
+            px = 2.0; rows = { Sprites.snowball }; palette = { Self.snowballPalette }; outline = false; outlineColor = { .white }
+        case .snowballCharge:
+            px = 2.0; rows = { Sprites.snowball }; palette = { Self.snowballPalette }; outline = false; outlineColor = { .white }
+        case .snowTrail:
+            px = 1.4; rows = { Sprites.snowTrail }; palette = { Self.snowballPalette }; outline = false; outlineColor = { .white }
+        case .snowflake:
+            px = 1.7; rows = { Sprites.snowflake }; palette = { Self.snowballPalette }; outline = false; outlineColor = { .white }
+        case .snowImpact:
+            px = 2.7; rows = { Sprites.snowImpact }; palette = { Self.snowballPalette }; outline = false; outlineColor = { .white }
         }
 
         if let entry = atlas.spriteLookup(.particle(q.kind), rows, palette, outline, outlineColor, false, 0, nil) {
             let dest = CGRect(
-                x: q.x - screenOrigin.x - entry.padding * px,
-                y: q.y - screenOrigin.y - entry.padding * px,
+                x: q.x - q.renderCenterOffset.x - screenOrigin.x - entry.padding * px,
+                y: q.y - q.renderCenterOffset.y - screenOrigin.y - entry.padding * px,
                 width: entry.logicalSize.width * px,
                 height: entry.logicalSize.height * px
             )

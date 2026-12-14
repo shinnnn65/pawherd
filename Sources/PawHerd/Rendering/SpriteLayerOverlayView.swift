@@ -13,6 +13,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case cabinAlert
         case crown
         case badge(BadgeGene)
+        case petSnowballAura(PetSpriteKey)
         case particle(ParticleKind)
         case radialButton(PetRadialAction, Bool, Bool)
     }
@@ -87,6 +88,12 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
     private static let starPalette: [Character: NSColor] = ["X": starColor]
     private static let sweatPalette: [Character: NSColor] = ["X": sweatColor, "W": .white]
     private static let zzzPalette: [Character: NSColor] = ["X": zzzColor]
+    private static let snowballPalette: [Character: NSColor] = [
+        "K": hex("326A8C"), "C": hex("7CCFFF"), "W": .white,
+    ]
+    private static let snowballAuraPalette: [Character: NSColor] = [
+        "W": hex("F3FBFF"), "C": hex("4EC9F5"),
+    ]
     private static let radialHoverGlowCGColor = PetRadialArtwork.hoverGlowColor.cgColor
 
     private let world: PetWorld
@@ -222,20 +229,9 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         let screen = CGRect(origin: screenOrigin, size: bounds.size)
 
         // 0. Desktop Weather Atmosphere Layer (behind cabin, pets, and UI)
-        if world.cabinEnv.desktopAtmosphereEnabled {
-            let spans = world.atmosphereAccumulationSpans(
-                intersecting: screen,
-                coversWindows: world.cabinEnv.coversWindows
-            )
-            let occluders = world.cabinEnv.coversWindows ? [] : world.occludingWindowRects(intersecting: screen)
-            DesktopAtmosphere.fillParticles(
-                into: &atmosphereScratch,
-                env: world.cabinEnv,
-                time: world.t,
-                screen: screen,
-                accumulationSpans: spans,
-                occludingRects: occluders
-            )
+        let atmosphere = DesktopAtmosphereRenderSnapshot(world: world, screen: screen)
+        if atmosphere.shouldRender {
+            atmosphere.fillParticles(into: &atmosphereScratch)
             for p in atmosphereScratch {
                 if let sprite = staticSprite(
                     key: .atmosphere(p.spriteKey, isNight: p.isNight),
@@ -272,7 +268,8 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         // 4. Particles
         for p in activeScratch {
             for q in p.particles {
-                let bounds = CGRect(x: q.x - 3, y: q.y - 3, width: 20, height: 20)
+                let extent: CGFloat = q.kind == .snowImpact ? 32 : 20
+                let bounds = CGRect(x: q.x - extent / 2, y: q.y - extent / 2, width: extent, height: extent)
                 guard screen.intersects(bounds) else { continue }
                 appendParticle(q)
             }
@@ -481,6 +478,32 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
     private func appendPet(_ p: Pet, scale: CGFloat) {
         let snapshot = PetRenderSnapshot(pet: p, world: world, scale: scale, quantizeSleepBreath: true)
         let colorOverride: (Character) -> NSColor? = { $0 == "_" ? snapshot.cursorColor : nil }
+        if snapshot.snowballHitFlashOpacity > 0 {
+            let auraRows = snapshot.makeSnowballHitAuraRows()
+            if let aura = staticSprite(
+                key: .petSnowballAura(snapshot.spriteKey),
+                rows: { auraRows },
+                palette: { Self.snowballAuraPalette },
+                stickerOutline: false,
+                connectOutlineCorners: false
+            ) {
+                let auraFrame = CGRect(
+                    x: snapshot.drawOrigin.x - screenOrigin.x - 2 * snapshot.px * snapshot.scaleX,
+                    y: snapshot.drawOrigin.y - screenOrigin.y - 2 * snapshot.px * snapshot.scaleY,
+                    width: aura.size.width * snapshot.px * snapshot.scaleX,
+                    height: aura.size.height * snapshot.px * snapshot.scaleY
+                )
+                itemsScratch.append(LayerItem(
+                    frame: auraFrame,
+                    image: aura.image,
+                    fillColor: nil,
+                    cornerRadius: 0,
+                    opacity: Float(snapshot.snowballHitFlashOpacity),
+                    nearest: true,
+                    contentsScale: 1
+                ))
+            }
+        }
         if let sprite = petCache.sprite(
             key: snapshot.spriteKey,
             rows: snapshot.makeRows(),
@@ -529,7 +552,8 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
     }
 
     private func appendParticle(_ q: Particle) {
-        let a = Float(min(1, max(0, q.life)))
+        let a = Float(q.opacity)
+        let origin = CGPoint(x: q.x - q.renderCenterOffset.x, y: q.y - q.renderCenterOffset.y)
         let px: CGFloat
         let rows: () -> [String]
         let palette: () -> [Character: NSColor]
@@ -547,6 +571,16 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             px = 2.0; rows = { Sprites.sweat }; palette = { Self.sweatPalette }; outline = false; outlineColor = { .white }
         case .zzz:
             px = 1.9; rows = { Sprites.zzz }; palette = { Self.zzzPalette }; outline = true; outlineColor = { Self.zzzOutlineColor }
+        case .snowball:
+            px = 2.0; rows = { Sprites.snowball }; palette = { Self.snowballPalette }; outline = false; outlineColor = { .white }
+        case .snowballCharge:
+            px = 2.0; rows = { Sprites.snowball }; palette = { Self.snowballPalette }; outline = false; outlineColor = { .white }
+        case .snowTrail:
+            px = 1.4; rows = { Sprites.snowTrail }; palette = { Self.snowballPalette }; outline = false; outlineColor = { .white }
+        case .snowflake:
+            px = 1.7; rows = { Sprites.snowflake }; palette = { Self.snowballPalette }; outline = false; outlineColor = { .white }
+        case .snowImpact:
+            px = 2.7; rows = { Sprites.snowImpact }; palette = { Self.snowballPalette }; outline = false; outlineColor = { .white }
         }
 
         if let sprite = staticSprite(
@@ -557,7 +591,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             outlineColor: outlineColor,
             connectOutlineCorners: false
         ) {
-            appendSpriteLayer(sprite, at: CGPoint(x: q.x, y: q.y), px: px, opacity: a)
+            appendSpriteLayer(sprite, at: origin, px: px, opacity: a)
         }
     }
 

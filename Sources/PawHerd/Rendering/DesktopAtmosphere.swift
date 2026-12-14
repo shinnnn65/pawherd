@@ -368,7 +368,7 @@ enum DesktopAtmosphere {
         occludingRects: [WindowOccluder]
     ) {
         buffer.removeAll(keepingCapacity: true)
-        guard env.desktopAtmosphereEnabled, screen.width >= 40, screen.height >= 40 else { return }
+        guard env.hasVisibleAtmosphere, screen.width >= 40, screen.height >= 40 else { return }
 
         let px = defaultPixelSize
         let areaScale = max(0.55, min(1.5, Double((screen.width * screen.height) / (1440.0 * 900.0))))
@@ -380,7 +380,7 @@ enum DesktopAtmosphere {
                 into: &buffer,
                 span: span,
                 px: px,
-                alpha: 0.90,
+                alpha: 0.90 * accumulationFadeOpacity(env.snowProgress),
                 isNight: env.isNight
             )
         }
@@ -391,6 +391,7 @@ enum DesktopAtmosphere {
                 growthStep: span.rainGrowthStep,
                 px: px,
                 time: time,
+                fadeOpacity: accumulationFadeOpacity(env.rainProgress),
                 isRaining: env.weather == .rain,
                 isNight: env.isNight
             )
@@ -402,11 +403,47 @@ enum DesktopAtmosphere {
                 growthStep: span.windGrowthStep,
                 px: px,
                 time: time,
+                fadeOpacity: accumulationFadeOpacity(env.windProgress),
                 isWindy: env.weather == .wind,
                 isNight: env.isNight
             )
         }
 
+        if let outgoingWeather = env.outgoingWeather,
+           env.outgoingWeatherOpacity > 0.001 {
+            var outgoingEnv = env
+            outgoingEnv.weather = outgoingWeather
+            outgoingEnv.desktopAtmosphereEnabled = true
+            outgoingEnv.snowProgress = 0
+            outgoingEnv.rainProgress = 0
+            outgoingEnv.windProgress = 0
+            outgoingEnv.weatherOpacity = 1
+            outgoingEnv.outgoingWeather = nil
+            outgoingEnv.outgoingWeatherOpacity = 0
+
+            var outgoingParticles: [DesktopAtmosphereParticle] = []
+            fillParticles(
+                into: &outgoingParticles,
+                env: outgoingEnv,
+                time: time,
+                screen: screen,
+                accumulationSpans: accumulationSpans,
+                occludingRects: occludingRects
+            )
+            let opacity = Float(env.outgoingWeatherOpacity)
+            buffer.append(contentsOf: outgoingParticles.map {
+                DesktopAtmosphereParticle(
+                    spriteKey: $0.spriteKey,
+                    origin: $0.origin,
+                    px: $0.px,
+                    opacity: $0.opacity * opacity,
+                    isNight: $0.isNight
+                )
+            })
+        }
+
+        let currentWeatherStart = buffer.count
+        if env.desktopAtmosphereEnabled, env.weatherOpacity > 0.001 {
         switch env.weather {
         case .sunny:
             let count = max(8, min(14, Int((11.0 * areaScale * (0.7 + 0.3 * intensity)).rounded())))
@@ -630,6 +667,26 @@ enum DesktopAtmosphere {
                 )
             }
         }
+        }
+
+        if env.weatherOpacity < 0.999 {
+            let opacity = Float(max(0, min(1, env.weatherOpacity)))
+            for index in currentWeatherStart..<buffer.count {
+                let particle = buffer[index]
+                buffer[index] = DesktopAtmosphereParticle(
+                    spriteKey: particle.spriteKey,
+                    origin: particle.origin,
+                    px: particle.px,
+                    opacity: particle.opacity * opacity,
+                    isNight: particle.isNight
+                )
+            }
+        }
+    }
+
+    private static func accumulationFadeOpacity(_ progress: CGFloat) -> Double {
+        let fade = max(0, min(1, Double(progress) / 0.16))
+        return fade * fade * (3 - 2 * fade)
     }
 
     private static func appendRainPuddles(
@@ -638,6 +695,7 @@ enum DesktopAtmosphere {
         growthStep: Int,
         px: CGFloat,
         time: Double,
+        fadeOpacity: Double,
         isRaining: Bool,
         isNight: Bool
     ) {
@@ -666,7 +724,7 @@ enum DesktopAtmosphere {
                     y: span.isWindowTop ? spanY - 1 : spanY
                 ),
                 px: px,
-                rawAlpha: 0.38 + 0.16 * progress + shimmer,
+                rawAlpha: (0.38 + 0.16 * progress + shimmer) * fadeOpacity,
                 isNight: isNight
             )
         }
@@ -678,6 +736,7 @@ enum DesktopAtmosphere {
         growthStep: Int,
         px: CGFloat,
         time: Double,
+        fadeOpacity: Double,
         isWindy: Bool,
         isNight: Bool
     ) {
@@ -705,7 +764,7 @@ enum DesktopAtmosphere {
                 spriteKey: .fixed(kind),
                 rawOrigin: CGPoint(x: x, y: span.isWindowTop ? y - 1 : y),
                 px: px,
-                rawAlpha: 0.86,
+                rawAlpha: 0.86 * fadeOpacity,
                 isNight: isNight
             )
         }

@@ -52,6 +52,23 @@ struct SpatialGrid {
     }
 }
 
+struct SnowballPlaySession {
+    enum Phase: Equatable {
+        case charging
+        case inFlight
+        case impact
+    }
+
+    var participantIDs: [String]
+    var throwerID: String
+    var targetID: String
+    var phase: Phase = .charging
+    var successfulCounters = 0
+    var throwsLaunched = 0
+    var elapsed: Double = 0
+    let throwLimit: Int
+}
+
 /// 跨显示器共享的物理与交互世界（全部采用 macOS 全局屏幕坐标系）。
 final class PetWorld {
     typealias WindowFrames = [(id: Int, rect: CGRect)]
@@ -79,6 +96,16 @@ final class PetWorld {
     var snowAccumulationProgress: CGFloat = 0
     var rainAccumulationProgress: CGFloat = 0
     var windAccumulationProgress: CGFloat = 0
+    var atmosphereOutgoingWeather: ResolvedWeather?
+    var atmosphereTransitionStartTime: Double?
+    let atmosphereTransitionDuration = 0.9
+    var windGustStrength: CGFloat = 0
+    var windGustDirection: CGFloat = 1
+    var windGustStartTime: Double = 0
+    var windGustEndTime: Double = 0
+    var nextWindGustAt: Double = .random(in: 5...9)
+    var snowPlayCooldown: Double = .random(in: 14...22)
+    var snowballPlaySession: SnowballPlaySession?
     var windowAccumulationStates: [Int: WindowAccumulationState] = [:]
     let behavior: PetBehavior
     var activeScratch: [Pet] = []
@@ -143,6 +170,17 @@ final class PetWorld {
         var snowProgress: CGFloat = 0
         var rainProgress: CGFloat = 0
         var windProgress: CGFloat = 0
+        var weatherOpacity: CGFloat = 1
+        var outgoingWeather: ResolvedWeather?
+        var outgoingWeatherOpacity: CGFloat = 0
+
+        var hasAccumulationToRender: Bool {
+            snowProgress > 0 || rainProgress > 0 || windProgress > 0
+        }
+
+        var hasVisibleAtmosphere: Bool {
+            desktopAtmosphereEnabled || hasAccumulationToRender || outgoingWeatherOpacity > 0.001
+        }
     }
 
     var cabinEnv = CabinEnvironment()
@@ -153,6 +191,16 @@ final class PetWorld {
         let lighting = RoomTimeLighting.current(isDark: isNight)
         let weather = lighting.weather.kind
         let enabled = mgr.desktopAtmosphereEnabled
+
+        if cabinEnv.desktopAtmosphereEnabled,
+           !enabled || weather != cabinEnv.weather {
+            atmosphereOutgoingWeather = cabinEnv.weather
+            atmosphereTransitionStartTime = t
+        } else if enabled, !cabinEnv.desktopAtmosphereEnabled {
+            atmosphereOutgoingWeather = nil
+            atmosphereTransitionStartTime = t
+        }
+
         if enabled {
             switch weather {
             case .snow:
@@ -173,8 +221,12 @@ final class PetWorld {
             coversWindows: mgr.desktopWeatherWindowMode == .coverWindows,
             snowProgress: snowAccumulationProgress,
             rainProgress: rainAccumulationProgress,
-            windProgress: windAccumulationProgress
+            windProgress: windAccumulationProgress,
+            weatherOpacity: enabled ? 1 : 0,
+            outgoingWeather: atmosphereOutgoingWeather,
+            outgoingWeatherOpacity: atmosphereOutgoingWeather == nil ? 0 : 1
         )
+        updateAtmosphereVisualTransition()
     }
 
     func triggerWindowSyncBurst(duration: Double = 0.8) {
@@ -299,7 +351,8 @@ final class PetWorld {
             hasAnyDesktopPet = true
             if p.state == .fall || p.state == .drag || p.edgeLeap != nil
                 || p.petTickleShakeTimer > 0 || !p.particles.isEmpty
-                || abs(p.petSquish) > 0.01 || p.compression > 0.01 {
+                || abs(p.petSquish) > 0.01 || p.compression > 0.01
+                || p.weather.snowballChargeTimer > 0 || p.weather.snowballHitTimer > 0 {
                 return .high
             }
             if p.state == .walk || p.state == .climbWindow || p.state == .returningToNest || p.activity == .stretch {
@@ -317,6 +370,10 @@ final class PetWorld {
         if cabinEnv.desktopAtmosphereEnabled {
             let atmosphereFloor: DesktopAnimationTier = cabinEnv.weather == .sunny ? .low : .medium
             if tier < atmosphereFloor { tier = atmosphereFloor }
+        } else if cabinEnv.outgoingWeatherOpacity > 0.001 {
+            if tier < .medium { tier = .medium }
+        } else if cabinEnv.hasAccumulationToRender, tier < .low {
+            tier = .low
         }
         return tier
     }
@@ -324,7 +381,7 @@ final class PetWorld {
     var hasActiveDesktopAnimation: Bool {
         pets.contains(where: { !$0.inNest })
             || showsCabinEncounterAlert
-            || cabinEnv.desktopAtmosphereEnabled
+            || cabinEnv.hasVisibleAtmosphere
             || expandProgress > 0
             || radialProgress > 0
             || nestExpanded
@@ -690,21 +747,9 @@ final class PetWorld {
 
     func tick(_ dt: Double) {
         t += dt
-        if cabinEnv.desktopAtmosphereEnabled {
-            switch cabinEnv.weather {
-            case .snow:
-                snowAccumulationProgress = min(1.0, snowAccumulationProgress + CGFloat(dt) / 40.0)
-                cabinEnv.snowProgress = snowAccumulationProgress
-            case .rain:
-                rainAccumulationProgress = min(1.0, rainAccumulationProgress + CGFloat(dt) / 40.0)
-                cabinEnv.rainProgress = rainAccumulationProgress
-            case .wind:
-                windAccumulationProgress = min(1.0, windAccumulationProgress + CGFloat(dt) / 40.0)
-                cabinEnv.windProgress = windAccumulationProgress
-            case .sunny:
-                break
-            }
-        }
+        updateAtmosphereVisualTransition()
+        updateWeatherCycle()
+        updateWeatherAccumulations(dt: dt)
         if t >= nextTimeDerivedRefresh {
             nextTimeDerivedRefresh = t + 1.0
             let now = Date()
@@ -752,6 +797,7 @@ final class PetWorld {
         if useSpatialGrid {
             spatialGrid.rebuild(from: active)
         }
+        updateSnowballPlay(dt: dt, active: active)
 
         let fdt = CGFloat(dt)
         for p in active {
@@ -816,7 +862,9 @@ final class PetWorld {
             }
         }
 
-        let target: CGFloat = p.isFainting ? 0.32 : (p.isBeingPetted ? (0.26 + 0.03 * CGFloat(sin(t * 14))) : 0)
+        let target: CGFloat = p.isFainting
+            ? 0.32
+            : (p.isBeingPetted ? (0.26 + 0.03 * CGFloat(sin(t * 14))) : p.weather.snowballSquish)
         guard abs(p.petSquish - target) > 0.0005 || abs(p.petSquishVel) > 0.0005 else {
             p.petSquish = target
             p.petSquishVel = 0
@@ -860,6 +908,19 @@ final class PetWorld {
         }
         p.meetCooldown -= Double(dt)
         p.updateParticles(dt)
+        resolveSnowballHits(for: p, active: active)
+        updateWeatherPet(p, dt: Double(dt), active: active)
+
+        if p.weather.snowballChargeTimer > 0 || p.weather.snowballHitTimer > 0 {
+            return
+        }
+        if isSnowballSessionParticipant(p) {
+            p.state = .idle
+            p.activity = .idle
+            p.activityDuration = 0
+            p.stateTimer = 0
+            return
+        }
 
         let hasStackPassenger = p.stackLoad > 0
         if radialMenuPet === p, !hasStackPassenger { return }
@@ -903,7 +964,8 @@ final class PetWorld {
             p.surface = .floor
             let prevY = p.y
             let start = CGPoint(x: p.cx, y: p.cy)
-            p.vy = max(p.vy - gravity * p.def.gravity * dt, -1650)
+            let fallGravity = p.weather.floatTimer > 0 ? gravity * 0.28 : gravity
+            p.vy = max(p.vy - fallGravity * p.def.gravity * dt, -1650)
             p.y += p.vy * dt
             p.x += p.vx * dt
             if p.fallCanGrabWall, let target = thrownWallContact(for: p, from: start) {
@@ -975,6 +1037,12 @@ final class PetWorld {
         }
 
         updateActivity(p, dt)
+        if p.weather.snowChaseTimer > 0,
+           p.surface == .floor,
+           p.state == .idle || p.state == .walk {
+            p.state = .walk
+            p.activity = .walk
+        }
 
         if p.petTickleJumps > 0 && p.grounded && !hasStackPassenger {
             p.petTickleJumps -= 1
@@ -985,7 +1053,8 @@ final class PetWorld {
 
         let speedMul: CGFloat = (p.hunger == .skinny ? 0.65 : 1.0) * (p.petSprintTimer > 0 ? p.petSprintSpeedMul : 1.0)
         if p.state == .walk {
-            p.x += p.facing * p.walkSpeed * speedMul * dt
+            p.x += p.facing * p.walkSpeed * speedMul * weatherMovementMultiplier(for: p) * dt
+            p.x += weatherGroundDrift(for: p) * dt
             handleFloorHorizontalBounds(p)
             if p.petSprintTimer <= 0 { checkMeet(p, active: active) }
         } else {

@@ -98,6 +98,12 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
     private static let angerColor = hex("EF4444")
     private static let starColor = hex("FACC15")
     private static let sweatColor = hex("38BDF8")
+    private static let snowballPalette: [Character: NSColor] = [
+        "K": hex("326A8C"), "C": hex("7CCFFF"), "W": .white,
+    ]
+    private static let snowballAuraPalette: [Character: NSColor] = [
+        "W": hex("F3FBFF"), "C": hex("4EC9F5"),
+    ]
     private static let zzzColor = hex("93C5FD")
     private static let zzzOutlineColor = hex("1E293B").withAlphaComponent(0.85)
     private static let cabinZzzColor = hex("FEF08A")
@@ -122,6 +128,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
 
     private enum StaticSpriteKey: Hashable {
         case particle(ParticleKind)
+        case petSnowballAura(PetSpriteKey)
         case atmosphere(DesktopAtmosphereSpriteKey, isNight: Bool)
         case cabinZzz
         case cabinAlert
@@ -137,6 +144,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         let pixel: CGFloat
         let crownOrigin: CGPoint?
         let badge: PixelGeneSynthesizer.FloatingBadgeLayout?
+        let snowballHitFlashOpacity: CGFloat
     }
 
     private enum Artwork: Equatable {
@@ -291,20 +299,9 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         let screen = CGRect(origin: screenOrigin, size: bounds.size)
         var items: [DrawItem] = []
         items.reserveCapacity(active.count * 2 + 40)
-        if world.cabinEnv.desktopAtmosphereEnabled {
-            let spans = world.atmosphereAccumulationSpans(
-                intersecting: screen,
-                coversWindows: world.cabinEnv.coversWindows
-            )
-            let occluders = world.cabinEnv.coversWindows ? [] : world.occludingWindowRects(intersecting: screen)
-            DesktopAtmosphere.fillParticles(
-                into: &atmosphereScratch,
-                env: world.cabinEnv,
-                time: world.t,
-                screen: screen,
-                accumulationSpans: spans,
-                occludingRects: occluders
-            )
+        let atmosphere = DesktopAtmosphereRenderSnapshot(world: world, screen: screen)
+        if atmosphere.shouldRender {
+            atmosphere.fillParticles(into: &atmosphereScratch)
             let scale = window?.backingScaleFactor ?? 2
             for p in atmosphereScratch {
                 let sz = DesktopAtmosphere.spriteSize(for: p.spriteKey, px: p.px)
@@ -399,13 +396,36 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             scale: CGSize(width: snapshot.scaleX, height: snapshot.scaleY),
             pixel: snapshot.px,
             crownOrigin: snapshot.crownOrigin,
-            badge: snapshot.badgeLayout
+            badge: snapshot.badgeLayout,
+            snowballHitFlashOpacity: snapshot.snowballHitFlashOpacity
         )
         let cursorColor = snapshot.cursorColor
         let palette = snapshot.sprite.palette
         return DrawItem(bounds: bounds, artwork: .pet(drawing)) { [weak self] ctx in
             guard let self else { return }
             ctx.setShouldAntialias(false)
+            if drawing.snowballHitFlashOpacity > 0 {
+                let auraRows = snapshot.makeSnowballHitAuraRows()
+                if let aura = self.staticSprite(
+                    key: .petSnowballAura(snapshot.spriteKey),
+                    rows: auraRows,
+                    palette: Self.snowballAuraPalette,
+                    px: drawing.pixel,
+                    stickerOutline: false,
+                    bleed: 0,
+                    scale: backingScale
+                ) {
+                    ctx.saveGState()
+                    ctx.setAlpha(drawing.snowballHitFlashOpacity)
+                    ctx.translateBy(
+                        x: drawing.origin.x - 2 * drawing.pixel * drawing.scale.width,
+                        y: drawing.origin.y - 2 * drawing.pixel * drawing.scale.height
+                    )
+                    ctx.scaleBy(x: drawing.scale.width, y: drawing.scale.height)
+                    aura.draw(at: .zero, ctx: ctx)
+                    ctx.restoreGState()
+                }
+            }
             ctx.saveGState()
             ctx.translateBy(x: drawing.origin.x, y: drawing.origin.y)
             ctx.scaleBy(x: drawing.scale.width, y: drawing.scale.height)
@@ -494,11 +514,14 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
     }
 
     private func particleItem(_ q: Particle) -> DrawItem {
-        let origin = CGPoint(x: q.x, y: q.y)
-        let a = min(1, q.life)
+        let origin = CGPoint(x: q.x - q.renderCenterOffset.x, y: q.y - q.renderCenterOffset.y)
+        let a = q.opacity
         let scale = window?.backingScaleFactor ?? 2
-        // The largest particle is a 7×7 outlined sprite at 2 points per pixel.
-        let bounds = CGRect(x: q.x - 3, y: q.y - 3, width: 20, height: 20)
+        // Snow impact art is centered on its collision point; legacy particles use their original origin.
+        let extent: CGFloat = q.kind == .snowImpact ? 32 : 20
+        let bounds = q.renderCenterOffset == .zero
+            ? CGRect(x: q.x - 3, y: q.y - 3, width: extent, height: extent)
+            : CGRect(x: q.x - extent / 2, y: q.y - extent / 2, width: extent, height: extent)
         return DrawItem(bounds: bounds, artwork: .particle(q.kind, origin, a)) { [weak self] ctx in
             guard let self else { return }
             ctx.setShouldAntialias(false)
@@ -530,6 +553,36 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                     key: .particle(.zzz), rows: Sprites.zzz,
                     palette: ["X": Self.zzzColor], px: 1.9, stickerOutline: true,
                     outlineColor: Self.zzzOutlineColor, scale: scale
+                )
+            case .snowball:
+                sprite = self.staticSprite(
+                    key: .particle(.snowball), rows: Sprites.snowball,
+                    palette: Self.snowballPalette, px: 2.0,
+                    stickerOutline: false, scale: scale
+                )
+            case .snowballCharge:
+                sprite = self.staticSprite(
+                    key: .particle(.snowballCharge), rows: Sprites.snowball,
+                    palette: Self.snowballPalette, px: 2.0,
+                    stickerOutline: false, scale: scale
+                )
+            case .snowTrail:
+                sprite = self.staticSprite(
+                    key: .particle(.snowTrail), rows: Sprites.snowTrail,
+                    palette: Self.snowballPalette, px: 1.4,
+                    stickerOutline: false, scale: scale
+                )
+            case .snowflake:
+                sprite = self.staticSprite(
+                    key: .particle(.snowflake), rows: Sprites.snowflake,
+                    palette: Self.snowballPalette, px: 1.7,
+                    stickerOutline: false, scale: scale
+                )
+            case .snowImpact:
+                sprite = self.staticSprite(
+                    key: .particle(.snowImpact), rows: Sprites.snowImpact,
+                    palette: Self.snowballPalette, px: 2.7,
+                    stickerOutline: false, scale: scale
                 )
             }
             if let sprite {

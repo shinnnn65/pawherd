@@ -84,7 +84,8 @@ extension PetWorld {
 
     func edgeStep(_ p: Pet, _ dt: CGFloat) -> CGFloat {
         let pace = p.surface == .ceiling ? SpriteMotionArtwork.ceilingPace(frame: p.frame) : 1
-        return p.facing * p.walkSpeed * (p.hunger == .skinny ? 0.7 : 1) * pace * dt
+        return p.facing * p.walkSpeed * (p.hunger == .skinny ? 0.7 : 1)
+            * weatherMovementMultiplier(for: p) * pace * dt
     }
 
     /// 地面水平边界处理：两屏交界处直接跨屏走过去；最外侧屏幕边缘则大概率顺着侧边往上爬！

@@ -1,5 +1,40 @@
 import AppKit
 
+/// Shared desktop atmosphere state and geometry for all three overlay renderers.
+struct DesktopAtmosphereRenderSnapshot {
+    let environment: PetWorld.CabinEnvironment
+    let time: Double
+    let screen: CGRect
+    let accumulationSpans: [DesktopAtmosphere.AccumulationSpan]
+    let occludingRects: [DesktopAtmosphere.WindowOccluder]
+
+    var shouldRender: Bool { environment.hasVisibleAtmosphere }
+
+    init(world: PetWorld, screen: CGRect) {
+        environment = world.cabinEnv
+        time = world.t
+        self.screen = screen
+        accumulationSpans = world.atmosphereAccumulationSpans(
+            intersecting: screen,
+            coversWindows: world.cabinEnv.coversWindows
+        )
+        occludingRects = world.cabinEnv.coversWindows
+            ? []
+            : world.occludingWindowRects(intersecting: screen)
+    }
+
+    func fillParticles(into buffer: inout [DesktopAtmosphereParticle]) {
+        DesktopAtmosphere.fillParticles(
+            into: &buffer,
+            env: environment,
+            time: time,
+            screen: screen,
+            accumulationSpans: accumulationSpans,
+            occludingRects: occludingRects
+        )
+    }
+}
+
 /// Shared cache key for CPU/CALayer pet sprite bitmaps.
 struct PetSpriteKey: Hashable {
     let petID: String
@@ -34,6 +69,7 @@ struct PetRenderSnapshot {
     let px: CGFloat
     let crownOrigin: CGPoint?
     let badgeLayout: PixelGeneSynthesizer.FloatingBadgeLayout?
+    let snowballHitFlashOpacity: CGFloat
     let spriteKey: PetSpriteKey
     let atlasKey: MetalEngine.AtlasPetKey
 
@@ -108,6 +144,7 @@ struct PetRenderSnapshot {
             ? CGPoint(x: p.cx - 2.5 * p.px * 0.6, y: p.y + p.h * restScale + 2)
             : nil
         self.badgeLayout = PixelGeneSynthesizer.floatingBadgeLayout(for: p, restScale: restScale, time: world.t)
+        self.snowballHitFlashOpacity = min(1, max(0, CGFloat(p.weather.snowballHitTimer / 0.32)))
         self.spriteKey = PetSpriteKey(
             petID: p.def.id,
             hunger: p.hunger,
@@ -145,5 +182,73 @@ struct PetRenderSnapshot {
                 sitting: isSittingSleep,
                 eyesClosed: eyesClosed
             )
+    }
+
+    /// Two crisp pixels of exterior snow glow. Flooding from the canvas edge keeps
+    /// facial cutouts and other enclosed transparent cells from glowing internally.
+    func makeSnowballHitAuraRows() -> [String] {
+        let source = makeRows()
+        let sourceWidth = source.map(\.count).max() ?? 0
+        guard sourceWidth > 0, !source.isEmpty else { return [] }
+
+        let padding = 2
+        let width = sourceWidth + padding * 2
+        let height = source.count + padding * 2
+        var body = Array(repeating: Array(repeating: false, count: width), count: height)
+        for (row, line) in source.enumerated() {
+            for (column, pixel) in line.enumerated() where pixel != "." {
+                body[row + padding][column + padding] = true
+            }
+        }
+
+        var exterior = Array(repeating: Array(repeating: false, count: width), count: height)
+        var queue: [(Int, Int)] = []
+        func enqueueExterior(_ x: Int, _ y: Int) {
+            guard x >= 0, x < width, y >= 0, y < height,
+                  !body[y][x], !exterior[y][x]
+            else { return }
+            exterior[y][x] = true
+            queue.append((x, y))
+        }
+
+        for x in 0..<width {
+            enqueueExterior(x, 0)
+            enqueueExterior(x, height - 1)
+        }
+        for y in 0..<height {
+            enqueueExterior(0, y)
+            enqueueExterior(width - 1, y)
+        }
+
+        var queueIndex = 0
+        while queueIndex < queue.count {
+            let (x, y) = queue[queueIndex]
+            queueIndex += 1
+            enqueueExterior(x - 1, y)
+            enqueueExterior(x + 1, y)
+            enqueueExterior(x, y - 1)
+            enqueueExterior(x, y + 1)
+        }
+
+        var aura = Array(repeating: Array(repeating: Character("."), count: width), count: height)
+        for y in 0..<height {
+            for x in 0..<width where exterior[y][x] {
+                var distance = 3
+                for dy in -2...2 {
+                    for dx in -2...2 {
+                        let nx = x + dx
+                        let ny = y + dy
+                        guard nx >= 0, nx < width, ny >= 0, ny < height, body[ny][nx] else { continue }
+                        distance = min(distance, max(abs(dx), abs(dy)))
+                    }
+                }
+                if distance == 1 {
+                    aura[y][x] = "W"
+                } else if distance == 2 {
+                    aura[y][x] = "C"
+                }
+            }
+        }
+        return aura.map { String($0) }
     }
 }

@@ -3,8 +3,8 @@ import AppKit
 enum PetRadialAction: Equatable {
     case poke
     case forceSleep
-    case launchApp
     case resetAuto
+    case snowballPlay
 }
 
 struct PetRadialButton {
@@ -82,39 +82,7 @@ enum PetRadialArtwork {
         "Z": hex("E2E8F0"),
     ]
 
-    /// 3. 启动软件：活力橙圆角像素按钮 + 像素小火箭
-    static let launchRows: [String] = [
-        "....KKKKKKKKK....",
-        "..KKBBBBBBBBBKK..",
-        ".KBBBBBBBBBBBBBK.",
-        ".KBBBBBBBBBKKKBK.",
-        "KBBBBBBBBKRRRKBBK",
-        "KBBBBBBBKCCRRKBBK",
-        "KBBBBBBKCCCCKBBBK",
-        "KBBBBBKCCWWCKBBBK",
-        "KBBBBKCCWWCKBBBBK",
-        "KBBBKRRCCCCKBBBBK",
-        "KBBBKRRCCKBBBBBBK",
-        "KBBBBKKKFKBBBBBBK",
-        "KBBBKYYFFKBBBBBBK",
-        ".KBBKYYKBBBBBBBK.",
-        ".KBBBBBBBBBBBBBK.",
-        "..KKSSSSSSSSSKK..",
-        "....KKKKKKKKK....",
-    ]
-
-    static let launchPalette: [Character: NSColor] = [
-        "K": hex("3B170A"),
-        "B": hex("F97316"),
-        "S": hex("C2410C"),
-        "C": hex("38BDF8"),
-        "W": hex("F8FAFC"),
-        "R": hex("EF4444"),
-        "F": hex("FACC15"),
-        "Y": hex("FEF08A"),
-    ]
-
-    /// 4. 自动跟随：薄荷绿圆角像素按钮 + 循环双箭头
+    /// 自动跟随：薄荷绿圆角像素按钮 + 循环双箭头
     static let autoRows: [String] = [
         "....KKKKKKKKK....",
         "..KKBBBBBBBBBKK..",
@@ -141,12 +109,40 @@ enum PetRadialArtwork {
         "S": hex("34D399"),
     ]
 
+    /// 雪球互动：冰蓝像素雪球与白色高光
+    static let snowballRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "KBBBBBBBBBBBBBBBK",
+        "KBBBBBBBBBBBBBBBK",
+        "KBBBBBWWBBBBBBBBK",
+        "KBBBBBWWBBBBBBBBK",
+        "KBBBBBBWWBBBBBBBK",
+        "KBBBBBBBBWBBBBBBK",
+        "KBBBBBBBBWBBBBBBK",
+        "KBBBBBBWWBBBBBBBK",
+        "KBBBBBWWBBBBBBBBK",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let snowballPalette: [Character: NSColor] = [
+        "K": hex("17324D"),
+        "B": hex("7CCFFF"),
+        "S": hex("4A9DCC"),
+        "W": hex("FFFFFF"),
+    ]
+
     static func rows(for action: PetRadialAction) -> [String] {
         switch action {
         case .poke: return pokeRows
         case .forceSleep: return sleepRows
-        case .launchApp: return launchRows
         case .resetAuto: return autoRows
+        case .snowballPlay: return snowballRows
         }
     }
 
@@ -155,8 +151,8 @@ enum PetRadialArtwork {
         switch action {
         case .poke: base = pokePalette
         case .forceSleep: base = sleepPalette
-        case .launchApp: base = launchPalette
         case .resetAuto: base = autoPalette
+        case .snowballPlay: base = snowballPalette
         }
         if pressed {
             if let b = base["B"] { base["B"] = b.blended(withFraction: 0.22, of: .black) ?? b }

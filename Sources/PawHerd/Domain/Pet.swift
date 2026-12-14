@@ -31,11 +31,44 @@ enum PresenceMode: String {
 
 enum ParticleKind: Equatable {
     case heart, anger, star, sweat, zzz
+    case snowball, snowballCharge, snowTrail, snowflake, snowImpact
 }
 
 struct Particle {
     var x: CGFloat, y: CGFloat, vx: CGFloat, vy: CGFloat, life: CGFloat
     var kind: ParticleKind = .heart
+    var maxLife: CGFloat = 1
+    var trailTimer: CGFloat = 0
+    var renderCenterOffset: CGPoint = .zero
+    var targetPetID: String?
+
+    var opacity: CGFloat {
+        guard maxLife > 0 else { return 0 }
+        return min(1, max(0, life / maxLife))
+    }
+}
+
+struct PetWeatherState {
+    var groundSlipTimer: Double = 0
+    var groundSlipVelocity: CGFloat = 0
+    var groundSlipCooldown: Double = .random(in: 4...9)
+    var climbSlipCooldown: Double = .random(in: 7...14)
+    var windKnockdownCooldown: Double = .random(in: 8...16)
+    var windQuipCooldown: Double = .random(in: 8...15)
+    var floatTimer: Double = 0
+    var snowChaseTimer: Double = 0
+    var snowballQuipCooldown: Double = 0
+    var snowballChargeTimer: Double = 0
+    var snowballChargeDuration: Double = 0.38
+    var snowballChargeTargetID: String?
+    var snowballChargeTargetPoint: CGPoint?
+    var snowballChargeShouldChase = false
+    var snowballChargeParticleTimer: Double = 0
+    var snowballChargeBallShown = false
+    var snowballHitTimer: Double = 0
+    var snowballHitSquish: CGFloat = 0
+    var snowballLaunchTimer: Double = 0
+    var snowballSquish: CGFloat = 0
 }
 
 final class Pet {
@@ -121,6 +154,7 @@ final class Pet {
     var petHeartCooldown: Double = 0
     var petQuipCooldown: Double = 0
     var sleepZzzTimer: Double = 0.6
+    var weather = PetWeatherState()
     // 左键戳一戳专属反应状态
     var pokeComboCount = 0
     var lastPokeTime: Double = -10
@@ -168,12 +202,31 @@ final class Pet {
     func updateParticles(_ dt: CGFloat) {
         guard !particles.isEmpty else { return }
         var writeIdx = 0
+        var snowballTrails: [Particle] = []
         for i in 0..<particles.count {
             var q = particles[i]
+            if q.kind == .snowball {
+                q.vy -= 520 * dt
+                q.trailTimer -= dt
+            }
             q.x += q.vx * dt
             q.y += q.vy * dt
             q.life -= dt
             if q.life > 0 {
+                if q.kind == .snowball, q.trailTimer <= 0, q.life > 0.08 {
+                    let life: CGFloat = 0.22
+                    snowballTrails.append(Particle(
+                        x: q.x - q.vx * 0.015,
+                        y: q.y - q.vy * 0.015,
+                        vx: .random(in: -8...8),
+                        vy: .random(in: -5...5),
+                        life: life,
+                        kind: .snowTrail,
+                        maxLife: life,
+                        renderCenterOffset: CGPoint(x: 2.1, y: 2.1)
+                    ))
+                    q.trailTimer = 0.045
+                }
                 particles[writeIdx] = q
                 writeIdx += 1
             }
@@ -181,6 +234,7 @@ final class Pet {
         if writeIdx < particles.count {
             particles.removeSubrange(writeIdx..<particles.count)
         }
+        particles.append(contentsOf: snowballTrails)
     }
 
     private func resetMotionFrame() {
@@ -273,6 +327,14 @@ final class Pet {
                 vx = .random(in: -24...24)
                 vy = .random(in: 45...85)
                 life = 1.2
+            case .snowball:
+                vx = 0
+                vy = 0
+                life = 1.2
+            case .snowballCharge, .snowTrail, .snowflake, .snowImpact:
+                vx = .random(in: -16...16)
+                vy = .random(in: -8...20)
+                life = 0.32
             }
             particles.append(Particle(x: cx + .random(in: -12...12), y: top + 4,
                                       vx: vx, vy: vy, life: life, kind: kind))

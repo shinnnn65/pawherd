@@ -101,7 +101,7 @@ final class MetalPipelineTests: XCTestCase {
         }
         world.openRadialMenu(for: world.pets[1])
         world.radialProgress = 1.0
-        world.hoveredRadialAction = .poke
+        world.hoveredRadialAction = .forceSleep
 
         var batcher = DesktopSceneBatcher()
         let sig1 = batcher.buildFrame(
@@ -111,7 +111,7 @@ final class MetalPipelineTests: XCTestCase {
             backingScale: 2,
             atlas: .headlessMock()
         )
-        // Expected sprites: 1 cabin + 50 pets + 50 crowns + 100 particles + 1 hover glow + 3/4 radial buttons
+        // Expected sprites: 1 cabin + 50 pets + 50 crowns + 100 particles + 1 hover glow + radial buttons
         XCTAssertGreaterThan(batcher.spriteBatch.instances.count, 200)
         // Expected UI: 1 bubble + 1 radial badge + 1 radial tooltip
         XCTAssertGreaterThanOrEqual(batcher.uiBatch.instances.count, 3)
@@ -364,7 +364,7 @@ final class MetalPipelineTests: XCTestCase {
         // Open radial menu with hover glow (creates non-nil CGColor fill slot)
         world.openRadialMenu(for: p)
         world.radialProgress = 1.0
-        world.hoveredRadialAction = .poke
+        world.hoveredRadialAction = .forceSleep
         view.renderFrame()
         XCTAssertGreaterThan(view.activeLayerCount, 2)
 

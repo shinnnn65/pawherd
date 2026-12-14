@@ -38,6 +38,11 @@ enum PreviewCommands {
             return true
         }
 
+        if let i = arguments.firstIndex(of: "--preview-snowball"), i + 1 < arguments.count {
+            runPreviewSnowball(outputPath: arguments[i + 1])
+            return true
+        }
+
         return false
     }
 
@@ -689,6 +694,16 @@ enum PreviewCommands {
                 p2.facing = -1
                 p2.state = .walk
                 world.pets.append(p2)
+                if meta.weather == .snow, meta.snowProgress >= 0.5 {
+                    p2.particles.append(Particle(
+                        x: (p1.cx + p2.cx) / 2,
+                        y: (p1.cy + p2.cy) / 2 + 26,
+                        vx: 0,
+                        vy: 0,
+                        life: 1,
+                        kind: .snowball
+                    ))
+                }
 
                 let view = ScreenOverlayView(frame: screen, world: world, screenOrigin: .zero)
                 let subRep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
@@ -764,6 +779,171 @@ enum PreviewCommands {
                 titleStr.draw(at: CGPoint(x: pillRect.minX + 8, y: pillRect.minY + 4), withAttributes: labelAttr)
             }
         }
+        NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: outURL)
+    }
+
+    private static func runPreviewSnowball(outputPath: String) {
+        let outURL = URL(fileURLWithPath: outputPath)
+        try? FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let totalW: CGFloat = 720
+        let totalH: CGFloat = 216
+        let panelW: CGFloat = 220
+        let panelH: CGFloat = 184
+        let gap: CGFloat = 12
+        let left: CGFloat = 18
+        let bottom: CGFloat = 16
+        let screen = CGRect(x: 0, y: 0, width: panelW, height: panelH)
+        let previewDef = Catalog.all.first { $0.id == "claude" } ?? Catalog.all[0]
+
+        func makeWorld(petX: CGFloat) -> (PetWorld, Pet) {
+            let world = PetWorld { [] }
+            world.updateScreens([screen])
+            world.nestPos = CGPoint(x: -500, y: -500)
+            world.cabinEnv = PetWorld.CabinEnvironment(desktopAtmosphereEnabled: false)
+
+            let pet = Pet(def: previewDef)
+            pet.stats = AgentStats(sessions: 1, tokens: 1, lastActive: Date())
+            pet.level = 5
+            pet.x = petX
+            pet.y = 55
+            pet.facing = 1
+            pet.state = .idle
+            world.pets = [pet]
+            return (world, pet)
+        }
+
+        let charge = makeWorld(petX: 62)
+        let chargePet = charge.1
+        let chargeCenter = CGPoint(
+            x: chargePet.cx + chargePet.w * 0.5 + 9,
+            y: chargePet.y + chargePet.h * 0.53
+        )
+        chargePet.petSquish = 0.065
+        chargePet.weather.snowballChargeTimer = 0.2
+        chargePet.weather.snowballChargeDuration = 0.38
+        chargePet.particles = [
+            Particle(
+                x: chargeCenter.x - 11, y: chargeCenter.y - 3, vx: 15, vy: 6,
+                life: 0.8, kind: .snowflake, maxLife: 0.8,
+                renderCenterOffset: CGPoint(x: 4.25, y: 4.25)
+            ),
+            Particle(
+                x: chargeCenter.x + 9, y: chargeCenter.y + 8, vx: -10, vy: -12,
+                life: 0.8, kind: .snowflake, maxLife: 0.8,
+                renderCenterOffset: CGPoint(x: 4.25, y: 4.25)
+            ),
+            Particle(
+                x: chargeCenter.x + 10, y: chargeCenter.y - 7, vx: -12, vy: 9,
+                life: 0.8, kind: .snowflake, maxLife: 0.8,
+                renderCenterOffset: CGPoint(x: 4.25, y: 4.25)
+            ),
+            Particle(
+                x: chargeCenter.x, y: chargeCenter.y, vx: 0, vy: 0,
+                life: 0.8, kind: .snowballCharge, maxLife: 0.8,
+                renderCenterOffset: CGPoint(x: 7, y: 7)
+            ),
+        ]
+
+        let flight = makeWorld(petX: 34)
+        let flightPet = flight.1
+        flightPet.particles = [
+            Particle(
+                x: 174, y: 92, vx: 0, vy: 0, life: 0.8,
+                kind: .snowball, maxLife: 0.8, renderCenterOffset: CGPoint(x: 7, y: 7)
+            ),
+            Particle(
+                x: 157, y: 87, vx: 0, vy: 0, life: 0.72,
+                kind: .snowTrail, maxLife: 0.72, renderCenterOffset: CGPoint(x: 2.1, y: 2.1)
+            ),
+            Particle(
+                x: 142, y: 78, vx: 0, vy: 0, life: 0.60,
+                kind: .snowTrail, maxLife: 0.60, renderCenterOffset: CGPoint(x: 2.1, y: 2.1)
+            ),
+            Particle(
+                x: 127, y: 67, vx: 0, vy: 0, life: 0.48,
+                kind: .snowTrail, maxLife: 0.48, renderCenterOffset: CGPoint(x: 2.1, y: 2.1)
+            ),
+        ]
+
+        let impact = makeWorld(petX: 116)
+        let targetPet = impact.1
+        let impactPoint = CGPoint(x: targetPet.cx + targetPet.w * 0.38, y: targetPet.y + targetPet.h * 0.53)
+        targetPet.petSquish = 0.14
+        targetPet.weather.snowballHitSquish = 0.14
+        targetPet.weather.snowballHitTimer = 0.32
+        targetPet.particles.append(Particle(
+            x: impactPoint.x, y: impactPoint.y, vx: 0, vy: 0, life: 0.42,
+            kind: .snowImpact, maxLife: 0.42, renderCenterOffset: CGPoint(x: 12.15, y: 12.15)
+        ))
+        for idx in 0..<12 {
+            let angle = CGFloat(idx) * 2 * .pi / 12
+            let life = CGFloat(0.30 + Double(idx % 3) * 0.07)
+            targetPet.particles.append(Particle(
+                x: impactPoint.x + cos(angle) * 16,
+                y: impactPoint.y + sin(angle) * 16,
+                vx: cos(angle) * 54,
+                vy: sin(angle) * 54 + 14,
+                life: life,
+                kind: .snowflake,
+                maxLife: life,
+                renderCenterOffset: CGPoint(x: 4.25, y: 4.25)
+            ))
+        }
+
+        let panels: [(String, PetWorld)] = [
+            ("蓄力 · 雪粒在身体侧边聚拢", charge.0),
+            ("投掷 · 独立雪球沿抛物线飞行", flight.0),
+            ("命中 · 冰蓝星芒与雪屑爆散", impact.0),
+        ]
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(totalW), pixelsHigh: Int(totalH),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+
+        NSGraphicsContext.saveGraphicsState()
+        guard let gctx = NSGraphicsContext(bitmapImageRep: rep) else {
+            NSGraphicsContext.restoreGraphicsState()
+            return
+        }
+        NSGraphicsContext.current = gctx
+        let ctx = gctx.cgContext
+        ctx.setFillColor(hex("F7EFE1").cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
+
+        for (idx, panel) in panels.enumerated() {
+            let panelRect = CGRect(
+                x: left + CGFloat(idx) * (panelW + gap),
+                y: bottom,
+                width: panelW,
+                height: panelH
+            )
+            let view = ScreenOverlayView(frame: screen, world: panel.1, screenOrigin: .zero)
+            let subRep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: subRep)
+            NSGraphicsContext.current?.cgContext.setFillColor(hex("FFFDF8").cgColor)
+            NSGraphicsContext.current?.cgContext.fill(screen)
+            NSGraphicsContext.restoreGraphicsState()
+            view.cacheDisplay(in: view.bounds, to: subRep)
+
+            NSGraphicsContext.current = gctx
+            subRep.draw(in: panelRect)
+            ctx.setStrokeColor(hex("D7CABB").cgColor)
+            ctx.setLineWidth(1)
+            ctx.stroke(panelRect)
+
+            let title = panel.0 as NSString
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 12, weight: .bold),
+                .foregroundColor: hex("3D2B1F"),
+            ]
+            title.draw(at: CGPoint(x: panelRect.minX + 10, y: panelRect.maxY - 18), withAttributes: attrs)
+        }
+
         NSGraphicsContext.restoreGraphicsState()
         try? rep.representation(using: .png, properties: [:])?.write(to: outURL)
     }

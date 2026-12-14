@@ -335,6 +335,38 @@ enum Sprites {
     ]
     static let star = ["..X..", ".XXX.", "XXXXX", ".XXX.", "..X.."]
     static let sweat = ["..X..", ".XXX.", "XXWXX", "XXXXX", ".XXX."]
+    static let snowball = [
+        "..KKK..",
+        ".KCCCK.",
+        "KCCWWCK",
+        "KCWWWWK",
+        "KCCWWCK",
+        ".KCCCK.",
+        "..KKK..",
+    ]
+    static let snowflake = [
+        "..C..",
+        ".CWC.",
+        "CWCWC",
+        ".CWC.",
+        "..C..",
+    ]
+    static let snowTrail = [
+        ".C.",
+        "CWC",
+        ".C.",
+    ]
+    static let snowImpact = [
+        "...C.C...",
+        "..CW.CW..",
+        ".CW...WC.",
+        "C...W...C",
+        ".C.WWW.C.",
+        "C...W...C",
+        ".CW...WC.",
+        "..CW.CW..",
+        "...C.C...",
+    ]
     static let zzz = ["XXXXX", "...X.", "..X..", ".X...", "XXXXX"]
     static let crown = ["Y.Y.Y", "YYYYY"]
     static let encounterAlert = [

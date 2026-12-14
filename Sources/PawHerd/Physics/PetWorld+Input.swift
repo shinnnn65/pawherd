@@ -26,16 +26,14 @@ extension PetWorld {
     // MARK: - 右键像素环形操作菜单布局与交互
 
     func radialActions(for p: Pet) -> [(action: PetRadialAction, title: String)] {
-        var items: [(PetRadialAction, String)] = [
-            (.poke, "戳一戳"),
-            (.forceSleep, "回窝睡觉"),
-        ]
-        if !p.appRunning {
-            items.append((.launchApp, "启动 \(p.def.name)"))
-        }
+        var items: [(PetRadialAction, String)] = []
         if p.mode != .auto {
             items.append((.resetAuto, "自动跟随"))
         }
+        if cabinEnv.desktopAtmosphereEnabled, cabinEnv.weather == .snow {
+            items.append((.snowballPlay, "打雪仗"))
+        }
+        items.append((.forceSleep, "回窝睡觉"))
         return items
     }
 
@@ -132,10 +130,10 @@ extension PetWorld {
             clickPet(p)
         case .forceSleep:
             forceBackToNest(p)
-        case .launchApp:
-            wakeAndLaunch(p)
         case .resetAuto:
             restoreAutomaticPresence(p)
+        case .snowballPlay:
+            triggerManualSnowballPlay(for: p)
         }
     }
 
