@@ -5,13 +5,14 @@ import Metal
 import QuartzCore
 
 /// Pure-Swift builder for the 2.5D room's static geometry (`basePixels`) and dynamic region masks (`maskPixels`).
-/// Rebuilt only when room dimensions, day/night mode, or door footprints change — never on time/weather updates.
+/// Artwork integrates the sky and projected light once per lighting slot, independent of animation frames.
 enum RoomStaticGeometryBuilder {
     struct Key: Equatable {
         let gridW: Int
         let gridH: Int
         let isDark: Bool
         let showFootprints: Bool
+        var lighting: RoomTimeLighting? = nil
         let theme = AppearanceManager.shared.worldTheme
         let revision = AppearanceManager.shared.worldTheme.layout.revision
     }
@@ -29,6 +30,12 @@ enum RoomStaticGeometryBuilder {
         let topY: Double
         let halfW: Double
         let isoSlope: Double
+
+        func uniforms(for light: RoomTimeLighting, dark: Bool, elapsed: Float, hovered: Bool) -> RoomLightingUniforms {
+            RoomLightingUniforms(lighting: light, gridW: gridW, gridH: gridH, cx: cx, topY: topY,
+                                 halfW: halfW, isoSlope: isoSlope, elapsed: Double(elapsed), isDark: dark,
+                                 windowHovered: hovered)
+        }
 
         func project(u: Double, v: Double, z: Double = 0) -> (x: Double, y: Double) {
             let x = cx + (u - v) * halfW
@@ -55,11 +62,12 @@ enum RoomStaticGeometryBuilder {
     static func build(
         m: Metrics,
         palette p: PixelPalette,
-        showFootprints: Bool
+        showFootprints: Bool,
+        lighting: RoomTimeLighting? = nil
     ) -> Buffers {
         if RoomScene.usesArtwork, m.gridW >= RoomScene.width, m.gridH >= RoomScene.height {
-            let scene = RoomScene.compose(width: m.gridW, height: m.gridH, isDark: p.isDark, layout: AppearanceManager.shared.worldTheme.layout)
-            let key = Key(gridW: m.gridW, gridH: m.gridH, isDark: p.isDark, showFootprints: showFootprints)
+            let scene = RoomScene.compose(width: m.gridW, height: m.gridH, isDark: p.isDark, layout: AppearanceManager.shared.worldTheme.layout, lighting: lighting)
+            let key = Key(gridW: m.gridW, gridH: m.gridH, isDark: p.isDark, showFootprints: showFootprints, lighting: lighting)
             return Buffers(key: key, basePixels: scene.pixels, maskPixels: Array(repeating: 0, count: scene.pixels.count))
         }
         let count = m.gridW * m.gridH
@@ -453,19 +461,21 @@ final class MetalRoomRenderer {
     func ensureTextures(
         metrics: RoomStaticGeometryBuilder.Metrics,
         palette: PixelPalette,
-        showFootprints: Bool
+        showFootprints: Bool,
+        lighting: RoomTimeLighting
     ) -> (base: MTLTexture, mask: MTLTexture)? {
         let key = RoomStaticGeometryBuilder.Key(
             gridW: metrics.gridW,
             gridH: metrics.gridH,
             isDark: palette.isDark,
-            showFootprints: showFootprints
+            showFootprints: showFootprints,
+            lighting: lighting
         )
         if key == cachedKey, let baseTexture, let maskTexture {
             return (baseTexture, maskTexture)
         }
 
-        let buffers = RoomStaticGeometryBuilder.build(m: metrics, palette: palette, showFootprints: showFootprints)
+        let buffers = RoomStaticGeometryBuilder.build(m: metrics, palette: palette, showFootprints: showFootprints, lighting: lighting)
         let desc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba8Unorm,
             width: metrics.gridW,
@@ -502,7 +512,8 @@ final class MetalRoomRenderer {
         metrics: RoomStaticGeometryBuilder.Metrics,
         palette: PixelPalette,
         showFootprints: Bool,
-        uniforms: RoomLightingUniforms,
+        lighting: RoomTimeLighting,
+        windowHovered: Bool = false,
         spriteInstances: [SpriteInstance],
         uiInstances: [SpriteInstance],
         viewport: ViewportUniforms,
@@ -511,13 +522,14 @@ final class MetalRoomRenderer {
         guard let (baseTex, maskTex) = ensureTextures(
             metrics: metrics,
             palette: palette,
-            showFootprints: showFootprints
+            showFootprints: showFootprints,
+            lighting: lighting
         ) else { return }
 
         engine.renderRoomFrame(
             baseTexture: baseTex,
             maskTexture: maskTex,
-            uniforms: uniforms,
+            uniforms: metrics.uniforms(for: lighting, dark: palette.isDark, elapsed: viewport.time, hovered: windowHovered),
             spriteInstances: spriteInstances,
             uiInstances: uiInstances,
             viewport: viewport,
@@ -529,7 +541,8 @@ final class MetalRoomRenderer {
         metrics: RoomStaticGeometryBuilder.Metrics,
         palette: PixelPalette,
         showFootprints: Bool,
-        uniforms: RoomLightingUniforms,
+        lighting: RoomTimeLighting,
+        windowHovered: Bool = false,
         spriteInstances: [SpriteInstance],
         uiInstances: [SpriteInstance],
         viewport: ViewportUniforms
@@ -537,13 +550,14 @@ final class MetalRoomRenderer {
         guard let (baseTex, maskTex) = ensureTextures(
             metrics: metrics,
             palette: palette,
-            showFootprints: showFootprints
+            showFootprints: showFootprints,
+            lighting: lighting
         ) else { return nil }
 
         return engine.renderRoomOffscreen(
             baseTexture: baseTex,
             maskTexture: maskTex,
-            uniforms: uniforms,
+            uniforms: metrics.uniforms(for: lighting, dark: palette.isDark, elapsed: viewport.time, hovered: windowHovered),
             spriteInstances: spriteInstances,
             uiInstances: uiInstances,
             viewport: viewport

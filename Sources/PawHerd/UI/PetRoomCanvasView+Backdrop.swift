@@ -15,7 +15,7 @@ struct IsoPixelCanvas {
     }
 
     // Scale the soft background to cover the viewport. The room and its pixel art stay sharp.
-    mutating func drawLandscape(_ image: CGImage, room: CGImage) {
+    mutating func drawLandscape(_ image: CGImage, room: CGImage, lighting: RoomTimeLighting) {
         let w = width, h = height
         let scale = max(CGFloat(w) / CGFloat(image.width), CGFloat(h) / CGFloat(image.height))
         let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
@@ -30,6 +30,10 @@ struct IsoPixelCanvas {
             context.interpolationQuality = .none
             context.draw(room, in: CGRect(x: (w - room.width) / 2, y: h - room.height - (h - room.height) / 2,
                                           width: room.width, height: room.height))
+            context.setShadow(offset: .zero, blur: 0, color: nil)
+            context.translateBy(x: CGFloat((w - room.width) / 2), y: CGFloat(h - (h - room.height) / 2))
+            context.scaleBy(x: 1, y: -1)
+            RoomScene.drawWindow(in: context, lighting: lighting)
         }
     }
 
@@ -205,6 +209,61 @@ struct IsoPixelCanvas {
         }
     }
 
+    /// 3D 射线将四格窗户精确投射到木地板与地毯上（带柔和十字窗棂影子，随太阳角度自然移动）
+    mutating func drawProjectedWindowFloorLight(
+        m: PetRoomCanvasView.GridMetrics,
+        isoSlope: Double,
+        themed: Bool = false,
+        light: RoomTimeLighting
+    ) {
+        guard light.floorPatchStrength > 0.005 else { return }
+        let v0 = 0.45, v1 = 0.73
+        let z0 = 28.0, z1 = 70.0
+        // The illustrated window sits lower and closer to the floor than the compact one.
+        let reach = light.rayReachU * (themed ? 0.74 : 1)
+        let tanU = reach / z1
+        let tanV = light.raySkewV / z1
+        let isoYScale = m.halfW * isoSlope
+
+        // Bound the inverse projection to the illuminated part of the floor.
+        let minX = max(0, Int(m.cx - m.halfW * v1))
+        let maxX = min(m.gridW, Int(ceil(m.cx + m.halfW * (reach - v0 - light.raySkewV))))
+        let minY = max(0, Int(m.topY + v0 * isoYScale))
+        let maxY = min(m.gridH, Int(ceil(m.topY + (reach + v1 + light.raySkewV) * isoYScale)))
+        guard minX < maxX, minY < maxY else { return }
+        for y in minY..<maxY {
+            for x in minX..<maxX {
+                let a = (Double(x) - m.cx) / m.halfW
+                let b = (Double(y) - m.topY) / isoYScale
+                let u = 0.5 * (a + b)
+                let v = 0.5 * (b - a)
+                guard u >= 0.02 && u <= 0.98 && v >= 0.02 && v <= 0.98 else { continue }
+
+                let zHit = u / tanU
+                let vHit = v - zHit * tanV
+                guard zHit >= z0 && zHit <= z1 && vHit >= v0 && vHit <= v1 else { continue }
+
+                let zn = (zHit - z0) / (z1 - z0)
+                let vn = (vHit - v0) / (v1 - v0)
+
+                // 窗框外边缘柔化
+                let edgeZ = min(zn, 1.0 - zn)
+                let edgeV = min(vn, 1.0 - vn)
+                let edgeFade = min(1.0, min(edgeZ, edgeV) / 0.08)
+
+                // 十字窗棂在地板上留下的柔和阴影条（让四格窗光一眼可辨）
+                let barZ = min(1.0, abs(zn - 0.5) / 0.055)
+                let barV = min(1.0, abs(vn - 0.5) / 0.050)
+                let mullionFactor = 0.22 + 0.78 * min(barZ, barV)
+
+                // 越远离窗户光线略柔和衰减
+                let distFade = 1.0 - zn * 0.26
+                let strength = light.floorPatchStrength * CGFloat(edgeFade * mullionFactor * distFade) * (themed ? 1.28 : 1)
+                addWarmLight(x, y, r: light.floorPatchR, g: light.floorPatchG, b: light.floorPatchB, strength: strength)
+            }
+        }
+    }
+
     func makeCGImage() -> CGImage? {
         var copy = pixels
         return copy.withUnsafeMutableBytes { buf in
@@ -249,7 +308,7 @@ extension PetRoomCanvasView {
         showFootprints: Bool
     ) -> CGImage? {
         if RoomScene.usesArtwork, m.gridW >= RoomScene.width, m.gridH >= RoomScene.height {
-            let scene = RoomScene.compose(width: m.gridW, height: m.gridH, isDark: p.isDark, layout: AppearanceManager.shared.worldTheme.layout)
+            let scene = RoomScene.compose(width: m.gridW, height: m.gridH, isDark: p.isDark, layout: AppearanceManager.shared.worldTheme.layout, lighting: light)
             return scene.makeCGImage()
         }
         var canvas = IsoPixelCanvas(width: m.gridW, height: m.gridH, fill: p.roomFrameBg)
@@ -428,7 +487,7 @@ extension PetRoomCanvasView {
         drawIsoDoor(on: &canvas, m: m, palette: p, light: light, showFootprints: showFootprints)
 
         // 6. 3D 射线投射的四格窗格地面光斑（落在木地板与地毯上，含柔和十字窗棂投影）
-        drawProjectedWindowFloorLight(on: &canvas, m: m, light: light)
+        canvas.drawProjectedWindowFloorLight(m: m, isoSlope: isoSlope, light: light)
 
         // 7. 独立透明 PNG 像素家具道具（贴底轮廓接触阴影，消除悬浮感）
         let contactF: CGFloat = p.isDark ? 0.44 : 0.62
@@ -672,8 +731,14 @@ extension PetRoomCanvasView {
         func clipToWindowGlass(_ body: () -> Void) {
             ctx.saveGState()
             let path = CGMutablePath()
-            path.move(to: gTL); path.addLine(to: gTR); path.addLine(to: gBR); path.addLine(to: gBL)
-            path.closeSubpath()
+            if RoomScene.usesArtwork {
+                let transform = CGAffineTransform(a: sx, b: 0, c: 0, d: -sy,
+                                                  tx: (m.cx - 380) * sx, ty: h - (m.topY - 340) * sy)
+                path.addPath(RoomScene.glass, transform: transform)
+            } else {
+                path.addLines(between: [gTL, gTR, gBR, gBL])
+                path.closeSubpath()
+            }
             ctx.addPath(path)
             ctx.clip()
             body()
@@ -867,52 +932,6 @@ extension PetRoomCanvasView {
                 canvas.set(fx, fy, color: fp); canvas.set(fx + 1, fy, color: fp); canvas.set(fx + 2, fy, color: fp)
                 canvas.set(fx, fy + 1, color: fp); canvas.set(fx + 1, fy + 1, color: fp); canvas.set(fx + 2, fy + 1, color: fp)
                 canvas.set(fx - 1, fy - 1, color: fp); canvas.set(fx + 1, fy - 2, color: fp); canvas.set(fx + 3, fy - 1, color: fp)
-            }
-        }
-    }
-
-    /// 3D 射线将四格窗户精确投射到木地板与地毯上（带柔和十字窗棂影子，随太阳角度自然移动）
-    private func drawProjectedWindowFloorLight(
-        on canvas: inout IsoPixelCanvas,
-        m: GridMetrics,
-        light: RoomTimeLighting
-    ) {
-        guard light.floorPatchStrength > 0.005 else { return }
-        let v0 = 0.45, v1 = 0.73
-        let z0 = 28.0, z1 = 70.0
-        let tanU = light.rayReachU / z1
-        let tanV = light.raySkewV / z1
-        let isoYScale = m.halfW * isoSlope
-
-        for y in 0..<m.gridH {
-            for x in 0..<m.gridW {
-                let a = (Double(x) - m.cx) / m.halfW
-                let b = (Double(y) - m.topY) / isoYScale
-                let u = 0.5 * (a + b)
-                let v = 0.5 * (b - a)
-                guard u >= 0.02 && u <= 0.98 && v >= 0.02 && v <= 0.98 else { continue }
-
-                let zHit = u / tanU
-                let vHit = v - zHit * tanV
-                guard zHit >= z0 && zHit <= z1 && vHit >= v0 && vHit <= v1 else { continue }
-
-                let zn = (zHit - z0) / (z1 - z0)
-                let vn = (vHit - v0) / (v1 - v0)
-
-                // 窗框外边缘柔化
-                let edgeZ = min(zn, 1.0 - zn)
-                let edgeV = min(vn, 1.0 - vn)
-                let edgeFade = min(1.0, min(edgeZ, edgeV) / 0.08)
-
-                // 十字窗棂在地板上留下的柔和阴影条（让四格窗光一眼可辨）
-                let barZ = min(1.0, abs(zn - 0.5) / 0.055)
-                let barV = min(1.0, abs(vn - 0.5) / 0.050)
-                let mullionFactor = 0.22 + 0.78 * min(barZ, barV)
-
-                // 越远离窗户光线略柔和衰减
-                let distFade = 1.0 - zn * 0.26
-                let strength = light.floorPatchStrength * CGFloat(edgeFade * mullionFactor * distFade)
-                canvas.addWarmLight(x, y, r: light.floorPatchR, g: light.floorPatchG, b: light.floorPatchB, strength: strength)
             }
         }
     }

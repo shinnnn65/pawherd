@@ -853,12 +853,6 @@ final class PetRoomCanvasView: NSView {
         let roomMetrics = RoomStaticGeometryBuilder.Metrics(
             gridW: m.gridW, gridH: m.gridH, cx: m.cx, topY: m.topY, halfW: m.halfW, isoSlope: isoSlope
         )
-        let uniforms = RoomLightingUniforms(
-            lighting: lighting,
-            gridW: m.gridW, gridH: m.gridH, cx: m.cx, topY: m.topY, halfW: m.halfW, isoSlope: isoSlope,
-            elapsed: elapsed, isDark: p.isDark, windowHovered: hoveredWindow
-        )
-
         var roomSig: UInt64 = 14_695_981_039_346_656_037
         let fnvPrime: UInt64 = 1_099_511_628_211
         let layout = AppearanceManager.shared.worldTheme.layout
@@ -905,7 +899,8 @@ final class PetRoomCanvasView: NSView {
             metrics: roomMetrics,
             palette: p,
             showFootprints: desktopPetCount > 0,
-            uniforms: uniforms,
+            lighting: lighting,
+            windowHovered: hoveredWindow,
             spriteInstances: roomSpriteBatch.instances,
             uiInstances: roomUIBatch.instances,
             viewport: viewport,

@@ -71,6 +71,16 @@ enum PreviewCommands {
         let outDir = URL(fileURLWithPath: outputDirPath, isDirectory: true)
         try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
+        for hour in [7, 12, 18, 23] {
+            let lighting = RoomTimeLighting.forHour(Double(hour), weather: .init(kind: .sunny, intensity: 1))
+            let scene = RoomScene.compose(width: RoomScene.width, height: RoomScene.height, isDark: hour >= 19,
+                                          layout: AppearanceManager.shared.worldTheme.layout, lighting: lighting)
+            if let image = scene.makeCGImage() {
+                let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+                try? png?.write(to: outDir.appendingPathComponent("room-\(hour).png"))
+            }
+        }
+
         assert(PortalArtwork.rows.count == PortalArtwork.height, "PortalArtwork height mismatch")
         assert(PortalArtwork.rows.allSatisfy { $0.count == PortalArtwork.width }, "PortalArtwork width mismatch")
 

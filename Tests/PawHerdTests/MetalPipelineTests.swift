@@ -210,15 +210,11 @@ final class MetalPipelineTests: XCTestCase {
             gridW: 384, gridH: 203, cx: 192, topY: 33.5, halfW: 192, isoSlope: 0.47
         )
         let lighting = RoomTimeLighting.night
-        let uniforms = RoomLightingUniforms(
-            lighting: lighting, gridW: 384, gridH: 203, cx: 192, topY: 33.5,
-            halfW: 192, isoSlope: 0.47, elapsed: 0.5, isDark: true, windowHovered: false
-        )
         let roomImg = roomRenderer.renderOffscreen(
             metrics: metrics,
             palette: .night,
             showFootprints: true,
-            uniforms: uniforms,
+            lighting: lighting,
             spriteInstances: [],
             uiInstances: [],
             viewport: vp
@@ -238,13 +234,9 @@ final class MetalPipelineTests: XCTestCase {
         )
         let viewport = ViewportUniforms(viewportSize: SIMD2<Float>(760, 730), backingScale: 1, time: 0)
         for dark in [false, true] {
-            let uniforms = RoomLightingUniforms(
-                lighting: dark ? .night : .day, gridW: 760, gridH: 730, cx: 380, topY: 340,
-                halfW: 360, isoSlope: 0.5, elapsed: 1, isDark: dark, windowHovered: false
-            )
             let image = try XCTUnwrap(renderer.renderOffscreen(
                 metrics: metrics, palette: dark ? .night : .day, showFootprints: false,
-                uniforms: uniforms, spriteInstances: [], uiInstances: [], viewport: viewport
+                lighting: dark ? .night : .day, spriteInstances: [], uiInstances: [], viewport: viewport
             ))
             let output = NSBitmapImageRep(cgImage: image)
             let scene = RoomScene.compose(width: 760, height: 730, isDark: dark, layout: .christmas)
@@ -252,6 +244,47 @@ final class MetalPipelineTests: XCTestCase {
                 let pixel = scene.pixels[y * 760 + x]
                 let color = try XCTUnwrap(output.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
                 XCTAssertEqual(color.redComponent * 255, CGFloat(pixel & 255), accuracy: 3)
+            }
+        }
+    }
+
+    func testRoomTimeChangesWindowAndFloorWithinSamePalette() throws {
+        guard let engine = MetalEngine.shared else { throw XCTSkip("Metal unavailable") }
+        let renderer = MetalRoomRenderer(engine: engine)
+        let manager = AppearanceManager.shared
+        let previous = manager.worldTheme
+        defer { manager.worldTheme = previous }
+        let metrics = RoomStaticGeometryBuilder.Metrics(
+            gridW: 760, gridH: 730, cx: 380, topY: 340, halfW: 360, isoSlope: 0.5
+        )
+        let viewport = ViewportUniforms(viewportSize: SIMD2<Float>(760, 730), backingScale: 1, time: 0)
+        for theme in WorldTheme.allCases {
+            manager.worldTheme = theme
+            var previousFrame: [UInt32]?
+            for hour in [7, 12, 18, 23] {
+                let dark = hour >= 19
+                let light = RoomTimeLighting.forHour(Double(hour), weather: .init(kind: .sunny, intensity: 1))
+                let frame = RoomScene.compose(width: 760, height: 730, isDark: dark, layout: theme.layout, lighting: light)
+                let image = try XCTUnwrap(renderer.renderOffscreen(
+                    metrics: metrics, palette: dark ? .night : .day, showFootprints: false,
+                    lighting: light, spriteInstances: [], uiInstances: [], viewport: viewport
+                ))
+                let output = NSBitmapImageRep(cgImage: image)
+                for (x, y) in [(155, 221), (284, 487), (362, 541)] {
+                    let pixel = frame.pixels[y * 760 + x]
+                    let color = try XCTUnwrap(output.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                    XCTAssertEqual(color.redComponent * 255, CGFloat(pixel & 255), accuracy: 3)
+                    XCTAssertEqual(color.blueComponent * 255, CGFloat((pixel >> 16) & 255), accuracy: 3)
+                }
+                if let previousFrame {
+                    XCTAssertNotEqual(previousFrame[221 * 760 + 155], frame.pixels[221 * 760 + 155])
+                    let floorChanged = (440..<560).contains { y in
+                        let strip = (y * 760 + 185)..<(y * 760 + 410)
+                        return previousFrame[strip] != frame.pixels[strip]
+                    }
+                    XCTAssertTrue(floorChanged, "Expected the floor projection to move at hour \(hour)")
+                }
+                previousFrame = frame.pixels
             }
         }
     }

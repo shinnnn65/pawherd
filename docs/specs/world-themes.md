@@ -24,6 +24,10 @@
 
 室内宠物沿用原始动作与轮廓，按房屋缩放比例绘制。CPU 和 Metal 共用左上高光、右下分阶阴影和脚底投影，环境色随昼夜、天气及与壁炉和落地灯的距离变化。
 
+### 窗景与地面投影
+
+点击窗户进入「自定义时段」，拖动滑块或打开「随实时时间」。两套主题均按 15 分钟一档读取 `RoomTimeLighting`，沿用固定浅色、固定深色及跟随系统的原有选择。天空、云、日月和星光按窗格裁切，雨雪共用玻璃轮廓。入射光方向、长度、颜色和强度随时段及天气变化。绘制地毯后投射窗光，再绘制立体家具。Metal 与 CPU 共用合成逻辑，时段或天气变化时刷新底图缓存。
+
 ## 离屏预览
 
 ```zsh
@@ -31,7 +35,7 @@ swift run PawHerd --preview-ui /tmp/pawherd-christmas -pawherd.worldTheme christ
 swift run PawHerd --preview-ui /tmp/pawherd-classic -pawherd.worldTheme classic
 ```
 
-`portal-cabin.png` 展示默认、圣诞晴雨风雪和雪夜。`petspace-day.png`、`petspace-night.png` 与 `settings-day.png` 展示指定主题。`petspace-wide.png` 和 `petspace-tall.png` 用于检查背景覆盖和房间比例。主题参数只对本次预览进程生效。
+`room-7.png`、`room-12.png`、`room-18.png`、`room-23.png` 对照同主题晴天各时段的窗景和地板光影。`portal-cabin.png` 展示默认、圣诞晴雨风雪和雪夜。`petspace-day.png`、`petspace-night.png` 与 `settings-day.png` 展示指定主题。`petspace-wide.png` 和 `petspace-tall.png` 用于检查背景覆盖和房间比例。主题参数只对本次预览进程生效。
 
 ## 验收与后续
 
