@@ -65,7 +65,7 @@ struct PetGrowthProfile: Codable, Equatable {
     }
 }
 
-/// 野生偶遇条目（待在图鉴「偶遇」栏等待收养或跳过，最多保留 48 小时）。
+/// 野生偶遇条目（待在图鉴「偶遇」栏等待收养或跳过，最多保留 8 小时）。
 struct WildEncounter: Codable, Equatable, Identifiable {
     let id: String
     let bundleID: String
@@ -115,6 +115,7 @@ final class PetRosterStore {
         var lastEncounterAt: Date? = nil
         var encountersDayKey: String? = nil
         var encountersTodayCount: Int = 0
+        var encountersLifetimeCount: Int = 0
         var agentSessionBaselines: [String: Date] = [:]
         var settings: EncounterSettings = EncounterSettings()
 
@@ -127,6 +128,7 @@ final class PetRosterStore {
             case lastEncounterAt
             case encountersDayKey
             case encountersTodayCount
+            case encountersLifetimeCount
             case agentSessionBaselines
             case settings
         }
@@ -140,6 +142,7 @@ final class PetRosterStore {
             lastEncounterAt: Date? = nil,
             encountersDayKey: String? = nil,
             encountersTodayCount: Int = 0,
+            encountersLifetimeCount: Int = 0,
             agentSessionBaselines: [String: Date] = [:],
             settings: EncounterSettings = EncounterSettings()
         ) {
@@ -151,6 +154,7 @@ final class PetRosterStore {
             self.lastEncounterAt = lastEncounterAt
             self.encountersDayKey = encountersDayKey
             self.encountersTodayCount = encountersTodayCount
+            self.encountersLifetimeCount = encountersLifetimeCount
             self.agentSessionBaselines = agentSessionBaselines
             self.settings = settings
         }
@@ -165,6 +169,9 @@ final class PetRosterStore {
             lastEncounterAt = try c.decodeIfPresent(Date.self, forKey: .lastEncounterAt)
             encountersDayKey = try c.decodeIfPresent(String.self, forKey: .encountersDayKey)
             encountersTodayCount = try c.decodeIfPresent(Int.self, forKey: .encountersTodayCount) ?? 0
+            let starterCount = hasInitializedStarter ? 1 : 0
+            encountersLifetimeCount = try c.decodeIfPresent(Int.self, forKey: .encountersLifetimeCount)
+                ?? max(0, captured.count - starterCount) + wildEncounters.count
             agentSessionBaselines = try c.decodeIfPresent([String: Date].self, forKey: .agentSessionBaselines) ?? [:]
             settings = try c.decodeIfPresent(EncounterSettings.self, forKey: .settings) ?? EncounterSettings()
         }
@@ -175,10 +182,12 @@ final class PetRosterStore {
     static let encounterShortToolMinSeconds: TimeInterval = 120      // 短开工具累计 >= 2 分钟且激活 >= 5 次
     static let encounterShortToolMinActivations: Int = 5
     static let encounterCooldownSeconds: TimeInterval = 7200         // 两次偶遇间隔 >= 2 小时
-    static let skipCooldownSeconds: TimeInterval = 3 * 24 * 3600     // 「跳过」本次后单个软件冷却 3 天，期满可再次偶遇
+    static let skipCooldownSeconds: TimeInterval = 48 * 3600         // 「跳过」本次后单个软件冷却 48 小时
     static let maxEncountersPerDay: Int = 1
+    static let initialDayEncounterLimit: Int = 3
+    static let initialTwoDayEncounterLimit: Int = 5
     static let maxWildQueueCount: Int = 3
-    static let encounterExpirationSeconds: TimeInterval = 48 * 3600
+    static let encounterExpirationSeconds: TimeInterval = 8 * 3600
 
     // 成长阈值常量
     static let activeDayForegroundSeconds: TimeInterval = 180        // 当天 >= 3 分钟有效前台计 1 活跃日
@@ -212,6 +221,7 @@ final class PetRosterStore {
     private(set) var lastEncounterAt: Date? = nil
     private(set) var encountersDayKey: String? = nil
     private(set) var encountersTodayCount: Int = 0
+    private(set) var encountersLifetimeCount: Int = 0
     private(set) var agentSessionBaselines: [String: Date] = [:]
     private(set) var settings: EncounterSettings = EncounterSettings()
 
@@ -352,7 +362,7 @@ final class PetRosterStore {
             if dirty { save() }
             return nil
         }
-        guard encountersTodayCount < Self.maxEncountersPerDay else {
+        guard canGenerateEncounter(at: refNow) else {
             if dirty { save() }
             return nil
         }
@@ -463,6 +473,7 @@ final class PetRosterStore {
             lastEncounterAt = refNow
             encountersDayKey = todayKey
             encountersTodayCount += 1
+            encountersLifetimeCount += 1
             save()
             return candidate
         }
@@ -613,6 +624,13 @@ final class PetRosterStore {
             wildEncounters[enc.id] = enc
             skippedUntil.removeValue(forKey: enc.id)
             lastEncounterAt = refNow
+            let todayKey = AppUsageTracker.dayKey(for: refNow, calendar: calendar)
+            if encountersDayKey != todayKey {
+                encountersDayKey = todayKey
+                encountersTodayCount = 0
+            }
+            encountersTodayCount += 1
+            encountersLifetimeCount += 1
             save()
             return enc
         }
@@ -638,11 +656,18 @@ final class PetRosterStore {
             )
         }
         guard !encounters.isEmpty else { return [] }
+        let todayKey = AppUsageTracker.dayKey(for: refNow, calendar: calendar)
+        if encountersDayKey != todayKey {
+            encountersDayKey = todayKey
+            encountersTodayCount = 0
+        }
         for encounter in encounters {
             wildEncounters[encounter.id] = encounter
             skippedUntil.removeValue(forKey: encounter.id)
         }
         lastEncounterAt = refNow
+        encountersTodayCount += encounters.count
+        encountersLifetimeCount += encounters.count
         save()
         return encounters
     }
@@ -672,6 +697,7 @@ final class PetRosterStore {
         lastEncounterAt = nil
         encountersDayKey = nil
         encountersTodayCount = 0
+        encountersLifetimeCount = 0
         agentSessionBaselines.removeAll()
         return ensureStarterInitialized(installedAgents: installedAgents, installedApps: installedApps, now: now)
     }
@@ -700,6 +726,25 @@ final class PetRosterStore {
         guard !bundleID.isEmpty else { return false }
         if bundleID == Bundle.main.bundleIdentifier { return false }
         return !Self.excludedBundleIDs.contains(bundleID)
+    }
+
+    private func canGenerateEncounter(at date: Date) -> Bool {
+        guard let firstCapturedAt = captured.values.map(\.capturedAt).min() else {
+            return encountersTodayCount < Self.maxEncountersPerDay
+        }
+
+        let firstDay = calendar.startOfDay(for: firstCapturedAt)
+        let currentDay = calendar.startOfDay(for: date)
+        let elapsedDays = calendar.dateComponents([.day], from: firstDay, to: currentDay).day ?? 0
+
+        if elapsedDays <= 0 {
+            return encountersTodayCount < Self.initialDayEncounterLimit
+                && encountersLifetimeCount < Self.initialTwoDayEncounterLimit
+        }
+        if elapsedDays == 1 {
+            return encountersLifetimeCount < Self.initialTwoDayEncounterLimit
+        }
+        return encountersTodayCount < Self.maxEncountersPerDay
     }
 
     private func makeInitialProfile(
@@ -737,6 +782,7 @@ final class PetRosterStore {
         lastEncounterAt = state.lastEncounterAt
         encountersDayKey = state.encountersDayKey
         encountersTodayCount = state.encountersTodayCount
+        encountersLifetimeCount = state.encountersLifetimeCount
         agentSessionBaselines = state.agentSessionBaselines
         settings = state.settings
     }
@@ -754,6 +800,7 @@ final class PetRosterStore {
             lastEncounterAt: lastEncounterAt,
             encountersDayKey: encountersDayKey,
             encountersTodayCount: encountersTodayCount,
+            encountersLifetimeCount: encountersLifetimeCount,
             agentSessionBaselines: agentSessionBaselines,
             settings: settings
         )

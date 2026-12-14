@@ -117,35 +117,133 @@ final class PetRosterAndEncounterTests: XCTestCase {
         XCTAssertEqual(enc1.appName, "微信")
         XCTAssertEqual(store.wildEncounters.count, 1)
 
-        // 当日已有 1 次偶遇 + 未过 2 小时冷却：即使第二只 Coding Agent 产生新会话也不触发
+        // 两次偶遇间隔不足 2 小时：即使第二只 Coding Agent 产生新会话也不触发
         fakeNow = fakeNow.addingTimeInterval(600)
         let secondAgentFresh = (Catalog.all[1], AgentStats(sessions: 9, tokens: 210_000, lastActive: fakeNow))
         XCTAssertNil(store.evaluateEncounters(agentSnapshots: [starterAgent, secondAgentFresh], usageRecords: [wechatReady], now: fakeNow))
 
-        // 跨日且超过 2 小时冷却 -> 新会话触发第二个 Coding Agent 偶遇
+        // 次日的新会话触发第二个 Coding Agent 偶遇
         fakeNow = fakeNow.addingTimeInterval(86400)
         let enc2 = try XCTUnwrap(store.evaluateEncounters(agentSnapshots: [starterAgent, secondAgentFresh], usageRecords: [wechatReady], now: fakeNow))
         XCTAssertEqual(enc2.id, secondAgent.0.id)
         XCTAssertTrue(enc2.isCodingAgent)
+        XCTAssertEqual(store.wildEncounters.count, 1)
 
-        // 测试「跳过」：仅本次跳过（3 天内不重复生成，期满后仍可再次偶遇）
+        // 跳过后的 48 小时内不重复生成，期满后仍可再次偶遇
         store.skip(id: enc2.id, now: fakeNow)
         XCTAssertNil(store.wildEncounters[enc2.id])
         XCTAssertTrue(store.isSkipped(enc2.id, at: fakeNow))
 
-        // 先让 enc1 过期清理掉，同时在 3 天冷却期内即便过了一天也不会再次触发 enc2
-        fakeNow = fakeNow.addingTimeInterval(49 * 3600)
-        XCTAssertTrue(store.pruneExpiredWildEncounters(now: fakeNow))
+        // 48 小时冷却期内，即便新会话再次出现也不会触发
+        fakeNow = fakeNow.addingTimeInterval(47 * 3600)
+        _ = store.pruneExpiredWildEncounters(now: fakeNow)
         XCTAssertTrue(store.wildEncounters.isEmpty)
         XCTAssertTrue(store.isSkipped(enc2.id, at: fakeNow))
         let secondAgentFreshAgain = (Catalog.all[1], AgentStats(sessions: 10, tokens: 220_000, lastActive: fakeNow))
         XCTAssertNil(store.evaluateEncounters(agentSnapshots: [starterAgent, secondAgentFreshAgain], usageRecords: [], now: fakeNow))
 
-        // 超过 3 天冷却后，继续活跃仍会重新生成 enc2 的偶遇
-        fakeNow = fakeNow.addingTimeInterval(25 * 3600)
+        // 满 48 小时后，继续活跃可以再次遇到 enc2
+        fakeNow = fakeNow.addingTimeInterval(3600)
         XCTAssertFalse(store.isSkipped(enc2.id, at: fakeNow))
         let enc2Again = try XCTUnwrap(store.evaluateEncounters(agentSnapshots: [starterAgent, secondAgentFreshAgain], usageRecords: [], now: fakeNow))
         XCTAssertEqual(enc2Again.id, enc2.id)
+    }
+
+    func testAcceleratedEncounterSchedulePersistsAcrossRestart() throws {
+        var fakeNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let (store, dir) = try makeTempStore { fakeNow }
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let starterAgent = (Catalog.all[0], AgentStats(lastActive: fakeNow))
+        let starterProfile = try XCTUnwrap(store.ensureStarterInitialized(
+            installedAgents: [starterAgent],
+            installedApps: [],
+            now: fakeNow
+        ))
+
+        let usageRecords = CustomAppSprites.all.map { entry in
+            AppUsageRecord(
+                bundleID: entry.bundleIDs[0],
+                appName: entry.displayName,
+                category: AppCategory.infer(bundleID: entry.bundleIDs[0]),
+                totalActiveSeconds: 600,
+                activationCount: 1,
+                firstSeen: fakeNow,
+                lastActive: fakeNow
+            )
+        }
+
+        for encounterNumber in 0..<3 {
+            fakeNow = fakeNow.addingTimeInterval(encounterNumber == 0 ? 0 : 2 * 3600)
+            let encounter = try XCTUnwrap(store.evaluateEncounters(
+                agentSnapshots: [starterAgent],
+                usageRecords: usageRecords,
+                now: fakeNow
+            ))
+            XCTAssertEqual(store.encountersLifetimeCount, encounterNumber + 1)
+            _ = store.capture(id: encounter.id, now: fakeNow)
+        }
+
+        fakeNow = fakeNow.addingTimeInterval(2 * 3600)
+        XCTAssertNil(store.evaluateEncounters(agentSnapshots: [starterAgent], usageRecords: usageRecords, now: fakeNow))
+
+        let reloaded = PetRosterStore(storageURL: dir.appendingPathComponent("pet-roster.json"), nowProvider: { fakeNow })
+        XCTAssertEqual(reloaded.encountersLifetimeCount, 3)
+
+        let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: fakeNow)!
+        fakeNow = nextDay
+        for expectedTotal in 4...5 {
+            let encounter = try XCTUnwrap(reloaded.evaluateEncounters(
+                agentSnapshots: [starterAgent],
+                usageRecords: usageRecords,
+                now: fakeNow
+            ))
+            XCTAssertEqual(reloaded.encountersLifetimeCount, expectedTotal)
+            _ = reloaded.capture(id: encounter.id, now: fakeNow)
+            fakeNow = fakeNow.addingTimeInterval(2 * 3600)
+        }
+        XCTAssertNil(reloaded.evaluateEncounters(agentSnapshots: [starterAgent], usageRecords: usageRecords, now: fakeNow))
+
+        let thirdDay = Calendar.current.date(byAdding: .day, value: 2, to: starterProfile.capturedAt)!
+        fakeNow = thirdDay
+        let sixthEncounter = try XCTUnwrap(reloaded.evaluateEncounters(
+            agentSnapshots: [starterAgent],
+            usageRecords: usageRecords,
+            now: fakeNow
+        ))
+        _ = reloaded.capture(id: sixthEncounter.id, now: fakeNow)
+        fakeNow = fakeNow.addingTimeInterval(2 * 3600)
+        XCTAssertNil(reloaded.evaluateEncounters(agentSnapshots: [starterAgent], usageRecords: usageRecords, now: fakeNow))
+    }
+
+    func testWildEncounterExpiresAfterEightHours() throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let (store, dir) = try makeTempStore { start }
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let starterAgent = (Catalog.all[0], AgentStats(lastActive: start))
+        _ = store.ensureStarterInitialized(
+            installedAgents: [starterAgent],
+            installedApps: [],
+            now: start
+        )
+        let wechat = AppUsageRecord(
+            bundleID: "com.tencent.xinWeChat",
+            appName: "微信",
+            category: .social,
+            totalActiveSeconds: 600,
+            firstSeen: start,
+            lastActive: start
+        )
+        let encounter = try XCTUnwrap(store.evaluateEncounters(
+            agentSnapshots: [starterAgent],
+            usageRecords: [wechat],
+            now: start
+        ))
+
+        XCTAssertFalse(store.pruneExpiredWildEncounters(now: start.addingTimeInterval(8 * 3600 - 1)))
+        XCTAssertTrue(store.pruneExpiredWildEncounters(now: start.addingTimeInterval(8 * 3600)))
+        XCTAssertNil(store.wildEncounters[encounter.id])
     }
 
     func testManualOutingCapBlocksWithoutAutoEviction() throws {
