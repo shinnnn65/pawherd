@@ -50,7 +50,7 @@ jobs:
           ditto -xk dist/PawHerd-macos.zip "$RUNNER_TEMP/verify"
           app="$RUNNER_TEMP/verify/PawHerd.app"
           codesign --verify --deep --strict "$app"
-          lipo -verify_arch arm64 "$app/Contents/MacOS/PawHerd"
+          lipo "$app/Contents/MacOS/PawHerd" -verify_arch arm64
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$VERSION"
       - name: Publish stable release
         if: steps.check.outputs.version && github.event_name == 'push'

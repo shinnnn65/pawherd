@@ -85,7 +85,7 @@ open dist/PawHerd.app
 - 正式版 `major.minor.patch` 和构建号必须同时递增。CI 核对两份 README、应用兜底版本和 CHANGE 首节，并取该节作为发布说明。
 - macOS runner 构建安装包，验证 DMG、ZIP 中的签名、arm64 架构和版本。发布步骤使用 `GITHUB_TOKEN` 的 `contents: write` 权限，在触发提交上创建 `v<version>` 和 GitHub Release，附带 DMG 和固定名称 `PawHerd-macos.zip`。仓库规则需允许 Actions 创建该标签及 Release。
 - 演练时在 Actions → CI → Run workflow 选择 `main`。手动运行会打包和校验，发布步骤仅在 push 时执行。
-- 失败时先查该次运行和 GitHub Releases 草稿。已有同提交标签和公开发布时重跑会跳过。标签冲突、孤立标签或残留草稿需核对提交与两份附件后再处理。
+- 失败时先查该次运行和 GitHub Releases 草稿。若版本提交的工作流需要修复且标签尚未创建，可在紧接着的修复提交末尾空一行写 `Retry-Release: v<version>`，重新对照版本提交前的版本和构建号校验。已有同提交标签和公开发布时重跑会跳过。标签冲突、孤立标签或残留草稿需核对提交与两份附件后再处理。
 
 ## 5. 更新验收
 

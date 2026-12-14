@@ -8,8 +8,15 @@ previous=$(git show "$base:scripts/build.sh")
 old_version=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' <<< "$previous")
 old_build=$(sed -n 's/^BUILD_NUMBER="\([0-9]*\)"$/\1/p' <<< "$previous")
 if [[ "$version" == "$old_version" && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
-  echo 'Version unchanged. Skipping release.'
-  exit 0
+  # A workflow fix can explicitly retry a failed version bump on the next push.
+  retry=$(git log -1 --format='%(trailers:key=Retry-Release,valueonly)')
+  if [[ "$retry" != "v$version" ]]; then
+    echo 'Version unchanged. Skipping release.'
+    exit 0
+  fi
+  previous=$(git show "$base^:scripts/build.sh")
+  old_version=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' <<< "$previous")
+  old_build=$(sed -n 's/^BUILD_NUMBER="\([0-9]*\)"$/\1/p' <<< "$previous")
 fi
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a stable version'; exit 1; }
 if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
