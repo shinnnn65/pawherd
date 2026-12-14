@@ -437,7 +437,7 @@ enum PreviewCommands {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let outURL = dir.appendingPathComponent("motion-qa.png")
 
-        let figmaDef = AgentDef.fromAppRecord(AppUsageRecord(bundleID: "com.figma.Desktop", appName: "Figma", category: .design))
+        let synthDef = AgentDef.fromAppRecord(AppUsageRecord(bundleID: "notion.id", appName: "Notion", category: .productivity))
         let rowsMeta: [(String, Sprite)] = [
             ("Claude", Sprites.claude),
             ("Codex", Sprites.codex),
@@ -446,7 +446,7 @@ enum PreviewCommands {
             ("CodeBuddy", Sprites.codebuddy),
             ("WorkBuddy", Sprites.workbuddy),
             ("Trae", Sprites.trae),
-            ("Figma", figmaDef.sprite),
+            ("Notion(合成)", synthDef.sprite),
             ("微信", CustomAppSprites.wechatSprite),
             ("微信开发工具", CustomAppSprites.wechatDevToolsSprite),
             ("企业微信", CustomAppSprites.wecomSprite),
@@ -462,6 +462,20 @@ enum PreviewCommands {
             ("DeepSeek", CustomAppSprites.deepseekSprite),
             ("Chrome", CustomAppSprites.chromeSprite),
             ("Obsidian", CustomAppSprites.obsidianSprite),
+            ("Safari", CustomAppSprites.safariSprite),
+            ("终端", CustomAppSprites.terminalSprite),
+            ("音乐", CustomAppSprites.appleMusicSprite),
+            ("QQ音乐", CustomAppSprites.qqMusicSprite),
+            ("访达", CustomAppSprites.finderSprite),
+            ("邮件", CustomAppSprites.mailSprite),
+            ("密码", CustomAppSprites.passwordsSprite),
+            ("Figma", CustomAppSprites.figmaSprite),
+            ("Numbers", CustomAppSprites.numbersSprite),
+            ("Pages", CustomAppSprites.pagesSprite),
+            ("计算器", CustomAppSprites.calculatorSprite),
+            ("地图", CustomAppSprites.mapsSprite),
+            ("腾讯会议", CustomAppSprites.tencentMeetingSprite),
+            ("腾讯文档", CustomAppSprites.tencentDocsSprite),
         ]
         let colsMeta: [(String, (SpriteVariant) -> [String])] = [
             ("Standing", { $0.rows() }),

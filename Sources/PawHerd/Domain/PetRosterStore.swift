@@ -192,7 +192,6 @@ final class PetRosterStore {
         "com.apple.SystemProfiler",
         "com.apple.ActivityMonitor",
         "com.apple.installer",
-        "com.apple.finder",
         "com.apple.SoftwareUpdate",
     ]
 

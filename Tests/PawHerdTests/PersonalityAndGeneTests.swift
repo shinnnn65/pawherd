@@ -36,11 +36,11 @@ final class PersonalityAndGeneTests: XCTestCase {
         let samples: [(String, String, AppCategory, Bool)] = [
             ("org.mozilla.firefox", "Firefox", .browser, false),
             ("com.tinyspeck.slackmacgap", "Slack", .social, false),
-            ("com.figma.Desktop", "Figma", .design, false),
+            ("com.bohemiancoding.sketch3", "Sketch", .design, false),
             ("com.microsoft.VSCode", "VS Code", .coding, false),
             ("notion.id", "Notion", .productivity, false),
             ("com.spotify.client", "Spotify", .media, false),
-            ("com.apple.finder", "Finder", .utility, false),
+            ("com.apple.ActivityMonitor", "Activity Monitor", .utility, false),
             ("company.thebrowser.Browser", "Arc", .browser, true),
         ]
 
@@ -100,7 +100,7 @@ final class PersonalityAndGeneTests: XCTestCase {
         XCTAssertLessThan(lightEyeV, 0.35)
 
         // 设计类支持双色渐变素体
-        let figmaRec = AppUsageRecord(bundleID: "com.figma.Desktop", appName: "Figma", category: .design)
+        let figmaRec = AppUsageRecord(bundleID: "com.bohemiancoding.sketch3", appName: "Sketch", category: .design)
         let figmaDef = AgentDef.fromAppRecord(figmaRec)
         XCTAssertNotNil(figmaDef.gene?.dualToneHex)
     }
@@ -217,11 +217,31 @@ final class PersonalityAndGeneTests: XCTestCase {
         XCTAssertEqual(AppCategory.infer(bundleID: "com.deepseek.desktop"), .productivity)
         XCTAssertEqual(AppCategory.infer(bundleID: "com.google.Chrome"), .browser)
         XCTAssertEqual(AppCategory.infer(bundleID: "md.obsidian"), .productivity)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.apple.Safari"), .browser)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.apple.Terminal"), .coding)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.apple.Music"), .media)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.tencent.QQMusicMac"), .media)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.apple.mail"), .productivity)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.apple.Passwords"), .utility)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.figma.Desktop"), .design)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.apple.iWork.Numbers"), .productivity)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.apple.iWork.Pages"), .productivity)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.apple.calculator"), .utility)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.apple.Maps"), .utility)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.tencent.meeting"), .social)
+        XCTAssertEqual(AppCategory.infer(bundleID: "com.tencent.docs"), .productivity)
     }
 
     func testCompactAppLimbsStayBehindPaintedTorso() throws {
         for rig in [CustomAppSprites.calendarRig, CustomAppSprites.notesRig,
-                    CustomAppSprites.remindersRig, CustomAppSprites.photosRig] {
+                    CustomAppSprites.remindersRig, CustomAppSprites.photosRig,
+                    CustomAppSprites.safariRig, CustomAppSprites.terminalRig,
+                    CustomAppSprites.appleMusicRig, CustomAppSprites.qqMusicRig,
+                    CustomAppSprites.finderRig, CustomAppSprites.mailRig,
+                    CustomAppSprites.passwordsRig, CustomAppSprites.figmaRig,
+                    CustomAppSprites.numbersRig, CustomAppSprites.pagesRig,
+                    CustomAppSprites.calculatorRig, CustomAppSprites.mapsRig,
+                    CustomAppSprites.tencentMeetingRig, CustomAppSprites.tencentDocsRig] {
             XCTAssertEqual(rig.rows(.idle), rig.neutralRows)
             let torso = try XCTUnwrap(rig.parts.last)
             XCTAssertEqual(torso.role, .body)

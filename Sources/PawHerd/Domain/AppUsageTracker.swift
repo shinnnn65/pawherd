@@ -92,6 +92,7 @@ enum AppCategory: String, Codable, CaseIterable {
             lowerID == "com.larksuite.larkapp" ||
             lowerID == "com.alibaba.dingtalkmac" ||
             lowerID == "com.tencent.weworkmac" ||
+            lowerID == "com.tencent.meeting" ||
             lowerID == "com.xingin.xhs" {
             return .social
         }
@@ -124,6 +125,11 @@ enum AppCategory: String, Codable, CaseIterable {
             lowerID == "com.apple.ical" ||
             lowerID == "com.apple.reminders" ||
             lowerID == "com.apple.stocks" ||
+            lowerID == "com.apple.iwork.numbers" ||
+            lowerID == "com.apple.iwork.pages" ||
+            lowerID == "com.tencent.docs" ||
+            lowerID == "com.tencent.tdocs" ||
+            lowerID == "com.tencent.docs.mac" ||
             lowerID == "com.microsoft.word" ||
             lowerID == "com.microsoft.excel" ||
             lowerID == "com.microsoft.powerpoint" ||
@@ -133,7 +139,7 @@ enum AppCategory: String, Codable, CaseIterable {
             return .productivity
         }
         // Utilities
-        if lowerID == "com.apple.weather" || lowerID == "com.apple.clock" {
+        if lowerID == "com.apple.weather" || lowerID == "com.apple.clock" || lowerID == "com.apple.passwords" || lowerID == "com.apple.calculator" || lowerID == "com.apple.maps" {
             return .utility
         }
         // Games
