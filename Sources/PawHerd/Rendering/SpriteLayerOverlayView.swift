@@ -102,7 +102,6 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
     private var itemsScratch: [LayerItem] = []
     private var lastItems: [LayerItem] = []
     private var slotLayers: [CALayer] = []
-    private var cursorTrackingArea: NSTrackingArea?
 
     var activeLayerCount: Int { slotLayers.count }
 
@@ -130,45 +129,20 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
     override func updateLayer() {}
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private func applyDesktopCursor() {
-        guard window?.ignoresMouseEvents == false || world.isDragging else { return }
-        world.desiredDesktopCursor.nsCursor.set()
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let cursorTrackingArea { removeTrackingArea(cursorTrackingArea) }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        cursorTrackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) { applyDesktopCursor() }
-    override func mouseMoved(with event: NSEvent) { applyDesktopCursor() }
-
     override func mouseDown(with e: NSEvent) {
         world.handleMouseDown(globalPt: NSEvent.mouseLocation)
-        applyDesktopCursor()
     }
 
     override func mouseDragged(with e: NSEvent) {
         world.handleMouseDragged(globalPt: NSEvent.mouseLocation)
-        applyDesktopCursor()
     }
 
     override func mouseUp(with e: NSEvent) {
         world.handleMouseUp(globalPt: NSEvent.mouseLocation)
-        applyDesktopCursor()
     }
 
     override func rightMouseDown(with e: NSEvent) {
         world.handleRightMouseDown(globalPt: NSEvent.mouseLocation)
-        applyDesktopCursor()
     }
 
     func renderFrame() {

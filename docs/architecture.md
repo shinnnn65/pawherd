@@ -21,7 +21,7 @@ App ──▶ CLI ──▶ Domain / Physics ──▶ Sprites ──▶ Renderi
 | `Domain/` | 注册表、只读会话扫描、无权限前台活跃采集、宠物状态与性格/行为权重 | `Agents.swift`, `AppUsageTracker.swift`, `ScannerEngine.swift`, `Pet.swift`, `PetPersonality.swift`, `PetBehavior.swift` |
 | `Physics/` | 跨屏移动、窗口边缘吸附、抓墙/吊顶/叠罗汉、键鼠交互 | `PetWorld.swift`, `PetWorld+Movement.swift`, `PetWorld+Windows.swift`, `PetWorld+Input.swift`, `WindowEdges.swift`, `NestRoute.swift` |
 | `Sprites/` | 16-bit 字符网格（支持 `Sprite.pixelDensity` 高密度源图）、衣物/四肢运动帧生成、4 层基因合成、小木屋像素画 | `Sprites.swift`, `SpriteArtwork.swift`, `SpriteMotionArtwork.swift`, `PixelGeneSynthesizer.swift`, `NestArtwork.swift` |
-| `Rendering/` | 共享渲染快照（`PetRenderSnapshot`）与三套桌面覆盖层实现、桌面天气氛围、Metal 2.5D 着色 | `PetRenderSnapshot.swift`, `DesktopAtmosphere.swift`, `SpriteLayerOverlayView.swift`, `PetView.swift`, `MetalOverlayView.swift`, `MetalEngine.swift`, `MetalShaders.swift`, `MetalTypes.swift`, `MetalRoomRenderer.swift`, `RoomLighting.swift` |
+| `Rendering/` | 共享渲染快照（`PetRenderSnapshot`）与三套桌面覆盖层实现、桌面光标层、桌面天气氛围、Metal 2.5D 着色 | `PetRenderSnapshot.swift`, `DesktopCursorOverlay.swift`, `DesktopAtmosphere.swift`, `SpriteLayerOverlayView.swift`, `PetView.swift`, `MetalOverlayView.swift`, `MetalEngine.swift`, `MetalShaders.swift`, `MetalTypes.swift`, `MetalRoomRenderer.swift`, `RoomLighting.swift` |
 | `UI/` | 2.5D 宠物空间窗口、图鉴页、设置页、环形菜单、像素控件主题 | `MainWindow.swift`, `PetSpace.swift`, `PetSpacePanels.swift`, `PetRoomCanvasView*.swift`, `PetDexViewController.swift`, `PetRadialMenu.swift`, `SettingsWindow.swift`, `PixelTheme.swift` |
 
 ---
@@ -35,6 +35,8 @@ App ──▶ CLI ──▶ Domain / Physics ──▶ Sprites ──▶ Renderi
 - `MetalOverlayView`（Metal 纹理图集批处理层）
 
 三者关于“当前画哪一帧、缩放多少、是否闭眼、皇冠与悬浮徽章坐标、Cursor 闪烁态”的判定**必须全部收口到 [`PetRenderSnapshot`](../Sources/PawHerd/Rendering/PetRenderSnapshot.swift)**。修改桌面视觉表现时，改快照结构后再检查三处调用方是否同步展示新增字段。
+
+桌面鼠标光标由独立的 [`DesktopCursorOverlay`](../Sources/PawHerd/Rendering/DesktopCursorOverlay.swift) 绘制。PawHerd 处于前台且发生桌面交互时，它成对隐藏与恢复系统光标，并在鼠标穿透面板上绘制对应的 AppKit 光标图像。PawHerd 失去前台时清除覆盖层并恢复系统光标，避免与其他应用绘制的系统光标重叠。
 
 ### 2.2 16-bit 模块化像素与零穿模运动约定
 - 所有宠物站立图必须同时提供光滑去臂版 **`withoutArms`** 与 **`armRow`**，`SpriteMotionArtwork` 用它生成 `walk` / `climb` / `hang` / `held`。

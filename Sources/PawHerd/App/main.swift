@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var systemSleeping = false
     private var runningAppsSnapshot = AgentRuntime.RunningAppsSnapshot()
     private var runningSnapshotRefreshTimer = 30.0
+    private let desktopCursorOverlay = DesktopCursorOverlay()
     private var currentPaceTier: PetWorld.DesktopAnimationTier = .idle
     private var paceStepDownDeadline: CFTimeInterval = 0
     private var scanInFlight = false
@@ -29,7 +30,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingScanPaths: Set<String> = []
     private var queuedFollowUpScan: DispatchWorkItem?
     private var queuedActiveAppSync: DispatchWorkItem?
-    private var lastDesktopCursor: PetWorld.DesktopCursorKind?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         AppearanceManager.shared.startObservingSystemAppearance()
@@ -73,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
             self?.systemSleeping = true
+            self?.desktopCursorOverlay.restoreSystemCursor()
             self?.displayClock?.setPace(.paused)
         })
         workspaceObservers.append(wsNC.addObserver(
@@ -157,10 +158,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fallbackScanTimer?.invalidate()
         if let globalDismissMonitor { NSEvent.removeMonitor(globalDismissMonitor) }
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
+        desktopCursorOverlay.restoreSystemCursor()
         let wsNC = NSWorkspace.shared.notificationCenter
         for obs in workspaceObservers { wsNC.removeObserver(obs) }
         workspaceObservers.removeAll()
         NotificationCenter.default.removeObserver(self)
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        desktopCursorOverlay.restoreSystemCursor()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -177,6 +183,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var desired = world.desktopAnimationTier
         if mainWindow?.isActivelyAnimatingRoom == true && desired < .medium {
             desired = .medium
+        }
+        if desktopCursorOverlay.isActive {
+            desired = .high
         }
         if desired >= currentPaceTier {
             currentPaceTier = desired
@@ -203,7 +212,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
         overlayViews.removeAll()
-        lastDesktopCursor = nil
 
         let screens = NSScreen.screens
         world.updateScreens(screens.map { $0.visibleFrame })
@@ -228,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panels.append(panel)
             overlayViews.append(v)
         }
+        desktopCursorOverlay.rebuild(screens: screens)
     }
 
     @objc func screensChanged() {
@@ -285,7 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for panel in panels where panel.ignoresMouseEvents != ignore {
             panel.ignoresMouseEvents = ignore
         }
-        syncDesktopCursor(ignore: ignore, overMainWindow: overMainWindow)
+        syncDesktopCursor(ignore: ignore, mouse: mouse)
 
         world.tick(dt)
         for v in overlayViews { v.renderFrame() }
@@ -293,19 +302,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateDisplayClockPace(now: now)
     }
 
-    private func syncDesktopCursor(ignore: Bool, overMainWindow: Bool) {
-        if !ignore {
-            let desired = world.desiredDesktopCursor
-            if lastDesktopCursor != desired {
-                desired.nsCursor.set()
-                lastDesktopCursor = desired
-            }
-        } else if let prev = lastDesktopCursor {
-            lastDesktopCursor = nil
-            if !overMainWindow && prev != .arrow {
-                NSCursor.arrow.set()
-            }
+    private func syncDesktopCursor(ignore: Bool, mouse: CGPoint) {
+        guard NSApp.isActive else {
+            desktopCursorOverlay.restoreSystemCursor()
+            return
         }
+        let desired = world.desiredDesktopCursor
+        let cursor = ignore || desired == .arrow ? nil : desired.nsCursor
+        desktopCursorOverlay.update(cursor: cursor, at: mouse)
     }
 
     func shouldBeOnDesktop(_ p: Pet, running: Bool, now: Date) -> Bool {

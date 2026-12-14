@@ -13,7 +13,7 @@
 | **左键单击** | 宠物 | 戳一戳专属随机反应池（开心蹦跶/跳窗口、吓一跳高跳张望、炫技转圈、装晕碰瓷、连戳 ≥ 3 次必生气跑开） | `PetWorld.clickPet` |
 | **左键拖拽 / 甩飞** | 宠物 | 拎起（悬空扑腾帧）、跨屏拖拽、贴边松手吸附屏幕边框/窗口边缘、高速甩飞抓墙 | `PetWorld.handleMouseDragged/Up` |
 | **拖入小窝松手** | 宠物 → 小窝 | 强制回窝睡觉（不关闭对应软件），显示 toast | `PetWorld.handleMouseUp` |
-| **鼠标悬停 / 拖拽** | 宠物 / 小窝 / 环形菜单 | 悬停桌面宠物时显示张开的手掌，按住与拖拽时显示握住的手，松开时按落点更新；小窝与菜单按钮悬停时显示指向手势 | `PetWorld+Input.swift` / `SpriteLayerOverlayView` |
+| **鼠标悬停 / 拖拽** | 宠物 / 小窝 / 环形菜单 | PawHerd 在前台时，悬停桌面宠物显示张开的手掌，按住与拖拽时显示握住的手，松开时按落点更新；小窝与菜单按钮悬停时显示指向手势。PawHerd 在后台时保留系统光标 | `PetWorld+Input.swift` / `DesktopCursorOverlay` |
 | **鼠标轻抚（无按键）** | 宠物 | 累计摩擦距离 `>= 26pt`（折返额外 `+14`）触发摸头揉扁 + 5 种随机情绪反馈 | `PetWorld.updatePetting` |
 | **右键单击** | 宠物 | 展开无虚线像素贴纸环形菜单（2–4 按钮，边缘自适应，hover 显示短气泡，点外部/Esc 收起） | `PetRadialMenu.swift` / `PetWorld.radialButtons` |
 | **单击 / 拖动** | 右下角小窝 | 单击将主窗口带到前台并打开宠物空间，有偶遇提示时打开图鉴的偶遇页。横向拖动可微调位置。 | `PetWorld.handleMouseDown/Up` / `MainWindowController.bringToFront` |
