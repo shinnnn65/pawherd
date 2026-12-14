@@ -5,8 +5,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="1.0.1"
-BUILD_NUMBER="6"
+VERSION="1.1.0"
+BUILD_NUMBER="7"
 BUILD_CONFIG="${BUILD_CONFIG:-release}"
 BUILD_DIR="${SCRATCH_PATH:-$ROOT_DIR/.build}"
 

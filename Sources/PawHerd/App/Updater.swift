@@ -4,7 +4,7 @@ import ServiceManagement
 
 enum AppVersion {
     static var current: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
     }
 
     /// 语义化版本比对（支持 0.1.0-alpha.1 < 0.1.0-alpha.2 < 0.1.0-beta.1 < 0.1.0）
@@ -98,54 +98,86 @@ final class AutoUpdater {
             .max { AppVersion.isNewer($1.tag_name, than: $0.tag_name) }
     }
 
+    private struct Manifest: Decodable {
+        let tag: String
+        let notes: String
+        let sha256: String
+    }
+
+    private static func stableRelease(tag: String, notes: String?, assets: [ReleaseInfo.Asset]) -> ReleaseInfo? {
+        guard tag.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+\z"#, options: .regularExpression) != nil else { return nil }
+        return ReleaseInfo(tag_name: tag, html_url: "\(releasesPageURL)/tag/\(tag)", body: notes,
+                           prerelease: false, assets: assets)
+    }
+
+    static func manifestRelease(_ data: Data) -> ReleaseInfo? {
+        guard let manifest = try? JSONDecoder().decode(Manifest.self, from: data),
+              manifest.sha256.range(of: #"^[0-9a-f]{64}\z"#, options: .regularExpression) != nil else { return nil }
+        // Bind the download to the advertised tag even if another release goes live.
+        let name = "PawHerd-macos.zip"
+        let asset = ReleaseInfo.Asset(name: name,
+                                      browser_download_url: "\(releasesPageURL)/download/\(manifest.tag)/\(name)",
+                                      digest: "sha256:\(manifest.sha256)")
+        return stableRelease(tag: manifest.tag, notes: manifest.notes, assets: [asset])
+    }
+
+    static func fetchLatest(session: URLSession = .shared) async throws -> ReleaseInfo {
+        let api = URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=100")!
+        var request = URLRequest(url: api, timeoutInterval: 12)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        if let (data, response) = try? await session.data(for: request),
+           (response as? HTTPURLResponse)?.statusCode == 200,
+           let releases = try? JSONDecoder().decode([ReleaseInfo].self, from: data),
+           let latest = newest(releases) {
+            return latest
+        }
+
+        try Task.checkCancellation()
+        let page = releasesPageURL.appendingPathComponent("latest")
+        let manifest = page.appendingPathComponent("download/latest.json")
+        let fallback = URLRequest(url: manifest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        let (data, response) = try await session.data(for: fallback)
+        let status = (response as? HTTPURLResponse)?.statusCode
+        if status == 200, let release = manifestRelease(data) { return release }
+
+        // Older releases have no manifest. Offer the release page only, without an installer.
+        if status == 404 {
+            var head = URLRequest(url: page, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+            head.httpMethod = "HEAD"
+            let (_, result) = try await session.data(for: head)
+            if (result as? HTTPURLResponse)?.statusCode == 200, let url = result.url,
+               let release = stableRelease(tag: url.lastPathComponent, notes: nil, assets: []),
+               url.absoluteString == release.html_url { return release }
+        }
+        throw URLError(.badServerResponse)
+    }
+
     func checkForUpdates(silent: Bool) {
         guard !isChecking else { return }
         isChecking = true
-
-        let apiURL = URL(string: "https://api.github.com/repos/\(Self.repo)/releases?per_page=100")!
-        var req = URLRequest(url: apiURL)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.timeoutInterval = 12
-
-        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
-            DispatchQueue.main.async {
-                self?.isChecking = false
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-
-                guard err == nil, code == 200, let data,
-                      let releases = try? JSONDecoder().decode([ReleaseInfo].self, from: data),
-                      let latest = Self.newest(releases) else {
-                    guard !silent else { return }
-                    let alert = NSAlert()
-                    alert.messageText = "暂时无法在线获取版本列表"
-                    alert.informativeText = code == 404
-                        ? "当前仓库可能处于私有状态（Private）或尚未发布公开 Release。\n可前往 GitHub Releases 页面手动查看下载。"
-                        : "请检查网络连接，或直接打开 GitHub Releases 页面查看。"
-                    alert.addButton(withTitle: "打开 Releases 页面")
-                    alert.addButton(withTitle: "取消")
-                    if code == 429 || (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0" {
-                        alert.informativeText = "GitHub 请求次数已达上限，请稍后重试或直接打开发布页。"
-                    }
-                    if alert.runModal() == .alertFirstButtonReturn {
-                        NSWorkspace.shared.open(Self.releasesPageURL)
-                    }
-                    return
-                }
-
-                let current = AppVersion.current
-                guard AppVersion.isNewer(latest.tag_name, than: current) else {
-                    guard !silent else { return }
-                    let alert = NSAlert()
-                    alert.messageText = "当前已是最新版本（\(current)）🐾"
-                    alert.informativeText = "无需更新，继续愉快养宠吧！"
-                    alert.addButton(withTitle: "好")
-                    alert.runModal()
-                    return
-                }
-
-                self?.promptUpdate(latest, current: current)
+        Task { @MainActor in
+            defer { self.isChecking = false }
+            guard let latest = try? await Self.fetchLatest() else {
+                guard !silent else { return }
+                let alert = NSAlert()
+                alert.messageText = "暂时无法在线获取版本列表"
+                alert.informativeText = "GitHub 接口和备用更新渠道均不可用，请稍后重试或打开发布页。"
+                alert.addButton(withTitle: "打开 Releases 页面")
+                alert.addButton(withTitle: "取消")
+                if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(Self.releasesPageURL) }
+                return
             }
-        }.resume()
+            let current = AppVersion.current
+            guard AppVersion.isNewer(latest.tag_name, than: current) else {
+                guard !silent else { return }
+                let alert = NSAlert()
+                alert.messageText = "当前已是最新版本（\(current)）🐾"
+                alert.addButton(withTitle: "好")
+                alert.runModal()
+                return
+            }
+            self.promptUpdate(latest, current: current)
+        }
     }
 
     private func promptUpdate(_ release: ReleaseInfo, current: String) {

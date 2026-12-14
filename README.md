@@ -6,7 +6,7 @@
   <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="CHANGE.md">更新日志</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>下载安装包</strong></a>
 </p>
 
-<p align="center">macOS 13+ · 原生 Swift / AppKit · 零第三方依赖 · MIT · 1.0.1</p>
+<p align="center">macOS 13+ · 原生 Swift / AppKit · 零第三方依赖 · MIT · 1.1.0</p>
 
 ![PawHerd 桌面预览，两只像素伙伴在小木屋旁出行](docs/assets/preview.png)
 
@@ -58,6 +58,7 @@ open dist/PawHerd.app
 
 - [obsidian-prism](https://github.com/RMvdesi/obsidian-prism) 的像素伙伴与小景启发了 PawHerd 的多角色桌面设计。PawHerd 的代码、着色器和像素素材均为独立实现。
 - [claude-web](https://github.com/claudenoshujin/claude-web) 启发了宠物叠罗汉。
+- [Tauri Updater](https://v2.tauri.app/plugin/updater/) 和 [Sparkle](https://sparkle-project.org/documentation/publishing/) 的静态更新清单是备用更新渠道的设计参考。
 - [agentpet](https://github.com/ntd4996/agentpet) 启发了将本地编程会话和使用统计融入养成的玩法。
 - [OpenPets](https://github.com/OpenPetsHQ/openpets) 与 [Clyde](https://github.com/QingJ01/Clyde) 是本地桌面伙伴和活跃状态反馈的设计参考。
 - Shimeji 桌宠启发了屏幕和窗口边缘攀爬。《宝可梦》系列启发了偶遇、收集和养成。

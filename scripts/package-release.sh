@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 生成用于发布到 GitHub Releases 的两个标准产物：
+# 生成用于发布到 GitHub Releases 的安装包与更新清单：
 # 1. dist/PawHerd-<version>-macos.dmg （带 Applications 拖拽快捷方式的安装镜像）
 # 2. dist/PawHerd-macos.zip           （供应用内一键自动热更新下载替换）
 set -euo pipefail
@@ -27,7 +27,24 @@ ln -s /Applications "$STAGE_DIR/Applications"
 hdiutil create -volname "PawHerd" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG_OUT" >/dev/null
 rm -rf "$STAGE_DIR"
 
+# Bind the manifest to the exact ZIP uploaded alongside it.
+python3 - "$VERSION" <<'PYTHON'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+version = sys.argv[1]
+notes = Path('CHANGE.md').read_text().partition(f'## [{version}]')[2].partition('\n## ')[0]
+manifest = {
+    'tag': f'v{version}',
+    'notes': notes.partition('\n')[2].strip(),
+    'sha256': hashlib.sha256(Path('dist/PawHerd-macos.zip').read_bytes()).hexdigest(),
+}
+Path('dist/latest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+PYTHON
+
 echo "✅ 发布包已生成:"
-ls -lh "$DMG_OUT" "$ZIP_OUT"
+ls -lh "$DMG_OUT" "$ZIP_OUT" dist/latest.json
 echo "🔐 SHA-256 校验和:"
 shasum -a 256 "$DMG_OUT" "$ZIP_OUT"
