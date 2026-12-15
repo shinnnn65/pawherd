@@ -34,10 +34,11 @@ struct LayeredPetArtwork {
             return mirror ? neutralRows.map { String($0.reversed()) } : neutralRows
         }
         var grid = Array(repeating: Array(repeating: Character("."), count: width), count: height)
-        let phase = [0, 1, 0, -1][frame]
+        let phase = [0, 1, 0, -1][frame % 4]
         let gripSide = frame < 2 ? -1 : 1
         for part in parts {
             let side = part.side
+            if action == .climb && side == 1 && (part.role == .hand || part.role == .foot) { continue }
             var angle = 0, dy = 0
             switch (action, part.role) {
             case (.walk, .foot): dy = min(0, phase * side * min(3, footLift))
@@ -48,7 +49,7 @@ struct LayeredPetArtwork {
             case (.held, .hand): angle = -side * (8 + phase * 5)
             case (.hang, .hand): angle = side == gripSide ? -side * gripAngle : -side * (12 + phase * 7)
             case (.hang, .wing): angle = side * (side == gripSide ? 9 : -8)
-            case (.climb, .hand): angle = side == 1 ? -110 + phase * 10 : 15
+            case (.climb, .hand): angle = 15
             case (.climb, .wing): angle = side * 10
             case (.climb, .foot), (.hang, .foot): angle = side * (10 + phase * 7)
             default: break
@@ -74,22 +75,30 @@ struct LayeredPetArtwork {
             }
             // Stretch from the joint to the contact, keeping the shoulder attached.
             let reachUp = action == .hang && part.role == .hand && side == gripSide
-            let reachRight = action == .climb && part.role == .hand && side == 1
-            let reachX = reachRight ? Double(width - 1 - part.pivotX) /
-                Double(max(1, (ink.map { $0.0 }.max() ?? part.pivotX) - part.pivotX)) : 1
             let reachY = reachUp ? Double(part.pivotY - gripRow) /
                 Double(max(1, part.pivotY - (ink.map { $0.1 }.min() ?? part.pivotY))) : 1
             for (x,y,ch) in ink {
-                let col = part.pivotX + Int((Double(x-part.pivotX) * reachX).rounded())
                 let row = dy + part.pivotY + Int((Double(y-part.pivotY) * reachY).rounded())
                 // Cover the complete transformed cell when extending a gripping hand.
                 for yy in row..<(row + max(1, Int(ceil(reachY)))) where (0..<height).contains(yy) {
-                    for xx in col..<(col + max(1, Int(ceil(reachX)))) where (0..<width).contains(xx) {
-                        grid[yy][mirror ? width-1-xx : xx] = ch
-                    }
+                    if (0..<width).contains(x) { grid[yy][x] = ch }
                 }
             }
         }
-        return grid.map { String($0) }
+        let rows: [String]
+        if action == .climb {
+            let grip = parts.first { $0.role == .hand && $0.side == 1 }
+            let shoe = parts.first { $0.role == .foot && $0.side == 1 }
+            func color(_ part: Part?) -> Character {
+                part?.pixels.joined().first { $0 != "." && $0 != "K" } ?? "K"
+            }
+            rows = SpriteMotionArtwork.climbingLayers(grid, step: SpriteMotionArtwork.ClimbStep.cycle[frame],
+                shoulder: grip?.pivotY ?? height / 2,
+                armHeight: grip?.pixels.count ?? 0, footHeight: shoe?.pixels.count ?? 0,
+                hand: color(grip), foot: color(shoe), density: density)
+        } else {
+            rows = grid.map { String($0) }
+        }
+        return mirror ? rows.map { String($0.reversed()) } : rows
     }
 }

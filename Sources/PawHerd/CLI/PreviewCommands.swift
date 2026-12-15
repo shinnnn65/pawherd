@@ -471,7 +471,6 @@ enum PreviewCommands {
     private static func runPreviewMotion(outputDirPath: String) {
         let dir = URL(fileURLWithPath: outputDirPath, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let outURL = dir.appendingPathComponent("motion-qa.png")
 
         let synthDef = AgentDef.fromAppRecord(AppUsageRecord(bundleID: "notion.id", appName: "Notion", category: .productivity))
         let rowsMeta: [(String, Sprite)] = [
@@ -524,6 +523,25 @@ enum PreviewCommands {
             ("Held f1", { $0.heldRows(near: .floor, frame: 1) }),
         ]
 
+        drawMotionSheet(rowsMeta, colsMeta, title: "Motion Pose QA Sheet (Standing / Walk / Climb / Hang / Held)",
+                        output: dir.appendingPathComponent("motion-qa.png"))
+        for surface in [BorderSurface.leftWall, .rightWall] {
+            for facing: CGFloat in [1, -1] {
+                let direction = facing > 0 ? "up" : "down"
+                let side = surface == .leftWall ? "left" : "right"
+                let columns: [(String, (SpriteVariant) -> [String])] =
+                    (0..<SpriteMotionArtwork.frameCount(on: surface)).map { frame in
+                        ("Frame \(frame + 1)", { $0.rows(surface: surface, facing: facing, frame: frame) })
+                    }
+                drawMotionSheet(rowsMeta, columns, title: "Climb \(direction) / \(side) wall",
+                                output: dir.appendingPathComponent("climb-\(side)-\(direction).png"), wall: surface)
+            }
+        }
+    }
+
+    private static func drawMotionSheet(_ rowsMeta: [(String, Sprite)],
+                                        _ colsMeta: [(String, (SpriteVariant) -> [String])],
+                                        title: String, output outURL: URL, wall: BorderSurface? = nil) {
         let labelColW: CGFloat = 112
         let cellW: CGFloat = 122
         let cellH: CGFloat = 120
@@ -551,7 +569,7 @@ enum PreviewCommands {
                 .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold),
                 .foregroundColor: hex("3E372F"),
             ]
-            ("Motion Pose QA Sheet (Standing / Walk / Climb / Hang / Held)" as NSString)
+            (title as NSString)
                 .draw(at: CGPoint(x: 18, y: H - 24), withAttributes: titleAttrs)
 
             for (cIdx, col) in colsMeta.enumerated() {
@@ -589,6 +607,11 @@ enum PreviewCommands {
                     let sh = CGFloat(v.height) * px
                     let ox = (cardRect.midX - sw / 2).rounded()
                     let oy = (cardRect.midY - sh / 2 - (colTitle.hasPrefix("Hang") ? 6 : 0)).rounded()
+                    if let wall {
+                        let x = wall == .leftWall ? ox - 2 : (ox + sw).rounded()
+                        ctx.setFillColor(hex("586574").cgColor)
+                        ctx.fill(CGRect(x: x, y: cardRect.minY, width: 2, height: cardRect.height))
+                    }
                     if colTitle.hasPrefix("Hang") {
                         let gripLineY = oy + sh - CGFloat(v.ceilingGripRow) * px
                         ctx.setStrokeColor(hex("D9534F").withAlphaComponent(0.6).cgColor)

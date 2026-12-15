@@ -217,7 +217,7 @@ final class PetBehaviorTests: XCTestCase {
                 if let resting = variant.resting { assertCleanFace(resting, id: def.id) }
                 for surface in BorderSurface.allCases {
                     for facing: CGFloat in [-1, 1] {
-                        for frame in 0..<SpriteMotionArtwork.frameCount {
+                        for frame in 0..<SpriteMotionArtwork.frameCount(on: surface) {
                             for eyesClosed in [false, true] {
                                 let rows = variant.rows(surface: surface, facing: facing, frame: frame,
                                                         eyesClosed: eyesClosed)
@@ -246,6 +246,79 @@ final class PetBehaviorTests: XCTestCase {
         let walk = (0..<SpriteMotionArtwork.frameCount).map { Sprites.antigravity.normal.rows(frame: $0) }
         XCTAssertEqual(Set(walk).count, 4)
         XCTAssertNotNil(Sprites.antigravity.normal.resting)
+    }
+
+    func testClimbKeepsPawBelowGroundedFace() throws {
+        let sprite = Sprites.antigravity
+        for variant in [sprite.skinny, sprite.normal, sprite.chubby] {
+            for wall in [BorderSurface.leftWall, .rightWall] {
+                for facing: CGFloat in [-1, 1] {
+                    for frame in 0..<SpriteMotionArtwork.frameCount(on: wall) {
+                        let rows = variant.rows(surface: wall, facing: facing, frame: frame)
+                        let mouth = try XCTUnwrap(rows.lastIndex { $0.contains("m") })
+                        let contact = try XCTUnwrap(rows.firstIndex {
+                            (wall == .leftWall ? $0.first : $0.last) != "."
+                        })
+                        XCTAssertGreaterThanOrEqual(contact - mouth, 4, "frame \(frame)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testClimbingPawsJoinTorsoAcrossOutline() {
+        for surface in [BorderSurface.leftWall, .rightWall] {
+            for frame in 0..<SpriteMotionArtwork.frameCount(on: surface) {
+                let rows = Sprites.codex.normal.rows(surface: surface, frame: frame)
+                let grid = rows.map { surface == .leftWall ? Array($0) : Array($0.reversed()) }
+                // Follow the colored interior from the wall toward the torso.
+                // Each paw needs a continuous bridge through the old body outline.
+                for start in grid.indices where grid[start][0] != "." && (start == 0 || grid[start - 1][0] == ".") {
+                    var connected: Set<Int> = [start + 1]
+                    for x in 1...9 {
+                        connected = Set(grid.indices.filter { y in
+                            grid[y][x] != "." && grid[y][x] != "K" &&
+                                (connected.contains(y) || connected.contains(y - 1) || connected.contains(y + 1))
+                        })
+                    }
+                    XCTAssertFalse(connected.isEmpty, "frame \(frame), contact \(start)")
+                }
+            }
+        }
+    }
+
+    func testClimbKeepsShortGripsOnBothWalls() throws {
+        for sprite in [Sprites.codex, Sprites.cursor, CustomAppSprites.wecomSprite, CustomAppSprites.notesSprite] {
+            for surface in [BorderSurface.leftWall, .rightWall] {
+                let count = SpriteMotionArtwork.frameCount(on: surface)
+                XCTAssertEqual(count, 8)
+                var grips: [Int] = []
+                var headPoses = Set<[String]>()
+                for frame in 0..<count {
+                    let rows = sprite.normal.rows(surface: surface, facing: 1, frame: frame)
+                    let contacts = rows.indices.filter {
+                        (surface == .leftWall ? rows[$0].first : rows[$0].last) != "."
+                    }
+                    let first = try XCTUnwrap(contacts.first)
+                    let gap = zip(contacts, contacts.dropFirst()).map { $1 - $0 - 1 }.max() ?? 0
+                    XCTAssertGreaterThanOrEqual(gap, rows.count / 4, "frame \(frame)")
+                    grips.append(first)
+                    headPoses.insert(Array(rows.prefix(rows.count / 3)))
+                    // A full-height column of body pixels must stay close to the wall.
+                    let grid = rows.map(Array.init)
+                    let offsets = 0..<min(10, sprite.normal.width)
+                    XCTAssertTrue(offsets.contains { offset in
+                        let x = surface == .leftWall ? offset : sprite.normal.width - 1 - offset
+                        return grid.filter { $0[x] != "." }.count >= rows.count / 3
+                    })
+                    XCTAssertEqual(rows, sprite.normal.rows(surface: surface, facing: -1, frame: count - 1 - frame))
+                }
+                XCTAssertGreaterThan(headPoses.count, 1)
+                // Short torsos shorten the pull to leave room under the chin.
+                XCTAssertGreaterThan(Set(grips).count, 1)
+                XCTAssertTrue(zip(grips, grips.dropFirst() + [grips[0]]).allSatisfy { abs($0 - $1) <= 3 })
+            }
+        }
     }
 
     func testCeilingFramesTransferContactBetweenTwoHands() {

@@ -882,7 +882,10 @@ final class PetWorld {
     private func update(_ p: Pet, _ dt: CGFloat, active: [Pet]) {
         if p.state.usesLocomotionFrames {
             let animInterval: Double
-            if p.state == .returningToNest {
+            if p.surface.isWall {
+                let stride = 2 * p.px * p.def.sprite.pixelDensity
+                animInterval = Double(stride / max(1, abs(edgeStep(p, 1))))
+            } else if p.state == .returningToNest {
                 animInterval = 0.09
             } else if p.state == .climbWindow {
                 animInterval = 0.06
@@ -894,7 +897,7 @@ final class PetWorld {
             p.animTimer += Double(dt)
             let elapsedFrames = Int(p.animTimer / animInterval)
             p.animTimer -= Double(elapsedFrames) * animInterval
-            p.frame = (p.frame + elapsedFrames) % SpriteMotionArtwork.frameCount
+            p.frame = (p.frame + elapsedFrames) % SpriteMotionArtwork.frameCount(on: p.surface)
         }
 
         p.blinkTimer -= Double(dt)

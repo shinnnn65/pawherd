@@ -52,7 +52,11 @@ struct SpriteVariant {
         sittingPose = SpritePose(sat, eyeBackground: eyeBackground)
         let paddedBody = Self.padded(body.withoutArms, width: canvasWidth, height: canvasHeight)
         let standingHeight = Self.groundedRows(body.standing).count
-        motion = SpriteMotionArtwork(body: paddedBody,
+        // The rows cut from the standing silhouette measure the hanging paw.
+        let armHeight = zip(self.standing, paddedBody).filter { standing, torso in
+            zip(standing, torso).contains { $0 != "." && $1 == "." }
+        }.count
+        motion = SpriteMotionArtwork(body: paddedBody, armHeight: armHeight,
                                      armRow: body.armRow + canvasHeight - standingHeight,
                                      footRows: body.footRows,
                                      customWalk: walking.map { Self.padded($0, width: canvasWidth, height: canvasHeight) },

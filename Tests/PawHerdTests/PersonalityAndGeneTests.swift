@@ -56,7 +56,7 @@ final class PersonalityAndGeneTests: XCTestCase {
 
             for variant in [sprite.normal, sprite.chubby, sprite.skinny] {
                 for surface in BorderSurface.allCases {
-                    for frame in 0..<SpriteMotionArtwork.frameCount {
+                    for frame in 0..<SpriteMotionArtwork.frameCount(on: surface) {
                         for eyesClosed in [false, true] {
                             let rows = variant.rows(surface: surface, facing: 1, frame: frame, eyesClosed: eyesClosed)
                             XCTAssertEqual(rows.count, variant.height, bid)
@@ -191,7 +191,7 @@ final class PersonalityAndGeneTests: XCTestCase {
             let sprite = def.sprite
             for variant in [sprite.normal, sprite.chubby, sprite.skinny] {
                 for surface in BorderSurface.allCases {
-                    for frame in 0..<SpriteMotionArtwork.frameCount {
+                    for frame in 0..<SpriteMotionArtwork.frameCount(on: surface) {
                         for eyesClosed in [false, true] {
                             let rows = variant.rows(surface: surface, facing: 1, frame: frame, eyesClosed: eyesClosed)
                             XCTAssertEqual(rows.count, variant.height, entry.id)
@@ -246,12 +246,33 @@ final class PersonalityAndGeneTests: XCTestCase {
             let torso = try XCTUnwrap(rig.parts.last)
             XCTAssertEqual(torso.role, .body)
             for action in [LayeredPetArtwork.Action.climb, .hang, .held] {
-                for frame in 0..<SpriteMotionArtwork.frameCount {
+                let count = SpriteMotionArtwork.frameCount(on: action == .climb ? .rightWall : .floor)
+                for frame in 0..<count {
                     let pose = rig.rows(action, frame: frame)
-                    for (y, row) in torso.pixels.enumerated() {
-                        let actual = Array(pose[y])
-                        XCTAssertTrue(row.indices.allSatisfy { row[$0] == "." || row[$0] == actual[$0] })
-                    }
+                    let grid = pose.map(Array.init)
+                    // The entire painted torso may move toward the wall as one rigid piece.
+                    let offsets = action == .climb ? -5...rig.width / 2 : 0...0
+                    let top = try XCTUnwrap(torso.pixels.firstIndex { $0.contains { $0 != "." } })
+                    let poseTop = try XCTUnwrap(grid.firstIndex { $0.contains { $0 != "." } })
+                    let dy = poseTop - top
+                    XCTAssertTrue((action == .climb ? -2...2 : 0...0).contains(dy))
+                    XCTAssertTrue(offsets.contains { dx in
+                        torso.pixels.enumerated().allSatisfy { y, row in
+                            row.indices.allSatisfy { x in
+                                if row[x] == "." { return true }
+                                guard grid.indices.contains(y + dy), grid[y + dy].indices.contains(x + dx) else {
+                                    return false
+                                }
+                                let actual = grid[y + dy][x + dx]
+                                if actual == row[x] { return true }
+                                // Only the outer seam under a joined paw may take its fill.
+                                return action == .climb && row[x] == "K" && actual != "."
+                                    && (!row.indices.contains(x + 1) || row[x + 1] == ".")
+                                    && grid[y + dy].indices.contains(x + dx + 1)
+                                    && grid[y + dy][x + dx + 1] == actual
+                            }
+                        }
+                    })
                     if action == .climb {
                         XCTAssertTrue(pose.contains { $0.last != "." })
                         XCTAssertTrue(rig.rows(action, frame: frame, mirror: true).contains { $0.first != "." })
