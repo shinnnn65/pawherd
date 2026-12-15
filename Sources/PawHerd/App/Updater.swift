@@ -4,7 +4,7 @@ import ServiceManagement
 
 enum AppVersion {
     static var current: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.3"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.4"
     }
 
     /// 语义化版本比对（支持 0.1.0-alpha.1 < 0.1.0-alpha.2 < 0.1.0-beta.1 < 0.1.0）
@@ -78,7 +78,44 @@ final class AutoUpdater {
         set { UserDefaults.standard.set(newValue, forKey: Self.autoCheckKey) }
     }
 
+    private static let dailyKey = "pawherd.dailyUpdateChecks"
+    private static let lastDailyKey = "pawherd.lastDailyUpdateCheck"
+    private var automaticTimer: Timer?
+    private var automaticTask: Task<Void, Never>?
     private var isChecking = false
+    private var isInstalling = false
+
+    var dailyCheckEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.dailyKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.dailyKey) }
+    }
+
+    static func nextCheckDelay(launch: Bool, daily: Bool, lastDaily: Date?, now: Date) -> TimeInterval? {
+        if launch { return 5 }
+        guard daily else { return nil }
+        guard let lastDaily, lastDaily <= now else { return 5 }
+        return max(5, 86400 - now.timeIntervalSince(lastDaily))
+    }
+
+    func scheduleAutomaticChecks(atLaunch: Bool = false) {
+        automaticTimer?.invalidate()
+        automaticTask?.cancel()
+        let last = UserDefaults.standard.object(forKey: Self.lastDailyKey) as? Date
+        guard let delay = Self.nextCheckDelay(launch: atLaunch && autoCheckEnabled,
+                                              daily: dailyCheckEnabled, lastDaily: last, now: Date()) else { return }
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self, self.dailyCheckEnabled || (atLaunch && self.autoCheckEnabled) else { return }
+            if self.dailyCheckEnabled {
+                UserDefaults.standard.set(Date(), forKey: Self.lastDailyKey)
+            }
+            self.scheduleAutomaticChecks()
+            self.checkForUpdates(silent: true)
+        }
+        timer.fireDate = Date().addingTimeInterval(delay)
+        timer.tolerance = min(300, delay / 10)
+        RunLoop.main.add(timer, forMode: .common)
+        automaticTimer = timer
+    }
 
     struct ReleaseInfo: Decodable {
         let tag_name: String
@@ -93,8 +130,9 @@ final class AutoUpdater {
         }
     }
 
-    static func newest(_ releases: [ReleaseInfo]) -> ReleaseInfo? {
-        releases.filter { $0.tag_name.range(of: #"^v?[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$"#, options: .regularExpression) != nil }
+    static func newest(_ releases: [ReleaseInfo], stableOnly: Bool = false) -> ReleaseInfo? {
+        releases.filter { !stableOnly || (!$0.prerelease && !$0.tag_name.contains("-")) }
+            .filter { $0.tag_name.range(of: #"^v?[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$"#, options: .regularExpression) != nil }
             .max { AppVersion.isNewer($1.tag_name, than: $0.tag_name) }
     }
 
@@ -121,14 +159,14 @@ final class AutoUpdater {
         return stableRelease(tag: manifest.tag, notes: manifest.notes, assets: [asset])
     }
 
-    static func fetchLatest(session: URLSession = .shared) async throws -> ReleaseInfo {
+    static func fetchLatest(session: URLSession = .shared, stableOnly: Bool = false) async throws -> ReleaseInfo {
         let api = URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=100")!
         var request = URLRequest(url: api, timeoutInterval: 12)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         if let (data, response) = try? await session.data(for: request),
            (response as? HTTPURLResponse)?.statusCode == 200,
            let releases = try? JSONDecoder().decode([ReleaseInfo].self, from: data),
-           let latest = newest(releases) {
+           let latest = newest(releases, stableOnly: stableOnly) {
             return latest
         }
 
@@ -153,11 +191,15 @@ final class AutoUpdater {
     }
 
     func checkForUpdates(silent: Bool) {
-        guard !isChecking else { return }
+        guard !isChecking, !isInstalling else { return }
         isChecking = true
-        Task { @MainActor in
-            defer { self.isChecking = false }
-            guard let latest = try? await Self.fetchLatest() else {
+        let task = Task { @MainActor in
+            defer {
+                self.isChecking = false
+                if silent { self.automaticTask = nil }
+            }
+            guard !Task.isCancelled else { return }
+            guard let latest = try? await Self.fetchLatest(stableOnly: silent) else {
                 guard !silent else { return }
                 let alert = NSAlert()
                 alert.messageText = "暂时无法在线获取版本列表"
@@ -167,6 +209,7 @@ final class AutoUpdater {
                 if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(Self.releasesPageURL) }
                 return
             }
+            guard !Task.isCancelled else { return }
             let current = AppVersion.current
             guard AppVersion.isNewer(latest.tag_name, than: current) else {
                 guard !silent else { return }
@@ -178,6 +221,7 @@ final class AutoUpdater {
             }
             self.promptUpdate(latest, current: current)
         }
+        if silent { automaticTask = task }
     }
 
     private func promptUpdate(_ release: ReleaseInfo, current: String) {
@@ -213,6 +257,7 @@ final class AutoUpdater {
             return
         }
 
+        isInstalling = true
         URLSession.shared.downloadTask(with: zipURL) { tmpFile, resp, err in
             let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("pawherd-update-\(UUID().uuidString)")
             do {
@@ -234,6 +279,7 @@ final class AutoUpdater {
             } catch {
                 try? FileManager.default.removeItem(at: stageDir)
                 DispatchQueue.main.async {
+                    self.isInstalling = false
                     let a = NSAlert()
                     a.messageText = "更新包下载、校验或安装失败"
                     a.informativeText = "请前往 GitHub Releases 页面手动下载安装。"

@@ -6,7 +6,7 @@
   <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="CHANGE.md">更新日志</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>下载安装包</strong></a>
 </p>
 
-<p align="center">macOS 13+ · 原生 Swift / AppKit · MIT · 1.2.3</p>
+<p align="center">macOS 13+ · 原生 Swift / AppKit · MIT · 1.2.4</p>
 
 ![PawHerd 桌面预览，两只像素伙伴在小木屋旁出行](docs/assets/preview.png)
 
@@ -34,7 +34,7 @@ PawHerd 是一款 macOS 像素桌宠应用。Chrome、微信、备忘录、Obsid
 
 GitHub 上的安装包使用临时签名，未经过 Apple 公证。若 macOS 提示无法验证开发者，请先确认安装包来自上面的 GitHub Releases，再按 Apple 的说明在「系统设置 → 隐私与安全性」中选择「仍要打开」。[Apple 支持](https://support.apple.com/zh-cn/102445)
 
-菜单栏的「设置」提供登录时启动、检查更新和启动时自动检查更新。应用内更新从 GitHub Releases 下载。
+所有宠物、玩法和素材都在本仓库，随应用一起更新。打开「设置 → 更新」可以手动检查，也可以分别开启「启动时自动检查更新」和「每天自动检查更新」。两项默认关闭。自动检查发现新正式版时会显示更新说明，确认后才会从 GitHub Releases 下载、校验并重启应用。
 
 ## 本地隐私
 
@@ -66,6 +66,6 @@ open dist/PawHerd.app
 
 ## 许可与贡献
 
-本仓库的引擎与基础内容采用 [MIT License](LICENSE)。官方安装包可包含单独授权的内容，具体条款见包内 LICENSE。应用名称及品牌标识归各自权利人所有。
+PawHerd 采用 [MIT License](LICENSE)，发布包由本仓库源码直接构建。应用名称及品牌标识归各自权利人所有。
 
 欢迎通过 [Issues](https://github.com/shinnnn65/pawherd/issues) 反馈问题或讨论想法，也欢迎提交 Pull Request。提交前请阅读 [AGENTS.md](AGENTS.md) 并运行 `swift test`。

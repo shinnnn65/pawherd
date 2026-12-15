@@ -20,4 +20,4 @@ swift run PawHerd --validate-motion climb antigravity
 swift run PawHerd --validate-motion all
 ```
 
-替换为目标 ID 和动作。用[动作规范 §3](../../../docs/specs/modular-pets.md)核对参数与覆盖范围。按报告中的体型、方向和帧号对照普通图及辅助图，检查抬手遮脸、关节黑线、轮廓粗细和贴墙位置。用普通 GIF 给用户验收，必要时附辅助图。官方内容用联合构建的可执行文件运行同一组命令。
+替换为目标 ID 和动作。用[动作规范 §3](../../../docs/specs/modular-pets.md)核对参数与覆盖范围。按报告中的体型、方向和帧号对照普通图及辅助图，检查抬手遮脸、关节黑线、轮廓粗细和贴墙位置。用普通 GIF 给用户验收，必要时附辅助图。

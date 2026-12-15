@@ -1,31 +1,20 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-official=false
 publish=false
 for option in "$@"; do
   case "$option" in
-    --official) official=true ;;
+    --official) : ;; # Legacy alias for the single public build
     --publish) publish=true ;;
-    *) echo "Usage: ./scripts/release.sh [--official] [--publish]" >&2; exit 2 ;;
+    *) echo "Usage: ./scripts/release.sh [--publish]" >&2; exit 2 ;;
   esac
 done
-content=../pawherd-content
-if $official; then
-  content_commit=$(git -C "$content" rev-parse HEAD)
-fi
 version=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/build.sh)
 build=$(sed -n 's/^BUILD_NUMBER="\([0-9]*\)"$/\1/p' scripts/build.sh)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -n "$build" ]]
 commit=$(git rev-parse HEAD)
 repo=shinnnn65/pawherd
 check_source() {
-  if $official; then
-    if [[ -n $(git -C "$content" status --porcelain) || $(git -C "$content" rev-parse HEAD) != "$content_commit" || $(git -C "$content" ls-remote origin refs/heads/main | cut -f1) != "$content_commit" ]]; then
-      echo "Publish with a clean content checkout matching origin/main." >&2
-      exit 1
-    fi
-  fi
   if [[ -n $(git status --porcelain) || $(git rev-parse HEAD) != "$commit" || $(git ls-remote origin refs/heads/main | cut -f1) != "$commit" ]]; then
     echo 'Publish from a clean checkout of origin/main.' >&2
     exit 1
@@ -52,12 +41,8 @@ if grep -rnE '(/Users/|/home/)[A-Za-z0-9._-]+' Sources Tests scripts docs AGENTS
 else
   test "$?" = 1
 fi
-if $official; then
-  python3 scripts/official.py release
-else
-  swift test
-  ./scripts/package-release.sh
-fi
+swift test
+./scripts/package-release.sh
 dist/PawHerd.app/Contents/MacOS/PawHerd --bench
 dmg="dist/PawHerd-$version-macos.dmg"
 hdiutil verify "$dmg"

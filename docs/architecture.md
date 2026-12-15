@@ -55,13 +55,13 @@ App ──▶ CLI ──▶ Domain / Physics ──▶ Sprites ──▶ Renderi
 
 ### 2.4 内容接入
 
-[PetContentProvider](../Sources/PawHerd/Domain/PetContent.swift) 在编译时选择基础或官方实现。当前只提供 `additionalPets` 和 `encounterRules`。`CustomAppSprites.all` 合并基础与追加条目，检查 ID 和忽略大小写的 bundle ID 唯一性。新能力先用基础数据实现通用接口，官方内容按[联合构建流程](release-process.md)验收。
+全部内容随应用一起构建和更新。精选应用宠物在 `CustomAppSprites.registeredPets` 注册，`CustomAppSprites.all` 检查 ID 和忽略大小写的 bundle ID 唯一性。偶遇参数见 [EncounterRules](../Sources/PawHerd/Domain/PetContent.swift)。
 
 ## 3. 依赖选型
 
 引入第三方库时，用同一任务对比现有实现或可行的原生方案。收益可以是更好的视觉效果、更低的资源消耗、更可靠的行为，或减少长期维护的自研代码。选择与目标匹配的证据，例如同体型逐帧预览、性能数据或可删除的重复逻辑。在交付说明中简述收益和代价。
 
-结合用途评估许可证、维护活跃度、升级难度和运行开销，遵守应用的隐私与联网约定。仅用于制作素材或调试的工具留在开发流程中。应用依赖须能复现版本，核对基础与官方构建的依赖解析、资源和打包结果。
+结合用途评估许可证、维护活跃度、升级难度和运行开销，遵守应用的隐私与联网约定。仅用于制作素材或调试的工具留在开发流程中。应用依赖须能复现版本，核对发布构建的依赖解析、资源和打包结果。
 
 ## 4. 常见扩展变更地图
 

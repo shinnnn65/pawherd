@@ -12,6 +12,7 @@ final class SettingsViewController: NSViewController {
     private let loginToggle = PixelToggleSwitch()
     private let loginStatus = NSTextField(labelWithString: "")
     private let autoCheckToggle = PixelToggleSwitch()
+    private let dailyCheckToggle = PixelToggleSwitch()
     private let wildAlertsToggle = PixelToggleSwitch()
     private let outingSlider = DesktopOutingSlider()
     private let outingValue = NSTextField(labelWithString: "")
@@ -56,6 +57,7 @@ final class SettingsViewController: NSViewController {
         appearanceControl.reload()
         updateLoginControls()
         autoCheckToggle.isOn = AutoUpdater.shared.autoCheckEnabled
+        dailyCheckToggle.isOn = AutoUpdater.shared.dailyCheckEnabled
         updateEncounterSettings(alertsEnabled: wildAlertsEnabled, maxDesktopPets: maxDesktopPets)
         mascotView.pet = world.pets.first(where: { $0.def.id == "claude" }) ?? world.pets.first
         mascotView.needsDisplay = true
@@ -66,6 +68,8 @@ final class SettingsViewController: NSViewController {
 
         loginToggle.target = self
         loginToggle.action = #selector(changeLaunchAtLogin(_:))
+        dailyCheckToggle.target = self
+        dailyCheckToggle.action = #selector(changeAutoCheck(_:))
         autoCheckToggle.target = self
         autoCheckToggle.action = #selector(changeAutoCheck(_:))
         wildAlertsToggle.target = self
@@ -148,7 +152,10 @@ final class SettingsViewController: NSViewController {
         let updateCard = makeCard(title: "更新") { content in
             let autoRow = self.makeRow(leading: self.makeBodyLabel("启动时自动检查更新"), trailing: self.autoCheckToggle)
             let verRow = self.makeRow(leading: self.versionLabel, trailing: self.checkButton)
+            let dailyRow = self.makeRow(leading: self.makeBodyLabel("每天自动检查更新"), trailing: self.dailyCheckToggle)
             content.addArrangedSubview(autoRow)
+            content.addArrangedSubview(dailyRow)
+            dailyRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
             content.addArrangedSubview(verRow)
             autoRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
             verRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
@@ -270,6 +277,7 @@ final class SettingsViewController: NSViewController {
         appearanceControl.applyTheme()
         loginToggle.needsDisplay = true
         autoCheckToggle.needsDisplay = true
+        dailyCheckToggle.needsDisplay = true
         wildAlertsToggle.needsDisplay = true
         outingSlider.trackFillColor = p.primaryBtnShadow
         checkButton.needsDisplay = true
@@ -300,7 +308,13 @@ final class SettingsViewController: NSViewController {
     }
 
     @objc private func changeAutoCheck(_ sender: PixelToggleSwitch) {
-        AutoUpdater.shared.autoCheckEnabled = sender.isOn
+        let updater = AutoUpdater.shared
+        if sender === dailyCheckToggle {
+            updater.dailyCheckEnabled = sender.isOn
+        } else {
+            updater.autoCheckEnabled = sender.isOn
+        }
+        updater.scheduleAutomaticChecks()
     }
 
     @objc private func changeWildAlerts(_ sender: PixelToggleSwitch) {

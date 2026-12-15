@@ -36,6 +36,31 @@ final class UpdateFallbackTests: XCTestCase {
         XCTAssertEqual(release.assets.first?.digest, "sha256:" + String(repeating: "a", count: 64))
     }
 
+    func testAutomaticCheckSchedule() {
+        let now = Date(timeIntervalSince1970: 100000)
+        func delay(launch: Bool = false, daily: Bool = true, elapsed: Double? = nil) -> TimeInterval? {
+            AutoUpdater.nextCheckDelay(launch: launch, daily: daily,
+                                       lastDaily: elapsed.map { now.addingTimeInterval(-$0) }, now: now)
+        }
+        XCTAssertNil(delay(daily: false))
+        XCTAssertEqual(delay(launch: true, daily: false), 5)
+        XCTAssertEqual(delay(), 5)
+        XCTAssertEqual(delay(elapsed: 3600), 82800)
+        XCTAssertEqual(delay(launch: true, elapsed: 3600), 5)
+        XCTAssertEqual(delay(elapsed: 90000), 5)
+        XCTAssertEqual(delay(elapsed: -60), 5)
+    }
+
+    func testAutomaticCheckOnlyOffersStableReleases() {
+        let releases = [
+            AutoUpdater.ReleaseInfo(tag_name: "v1.2.3", html_url: "", body: nil, prerelease: false, assets: []),
+            AutoUpdater.ReleaseInfo(tag_name: "v1.3.0-beta", html_url: "", body: nil, prerelease: false, assets: []),
+            AutoUpdater.ReleaseInfo(tag_name: "v2.0.0", html_url: "", body: nil, prerelease: true, assets: [])
+        ]
+        XCTAssertEqual(AutoUpdater.newest(releases, stableOnly: true)?.tag_name, "v1.2.3")
+        XCTAssertEqual(AutoUpdater.newest(releases)?.tag_name, "v2.0.0")
+    }
+
     func testRejectsInvalidManifest() throws {
         for (tag, digest) in [("v1.0.1", "short"), ("v1.0.1/other", String(repeating: "a", count: 64))] {
             let data = try JSONEncoder().encode(["tag": tag, "sha256": digest, "notes": ""])

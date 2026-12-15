@@ -178,7 +178,7 @@ final class PetRosterStore {
     }
 
     // 慢节奏偶遇阈值与防打扰节流常量
-    private static let rules = ActiveContent.encounterRules
+    private static let rules = EncounterRules()
     static let maxWildQueueCount = rules.maxWildQueueCount
 
     // 成长阈值常量

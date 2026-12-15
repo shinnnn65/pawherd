@@ -143,12 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return e
         }
 
-        if AutoUpdater.shared.autoCheckEnabled {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                guard AutoUpdater.shared.autoCheckEnabled else { return }
-                AutoUpdater.shared.checkForUpdates(silent: true)
-            }
-        }
+        AutoUpdater.shared.scheduleAutomaticChecks(atLaunch: true)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

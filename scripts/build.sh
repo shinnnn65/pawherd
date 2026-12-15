@@ -6,14 +6,14 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 if [[ $# -eq 1 && "$1" == --official ]]; then
-  exec python3 scripts/official.py build
+  shift # Legacy alias for the single public build
 elif [[ $# -gt 0 ]]; then
-  echo "Usage: ./scripts/build.sh [--official]" >&2
+  echo "Usage: ./scripts/build.sh" >&2
   exit 2
 fi
 
-VERSION="1.2.3"
-BUILD_NUMBER="11"
+VERSION="1.2.4"
+BUILD_NUMBER="12"
 BUILD_CONFIG="${BUILD_CONFIG:-release}"
 BUILD_DIR="${SCRATCH_PATH:-$ROOT_DIR/.build}"
 

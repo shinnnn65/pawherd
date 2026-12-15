@@ -15,14 +15,14 @@ struct CustomAppSpriteEntry {
 
 enum CustomAppSprites {
     static let all: [CustomAppSpriteEntry] = {
-        let entries = basePets + ActiveContent.additionalPets
+        let entries = registeredPets
         precondition(Set(entries.map(\.id)).count == entries.count, "Duplicate pet ID")
         let bundles = entries.flatMap(\.bundleIDs).map { $0.lowercased() }
         precondition(Set(bundles).count == bundles.count, "Duplicate pet bundle ID")
         return entries
     }()
 
-    private static let basePets: [CustomAppSpriteEntry] = [
+    private static let registeredPets: [CustomAppSpriteEntry] = [
         CustomAppSpriteEntry(
             id: "wechat",
             displayName: "微信",

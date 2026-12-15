@@ -6,7 +6,7 @@
   <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="CHANGE.md">Changelog</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>Download</strong></a>
 </p>
 
-<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.2.3</p>
+<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.2.4</p>
 
 ![PawHerd desktop preview with two pixel companions beside their cabin](docs/assets/preview.png)
 
@@ -36,7 +36,7 @@ The prebuilt installer requires **Apple silicon** and **macOS 13 Ventura or late
 
 GitHub builds use ad-hoc signing and lack Apple notarization. If macOS cannot verify the developer, confirm the download came from the GitHub Releases page above, then follow Apple's instructions to choose **Open Anyway** in **System Settings → Privacy & Security**. [Apple Support](https://support.apple.com/en-us/102445)
 
-Use Settings to enable launch at login, check for updates, or enable update checks on launch. In-app updates are downloaded from GitHub Releases.
+All pets, interactions, and artwork are included in this repository and ship with the app. In Settings → Updates, check manually or enable checks at launch, daily, or both. Both options are off by default. Automatic checks show release notes for new stable versions. After you confirm, PawHerd downloads the update from GitHub Releases, verifies it, and restarts.
 
 ## Local privacy
 
@@ -68,6 +68,6 @@ Run `./scripts/package-release.sh` to build the installer `.dmg` and the in-app 
 
 ## License and contributions
 
-The engine and base content in this repository use the [MIT License](LICENSE). Official builds may include separately licensed content. See the bundled LICENSE for details. App names and brand marks belong to their respective owners.
+PawHerd uses the [MIT License](LICENSE). Releases are built directly from this repository. App names and brand marks belong to their respective owners.
 
 Feedback and ideas are welcome in [Issues](https://github.com/shinnnn65/pawherd/issues), and pull requests are welcome. Read [AGENTS.md](AGENTS.md) and run `swift test` before submitting.

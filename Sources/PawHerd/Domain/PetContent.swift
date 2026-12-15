@@ -12,19 +12,3 @@ struct EncounterRules {
     var maxWildQueueCount: Int = 3
     var encounterExpirationSeconds: TimeInterval = 8 * 3600
 }
-
-protocol PetContentProvider {
-    static var additionalPets: [CustomAppSpriteEntry] { get }
-    static var encounterRules: EncounterRules { get }
-}
-
-enum BaseContent: PetContentProvider {
-    static let additionalPets: [CustomAppSpriteEntry] = []
-    static let encounterRules = EncounterRules()
-}
-
-#if PAWHERD_OFFICIAL
-typealias ActiveContent = OfficialContent
-#else
-typealias ActiveContent = BaseContent
-#endif

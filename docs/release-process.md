@@ -6,11 +6,7 @@
 
 ## 构建版本
 
-公开源码可独立编译。通用菜单、扫描、渲染和 v1.2.0 基础宠物在公开仓库维护。官方构建从同级 pawherd-content 读取 Sources 下的 Swift、Resources/Props 下的 PNG 和 LICENSE，在临时目录编译。仅使用可信的官方源码，私有 Swift 与应用在同一进程中运行。公开源码包仅对应基础版本。
-
-- 基础版执行 `./scripts/build.sh`，官方版执行 `./scripts/build.sh --official`。两者共用 dist 输出路径，依次构建。
-- 官方版由 `OfficialContent` 实现 `PetContentProvider`，向基础目录追加精选 App 宠物并提供偶遇参数。新增角色 ID、软件 bundle ID 和资源路径须唯一。仅编译时开启 `PAWHERD_OFFICIAL`。
-- 演练执行 `./scripts/release.sh --official`。发布执行 `./scripts/release.sh --official --publish`，两仓库均需干净且与各自远端 main 一致。仅在公开仓库创建标签和 Release。发布说明仅写公开内容。
+所有宠物、素材和玩法均从当前仓库构建。用 `./scripts/build.sh` 打包，`./scripts/release.sh` 演练，`./scripts/release.sh --publish` 发布。旧脚本参数 `--official` 兼容同一构建流程。
 
 ## 1. 发版前检查清单
 
@@ -103,9 +99,9 @@ GitHub Actions 仅在面向 `main` 的 PR 上执行单测与脱敏检查。正�
 
 ## 5. 更新验收
 
-发布后用 `gh release view v<version> --json assets,tagName,isDraft` 核对附件，再用旧版副本检查更新。启动自动检查默认关闭，开启后启动约 5 秒检查一次。手动和启动检查共用 GitHub 公开 API，在返回的最多 100 条记录中按版本选择，包含预发布版。用户确认后才下载并重启。
+发布后用 `gh release view v<version> --json assets,tagName,isDraft` 核对附件，再用旧版副本检查更新。启动和每日检查分别授权，默认均关闭。启动检查在启动约 5 秒后执行。每日检查首次开启或已到期时约 5 秒后执行，此后按上次自动检查时间间隔约 24 小时，跨重启保留。两项同时开启时，启动检查也计入每日检查。GitHub 公开 API 最多返回 100 条记录，自动检查仅提示正式版，手动检查包含预发布版。用户确认后才下载并重启。
 
-API 限流、超时或未返回有效版本时，应用读取 `releases/latest/download/latest.json`，仅覆盖最新正式版。应用根据标签拼出本仓库固定版本的 ZIP 地址，下载后校验摘要。清单与 ZIP 来自同一发布，摘要用于检测文件损坏或版本错配。清单返回 404 时，应用用 HEAD 跟随 `releases/latest` 跳转，仅根据本仓库正式版标签提示前往发布页。全部渠道失败时，启动检查静默结束，手动检查提供发布页入口。
+API 限流、超时或未返回有效版本时，应用读取 `releases/latest/download/latest.json`，仅覆盖最新正式版。应用根据标签拼出本仓库固定版本的 ZIP 地址，下载后校验摘要。清单与 ZIP 来自同一发布，摘要用于检测文件损坏或版本错配。清单返回 404 时，应用用 HEAD 跟随 `releases/latest` 跳转，仅根据本仓库正式版标签提示前往发布页。全部渠道失败时，自动检查静默结束，手动检查提供发布页入口。
 
 一键安装依赖 GitHub 返回 ZIP 的 SHA-256、匹配的包标识与版本、有效签名和可写安装目录。ad-hoc 签名只可验证签名完整性。后台脚本在 `open` 命令失败时恢复旧包，无法检测启动后的崩溃。已发布的旧客户端仍沿用各自的更新逻辑。
 
