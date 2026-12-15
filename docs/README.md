@@ -8,7 +8,7 @@
 
 | 类别 | 文档 | 状态 | AI 读取原则 |
 | :--- | :--- | :--- | :--- |
-| **工程规范** | [`AGENTS.md`](../AGENTS.md) | `active` | 最高约束：零三方依赖、只读隐私、脱敏、变更影响护栏与验证命令 |
+| **工程规范** | [`AGENTS.md`](../AGENTS.md) | `active` | 依赖选型、只读隐私、脱敏、变更范围与验证命令 |
 | **架构约定** | [`architecture.md`](./architecture.md) | `active` | 7 层源码域划分、三端渲染契约（`PetRenderSnapshot`）、扩展示例清单 |
 | **真相源 Spec** | [`specs/pet-interactions.md`](./specs/pet-interactions.md) | `active` | 仅记录当前代码**已落地**的桌面互动、姿态、粒子与行为权重 |
 | **真相源 Spec** | [`specs/desktop-weather.md`](./specs/desktop-weather.md) | `active` | 桌面天气粒子、积累位置、增长与生命周期 |
