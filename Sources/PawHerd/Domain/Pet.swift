@@ -30,7 +30,7 @@ enum PresenceMode: String {
 }
 
 enum ParticleKind: Equatable {
-    case heart, anger, star, sweat, zzz
+    case heart, anger, star, sweat, zzz, exclamation
     case snowball, snowballCharge, snowTrail, snowflake, snowImpact
 }
 
@@ -56,6 +56,16 @@ struct WeatherPlay {
     var floorY: CGFloat
     var phase: Phase = .preparing
     var elapsed: Double = 0
+
+    func leafCenter(for pet: Pet) -> CGPoint? {
+        guard weather == .wind, elapsed < 2.36 else { return nil }
+        let run = min(1, max(0, elapsed - 0.48))
+        let lift = min(1, max(0, (elapsed - 1.48) / 0.88))
+        let reach = pet.w / 2 + 14 * pet.px * pet.def.sprite.pixelDensity
+        let offset = -60 + (94 + reach) * min(1, elapsed / 0.48) - 34 * run + 90 * lift
+        return CGPoint(x: pet.cx + direction * offset,
+                       y: floorY + pet.h * 0.52 + 8 * sin(elapsed * 6) + 67 * lift)
+    }
 
     var frame: WeatherFrame {
         .play(weather, Int((elapsed * 25).rounded()))
@@ -149,6 +159,8 @@ final class Pet {
     var frame: Int { motionPlayer.frame }
     var blinkTimer = Double.random(in: 2...5)
     var blinking = false
+    var gaze = PetGaze()
+    var reaction: (expression: PetExpression, until: Double)?
     var meetCooldown: Double = 0
 
     // 宠物窝与进程在线状态
@@ -238,6 +250,11 @@ final class Pet {
             }
             q.x += q.vx * dt
             q.y += q.vy * dt
+            if q.kind == .exclamation {
+                let elapsed = q.maxLife - q.life
+                q.x = cx + facing * w * 0.46 + elapsed * q.vx
+                q.y = top - 8 + elapsed * q.vy
+            }
             q.life -= dt
             if q.life > 0 {
                 if q.kind == .snowball, q.trailTimer <= 0, q.life > 0.08 {
@@ -337,6 +354,10 @@ final class Pet {
                 vx = .random(in: 6...16)
                 vy = .random(in: 18...30)
                 life = 1.6
+            case .exclamation:
+                vx = facing * 6
+                vy = 17
+                life = 0.58
             case .anger:
                 vx = .random(in: -22...22)
                 vy = .random(in: 38...68)
@@ -361,6 +382,11 @@ final class Pet {
                 vx = .random(in: -16...16)
                 vy = .random(in: -8...20)
                 life = 0.32
+            }
+            if kind == .exclamation {
+                particles.append(Particle(x: cx + facing * w * 0.46, y: top - 8,
+                                          vx: vx, vy: vy, life: life, kind: kind, maxLife: life))
+                continue
             }
             particles.append(Particle(x: cx + .random(in: -12...12), y: top + 4,
                                       vx: vx, vy: vy, life: life, kind: kind))

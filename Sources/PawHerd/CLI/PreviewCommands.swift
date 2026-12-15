@@ -3,6 +3,12 @@ import AppKit
 /// 无界面 CLI 调试与离屏渲染入口（`--bench` / `--dump` / `--preview*`）。
 enum PreviewCommands {
     static func runIfRequested(arguments: [String] = CommandLine.arguments) -> Bool {
+        if let index = arguments.firstIndex(of: "--preview-expressions") {
+            guard index + 1 < arguments.count else { MotionLab.fail("Usage: --preview-expressions <directory>") }
+            MotionLab.exportExpressions(to: URL(fileURLWithPath: arguments[index + 1]))
+            return true
+        }
+
         if let index = arguments.firstIndex(of: "--preview-weather-motion") {
             guard index + 2 < arguments.count else {
                 MotionLab.fail("Usage: --preview-weather-motion <pet-id> <output-directory>")

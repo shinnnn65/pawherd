@@ -19,6 +19,7 @@ extension PetWorld {
             span = edge
         }
         let direction: CGFloat = p.cx > (span.lowerBound + span.upperBound) / 2 ? -1 : 1
+        p.reaction = nil
         p.weather.play = WeatherPlay(weather: cabinEnv.weather, direction: direction,
                                      targetX: p.cx + direction * 40, floorY: p.y)
         p.weather.groundSlipTimer = 0
@@ -64,6 +65,7 @@ extension PetWorld {
         let launch = wind ? 1.48 : 0.48
         let landing = wind ? 2.36 : 1.04
         if play.weather == .sunny {
+            if previous < 0.48 && play.elapsed >= 0.48 { p.hearts(1) }
             if previous < 1.92 && play.elapsed >= 1.92 { p.emit(.zzz, count: 1) }
             if play.elapsed >= 4.4 {
                 endWeatherPlay(p)
@@ -79,7 +81,10 @@ extension PetWorld {
                     let acceleration = gravity * p.def.gravity * (wind ? 0.28 : 1)
                     jump(p, acceleration * duration * 0.5)
                     p.vx = play.direction * (wind ? 54 : 40) / duration
-                    if wind { p.weather.floatTimer = duration + 0.1 }
+                    if wind {
+                        p.weather.floatTimer = duration + 0.1
+                        p.emit(.exclamation, count: 1)
+                    }
                 }
             case .flying:
                 // A window can move during the jump. Hold the airborne pose until land() fires.
@@ -106,6 +111,7 @@ extension PetWorld {
         }
         play.targetX = p.cx
         play.floorY = p.y
+        if play.weather == .rain { p.emit(.sweat, count: 1) }
         play.phase = .landed
         play.elapsed = play.weather == .wind ? 2.36 : 1.04
         p.weather.floatTimer = 0

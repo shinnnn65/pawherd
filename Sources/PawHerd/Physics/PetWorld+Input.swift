@@ -147,6 +147,7 @@ extension PetWorld {
     // MARK: - 悬停、摸头与戳一戳互动
 
     func updateHover(globalMouse pt: CGPoint) {
+        if lastMousePos != pt { cursorMovedAt = t }
         defer { lastMousePos = pt }
         hoveredPet = nil
         hoveredNest = false
@@ -209,6 +210,7 @@ extension PetWorld {
 
         guard p.isBeingPetted || p.petRubAccum >= 26 else { return }
         let justStarted = !p.isBeingPetted
+        if justStarted { p.reaction = nil }
 
         // 1. 初触随机情绪判定：傲娇生气跑开 / 害羞躲半步 / 常规享受
         if justStarted && !p.petRollResolved {
@@ -261,6 +263,7 @@ extension PetWorld {
             p.hearts(4)
             return
         }
+        p.reaction = (.happy, t + 0.65)
         let wasSleepingOrIdle = (p.state == .sleep || (p.state == .idle && p.activity == .idle))
         if p.state == .sleep { p.state = .idle; p.stateTimer = 2 }
         if p.surface != .floor {
@@ -301,12 +304,14 @@ extension PetWorld {
             p.resetPetting()
             p.emit(.sweat, count: 2)
             p.say(pickRandom(pokeStartleLines), 2.0)
+            p.reaction = (.surprised, t + 0.65)
             p.pokeStartledLook = true
             jump(p, 430)
         } else if roll < angryP + startleP + spinP {
             p.resetPetting()
             p.emit(.star, count: 3)
             p.say(pickRandom(pokeSpinLines), 2.0)
+            p.reaction = (.dizzy, t + 0.66)
             p.pokeSpinTimer = 0.66
             p.pokeSpinFlipTimer = 0.11
             jump(p, 260)
@@ -336,6 +341,7 @@ extension PetWorld {
         p.petSquish = 0
         p.petSquishVel = -2.2
         p.petCooldown = 3.2
+        p.reaction = (.angry, t + 1.65)
         p.emit(.anger, count: 2)
         p.say(pickRandom(angryLines), 2.0)
 
@@ -355,6 +361,7 @@ extension PetWorld {
         p.petCooldown = 2.2
         p.hearts(2)
         p.emit(.sweat, count: 1)
+        p.reaction = (.nervous, t + 0.85)
         p.say(pickRandom(shyLines), 2.2)
 
         let awayDir: CGFloat = p.cx >= pt.x ? 1 : -1
@@ -473,6 +480,7 @@ extension PetWorld {
         if let p = hoveredPet {
             p.resetPetting()
             endWeatherPlay(p)
+            p.reaction = nil
             dragPet = p
             grabStartedAt = t
             dragOffset = CGPoint(x: pt.x - p.cx, y: pt.y - p.cy)
@@ -502,7 +510,8 @@ extension PetWorld {
         }
 
         guard let p = dragPet, !hasPassenger(p) else { return }
-        if !dragMoved && hypot(pt.x - downPoint.x, pt.y - downPoint.y) > 4 {
+        let starting = !dragMoved && hypot(pt.x - downPoint.x, pt.y - downPoint.y) > 4
+        if starting {
             dragMoved = true
             startFall(p)
             p.state = .drag
@@ -510,6 +519,7 @@ extension PetWorld {
         }
         guard dragMoved else { return }
         updateDragPose(p, center: CGPoint(x: pt.x - dragOffset.x, y: pt.y - dragOffset.y))
+        if starting { p.emit(.exclamation, count: 1) }
         samples.append((pt, timestamp))
         if samples.count > 6 { samples.removeFirst() }
     }
@@ -572,6 +582,7 @@ extension PetWorld {
         p.x = center.x - p.w / 2
         p.y = center.y - p.h / 2
         p.state = .fall
+        p.reaction = (.surprised, t + 0.55)
         p.fallCanGrabWall = thrown
     }
 }

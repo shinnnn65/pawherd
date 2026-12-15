@@ -20,6 +20,8 @@ struct WeatherMotionPreview {
         let folder = URL(fileURLWithPath: directory, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Self.previewGaze(Pet(def: definition), to: folder.appendingPathComponent("gaze.gif"))
+            try Self.previewTouch(Pet(def: definition), to: folder.appendingPathComponent("touch.gif"))
             for weather in [ResolvedWeather.rain, .wind, .sunny, .snow] {
                 let scene = WeatherMotionPreview(weather: weather)
                 if weather == .snow, let partner = Catalog.all.first(where: { $0.id != definition.id }) {
@@ -62,16 +64,88 @@ struct WeatherMotionPreview {
         world.handleMouseDown(globalPt: button.center)
         world.handleMouseUp(globalPt: button.center)
         guard pet.weather.play != nil || pet.weather.snowballChargeTimer > 0 else { MotionLab.fail("Weather action failed to start") }
-        let view = ScreenOverlayView(frame: bounds, world: world, screenOrigin: .zero)
         let count: Int
         switch weather {
         case .snow: count = partner == nil ? 42 : 64
         case .sunny: count = 110
         case .wind, .rain: count = 72
         }
+        try Self.record(world, bounds: bounds, count: count, sunny: weather == .sunny, to: url) { _ in }
+    }
+
+    private static func previewGaze(_ pet: Pet, to url: URL) throws {
+        let bounds = CGRect(x: 0, y: 0, width: 340, height: 180)
+        let world = PetWorld { [] }
+        world.updateScreens([bounds])
+        world.nestPos = CGPoint(x: -500, y: -500)
+        world.cabinEnv.desktopAtmosphereEnabled = false
+        pet.level = 12
+        pet.stats = AgentStats(sessions: 1, tokens: 1, lastActive: Date())
+        pet.refreshTimeDerived(now: Date())
+        pet.mode = .auto
+        pet.state = .idle
+        pet.stateTimer = 10
+        pet.blinkTimer = 2.2
+        pet.x = bounds.midX - pet.w / 2
+        world.pets = [pet]
+        try record(world, bounds: bounds, count: 126, sunny: false, showCursor: true, to: url) { frame in
+            let progress = Double(frame - 10) / 90
+            guard (0...1).contains(progress) else {
+                world.updateHover(globalMouse: CGPoint(x: -500, y: -500))
+                return
+            }
+            let angle = progress * 2 * Double.pi
+            world.updateHover(globalMouse: CGPoint(x: pet.cx + 120 * cos(angle),
+                                                  y: pet.cy + 106 * abs(sin(angle))))
+        }
+    }
+
+    private static func previewTouch(_ pet: Pet, to url: URL) throws {
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 216)
+        let world = PetWorld { [] }
+        world.updateScreens([bounds])
+        world.nestPos = CGPoint(x: -500, y: -500)
+        world.cabinEnv.desktopAtmosphereEnabled = false
+        pet.level = 12
+        pet.stats = AgentStats(sessions: 1, tokens: 1, lastActive: Date())
+        pet.mode = .auto
+        pet.state = .idle
+        pet.stateTimer = 10
+        pet.x = 112 - pet.w / 2
+        pet.y = 0
+        pet.facing = 1
+        pet.blinkTimer = 6
+        world.pets = [pet]
+        pet.refreshTimeDerived(now: Date())
+        let center = CGPoint(x: pet.cx, y: pet.cy)
+        try record(world, bounds: bounds, count: 112, sunny: false, to: url) { frame in
+            switch frame {
+            case 4...27:
+                // Select the ordinary petting response and use small strokes to avoid tickling.
+                pet.petRollResolved = true
+                let offset = CGFloat((frame / 3) % 2 == 0 ? 4 : -4)
+                world.updateHover(globalMouse: CGPoint(x: center.x + offset, y: center.y))
+            case 28:
+                world.updateHover(globalMouse: .zero)
+            case 40:
+                world.handleMouseDown(globalPt: CGPoint(x: pet.cx, y: pet.cy))
+            case 41...64:
+                let progress = CGFloat(frame - 40) / 24
+                let point = CGPoint(x: center.x + 88 * progress, y: center.y + 76 * sin(progress * .pi / 2))
+                world.handleMouseDragged(globalPt: point, timestamp: Double(frame) / 25)
+            case 83:
+                world.handleMouseUp(globalPt: CGPoint(x: center.x + 88, y: center.y + 76), timestamp: Double(frame) / 25)
+            default: break
+            }
+        }
+    }
+
+    private static func record(_ world: PetWorld, bounds: CGRect, count: Int, sunny: Bool, showCursor: Bool = false,
+                               to url: URL, input: (Int) -> Void) throws {
+        let view = ScreenOverlayView(frame: bounds, world: world, screenOrigin: .zero)
         let data = NSMutableData()
         guard let gif = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, count, nil),
-              let ctx = CGContext(data: nil, width: 640, height: 336, bitsPerComponent: 8, bytesPerRow: 0,
+              let ctx = CGContext(data: nil, width: Int(bounds.width) * 2, height: Int(bounds.height + 12) * 2, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { MotionLab.fail("Could not create weather preview") }
         CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
@@ -81,15 +155,23 @@ struct WeatherMotionPreview {
         ctx.setShouldAntialias(false)
         for frame in 0..<count {
             autoreleasepool {
+                input(frame)
                 if frame > 0 { world.tick(1.0 / 25) }
-                ctx.setFillColor(hex(weather == .sunny ? "645064" : "34475B").cgColor)
+                ctx.setFillColor(hex(sunny ? "645064" : "34475B").cgColor)
                 ctx.fill(bounds)
-                ctx.setFillColor(hex(weather == .sunny ? "A07B71" : "63788C").cgColor)
-                ctx.fill(CGRect(x: 0, y: -12, width: 320, height: 12))
+                ctx.setFillColor(hex(sunny ? "A07B71" : "63788C").cgColor)
+                ctx.fill(CGRect(x: 0, y: -12, width: bounds.width, height: 12))
                 guard let rep = view.bitmapImageRepForCachingDisplay(in: bounds) else { MotionLab.fail("Missing preview bitmap") }
                 view.cacheDisplay(in: bounds, to: rep)
                 guard let image = rep.cgImage else { MotionLab.fail("Missing preview frame") }
                 ctx.draw(image, in: bounds)
+                if showCursor, let point = world.lastMousePos, bounds.contains(point) {
+                    let arrow = ["K.......", "KK......", "KWK.....", "KWWK....", "KWWWK...",
+                                 "KWWWWK..", "KWWWWWK.", "KWWWKKKK", "KWKKWK..", "KK.KWK..", "....K..."]
+                    ScreenOverlayView.drawGrid(arrow, palette: ["K": hex("172233"), "W": .white],
+                                               x: point.x.rounded(), y: point.y.rounded() - 22,
+                                               px: 2, pixelBleed: 0, ctx: ctx)
+                }
                 guard let result = ctx.makeImage() else { MotionLab.fail("Missing composite") }
                 let delay = frame == count - 1 ? 0.45 : 0.04
                 CGImageDestinationAddImage(gif, result, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay]] as CFDictionary)

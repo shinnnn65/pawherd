@@ -353,6 +353,7 @@ enum Sprites {
     )
 
     static let heart = [".X.X.", "XXXXX", "XXXXX", ".XXX.", "..X.."]
+    static let exclamation = ["XXX", "XXX", "XXX", ".X.", "...", ".X."]
     static let anger = [
         ".X...X.",
         "..X.X..",

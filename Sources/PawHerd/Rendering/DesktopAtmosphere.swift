@@ -942,13 +942,8 @@ extension DesktopAtmosphere {
                 }
             }
         case .wind:
-            let run = min(1, max(0, t - 0.48))
-            let lift = min(1, max(0, (t - 1.48) / 0.88))
-            let reach = p.w / 2 + 14 * p.px * p.def.sprite.pixelDensity
-            let offset = -60 + (94 + reach) * min(1, t / 0.48) - 34 * run + 90 * lift
-            let y = play.floorY + p.h * 0.52 + 8 * sin(t * 6) + 67 * lift
-            if lift < 1 {
-                add(Int(t * 8).isMultiple(of: 2) ? .leafGold : .leafTumble, p.cx + direction * offset, y, px: 4)
+            if let leaf = play.leafCenter(for: p) {
+                add(Int(t * 8).isMultiple(of: 2) ? .leafGold : .leafTumble, leaf.x, leaf.y, px: 4)
             }
             if play.phase == .flying {
                 add(.windStreakLong, p.cx - direction * (p.w / 2 + 28), p.y + 12)

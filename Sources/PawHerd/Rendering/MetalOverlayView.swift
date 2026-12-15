@@ -463,8 +463,8 @@ struct DesktopSceneBatcher {
         switch q.kind {
         case .heart:
             px = 2.2; rows = { Sprites.heart }; palette = { Self.heartPalette }; outline = false; outlineColor = { .white }
-        case .anger:
-            px = 2.0; rows = { Sprites.anger }; palette = { Self.angerPalette }; outline = true; outlineColor = { .white }
+        case .anger, .exclamation:
+            px = 2.0; rows = { q.kind == .anger ? Sprites.anger : Sprites.exclamation }; palette = { Self.angerPalette }; outline = true; outlineColor = { .white }
         case .star:
             px = 2.2; rows = { Sprites.star }; palette = { Self.starPalette }; outline = false; outlineColor = { .white }
         case .sweat:

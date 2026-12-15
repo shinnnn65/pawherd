@@ -46,6 +46,8 @@ struct DesktopAtmosphereRenderSnapshot {
 
 /// Shared cache key for CPU/CALayer pet sprite bitmaps.
 struct PetSpriteKey: Hashable {
+    let gaze: EyeOffset
+    let expression: PetExpression
     let weather: WeatherFrame?
     let petID: String
     let hunger: HungerState
@@ -102,7 +104,10 @@ struct PetRenderSnapshot {
         let motion = weather?.pose
         weatherPose = motion
         let frame = usesMotion && weather == nil ? p.frame : nil
-        let eyesClosed = motion?.closed == true || p.blinking || p.state == .sleep || p.isBeingPetted || p.isFainting
+        let expression = p.expression(at: world.t, heldFor: heldFrame.map { _ in world.t - world.grabStartedAt },
+                                      weatherFrame: weather)
+        let eyesClosed = motion?.closed == true || (expression == .neutral && p.blinking)
+            || p.state == .sleep || p.isBeingPetted || p.isFainting
 
         var cursorDimmed = false
         if sp.dimmedCursorColor != nil {
@@ -166,7 +171,13 @@ struct PetRenderSnapshot {
             : nil
         self.badgeLayout = PixelGeneSynthesizer.floatingBadgeLayout(for: p, restScale: restScale, time: world.t)
         self.snowballHitFlashOpacity = min(1, max(0, CGFloat(p.weather.snowballHitTimer / PetWeatherState.hitDuration)))
+        var gaze = p.gaze.offset
+        if eyesClosed || !expression.tracksGaze { gaze = EyeOffset() }
+        // Weather artwork is mirrored after the face is drawn.
+        if motion != nil && facing < 0 { gaze.x = -gaze.x }
         self.spriteKey = PetSpriteKey(
+            gaze: gaze,
+            expression: expression,
             weather: weather,
             petID: p.def.id,
             hunger: p.hunger,
@@ -179,42 +190,35 @@ struct PetRenderSnapshot {
             eyesClosed: eyesClosed,
             cursorDimmed: cursorDimmed
         )
-        self.atlasKey = weather != nil ? .weatherPet(spriteKey) : .pet(
-            id: p.def.id,
-            hunger: p.hunger,
-            surface: surface,
-            facingPositive: facing >= 0,
-            isHeld: heldFrame != nil,
-            frame: heldFrame ?? frame ?? -1,
-            resting: usesRestFrame,
-            sitting: isSittingSleep,
-            eyesClosed: eyesClosed,
-            cursorDimmed: cursorDimmed,
-            outlined: true
-        )
+        self.atlasKey = .desktopPet(spriteKey)
     }
 
     func makeRows() -> [String] {
-        if let motion = weatherPose {
-            let rows = variant.weatherRows(motion, eyesClosed)
-            let padding = variant.height / 4
-            return rows.enumerated().map { index, row in
-                let lean = Int((motion.lean * CGFloat(rows.count - 1 - index)).rounded())
-                let left = min(2 * padding, max(0, padding + lean))
-                let line = String(repeating: ".", count: left) + row
-                    + String(repeating: ".", count: 2 * padding - left)
-                return facing < 0 ? String(line.reversed()) : line
-            }
+        let expression = spriteKey.expression
+        func posed(_ closed: Bool) -> [String] {
+            if let motion = weatherPose { return variant.weatherRows(motion, closed) }
+            if let heldFrame { return variant.heldRows(near: surface, frame: heldFrame, eyesClosed: closed) }
+            return variant.rows(surface: surface, facing: facing, frame: motionFrame,
+                                resting: usesRestFrame, sitting: isSittingSleep, eyesClosed: closed)
         }
-        return heldFrame.map { variant.heldRows(near: surface, frame: $0, eyesClosed: eyesClosed) }
-            ?? variant.rows(
-                surface: surface,
-                facing: facing,
-                frame: motionFrame,
-                resting: usesRestFrame,
-                sitting: isSittingSleep,
-                eyesClosed: eyesClosed
-            )
+        let source = posed(expression == .neutral && eyesClosed)
+        let rows: [String]
+        if expression == .neutral && spriteKey.gaze == EyeOffset() {
+            rows = source
+        } else if let rig = FaceRig(rows: source, palette: sprite.palette) {
+            rows = rig.rows(expression, mouthPose: spriteKey.weather?.mouthPose, gaze: spriteKey.gaze)
+        } else {
+            rows = eyesClosed ? posed(true) : source
+        }
+        guard let motion = weatherPose else { return rows }
+        let padding = variant.height / 4
+        return rows.enumerated().map { index, row in
+            let lean = Int((motion.lean * CGFloat(rows.count - 1 - index)).rounded())
+            let left = min(2 * padding, max(0, padding + lean))
+            let line = String(repeating: ".", count: left) + row
+                + String(repeating: ".", count: 2 * padding - left)
+            return facing < 0 ? String(line.reversed()) : line
+        }
     }
 
     /// Two crisp pixels of exterior snow glow. Flooding from the canvas edge keeps

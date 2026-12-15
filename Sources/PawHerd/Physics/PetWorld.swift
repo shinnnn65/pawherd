@@ -145,6 +145,7 @@ final class PetWorld {
     var downPoint = CGPoint.zero
     var dragMoved = false
     var samples: [(CGPoint, Double)] = []
+    var cursorMovedAt = -Double.infinity
     var lastMousePos: CGPoint?
 
     // 右下角宠物小窝状态
@@ -355,7 +356,7 @@ final class PetWorld {
                 || p.weather.snowballChargeTimer > 0 || p.weather.snowballHitTimer > 0 {
                 return .high
             }
-            if p.state == .walk || p.state == .climbWindow || p.state == .returningToNest || p.activity == .stretch {
+            if p.gaze.moving || p.state == .walk || p.state == .climbWindow || p.state == .returningToNest || p.activity == .stretch {
                 hasMediumMotion = true
             }
         }
@@ -808,6 +809,7 @@ final class PetWorld {
             update(p, fdt, active: active)
             p.dx = p.cx - previousCenterX
         }
+        updateGaze(active, dt: dt)
     }
 
     private func updateStackCompression(_ p: Pet, _ dt: CGFloat) {

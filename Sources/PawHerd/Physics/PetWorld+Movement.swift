@@ -228,6 +228,10 @@ extension PetWorld {
             p.activityDuration = 0
             p.stateTimer = .random(in: 0.6...1.6)
         }
+        let startled = p.reaction.map { $0.expression == .surprised && $0.until > t } ?? false
+        if p.weather.play == nil && (impact < -600 || startled) {
+            p.reaction = (.dizzy, t + 0.38)
+        }
         landWeatherPlay(p)
         if impact < -1050 {
             p.say("哎哟!", 1.4)

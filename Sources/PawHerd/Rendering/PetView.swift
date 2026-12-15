@@ -454,13 +454,12 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             ctx.saveGState()
             ctx.translateBy(x: drawing.origin.x, y: drawing.origin.y)
             ctx.scaleBy(x: drawing.scale.width, y: drawing.scale.height)
-            let rows = snapshot.makeRows()
             let colorOverride: (Character) -> NSColor? = { $0 == "_" ? cursorColor : nil }
-            if let sprite = self.spriteCache.sprite(key: drawing.spriteKey, rows: rows, palette: palette,
+            if let sprite = self.spriteCache.sprite(key: drawing.spriteKey, rows: snapshot.makeRows(), palette: palette,
                                                     override: colorOverride) {
                 sprite.draw(at: .zero, magnification: drawing.pixel, ctx: ctx)
             } else {
-                Self.drawGrid(rows, palette: palette, x: 0, y: 0, px: drawing.pixel,
+                Self.drawGrid(snapshot.makeRows(), palette: palette, x: 0, y: 0, px: drawing.pixel,
                               stickerOutline: false, connectOutlineCorners: false, ctx: ctx, override: colorOverride)
             }
             ctx.restoreGState()
@@ -557,9 +556,9 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                     key: .particle(.heart), rows: Sprites.heart,
                     palette: ["X": Self.heartColor], px: 2.2, stickerOutline: false, scale: scale
                 )
-            case .anger:
+            case .anger, .exclamation:
                 sprite = self.staticSprite(
-                    key: .particle(.anger), rows: Sprites.anger,
+                    key: .particle(q.kind), rows: q.kind == .anger ? Sprites.anger : Sprites.exclamation,
                     palette: ["X": Self.angerColor], px: 2.0, stickerOutline: true,
                     outlineColor: .white, scale: scale
                 )

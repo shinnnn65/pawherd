@@ -573,6 +573,7 @@ extension PetWorld {
         pet.facing = awayDirection
         pet.walkSpeed = 62
         pet.petSprintSpeedMul = 2.2
+        pet.reaction = (.nervous, t + 1.65)
         pet.petSprintTimer = 1.65
         pet.petShyLookBack = false
         pet.weather.snowChaseTimer = 0
@@ -675,6 +676,9 @@ extension PetWorld {
             owner.particles.remove(at: index)
             target.facing = owner.cx < target.cx ? -1 : 1
             emitSnowballImpact(on: target, at: point)
+            target.reaction = (.sad, t + 0.76)
+            target.emit(.exclamation, count: 1)
+            owner.reaction = (.happy, t + 0.55)
             if var session = snowballPlaySession,
                session.throwerID == owner.def.id,
                session.targetID == target.def.id,

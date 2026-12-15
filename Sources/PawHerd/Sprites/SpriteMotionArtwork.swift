@@ -638,13 +638,24 @@ struct SpriteMotionArtwork {
 
         mutating func turnFace(towards direction: Int, eyeBackground: Character) {
             for (y, row) in pixels.enumerated() {
-                let features = row.indices.filter { row[$0] == "E" || row[$0] == "m" }
+                let features = row.indices.filter { x in
+                    if row[x] == "E" || row[x] == "m" { return true }
+                    // Move a glint enclosed by the pupil together with the eye.
+                    return x > 0 && x + 1 < row.count && row[x - 1] == "E" && row[x + 1] == "E"
+                        && (row[x] == "R" || row[x] == "W")
+                }
                 guard features.allSatisfy({ x in
                     let destination = x + direction
                     return row.indices.contains(destination) && row[destination] != "." && row[destination] != "K"
                 }) else { continue }
                 for x in features {
-                    pixels[y][x] = eyeBackground
+                    let behind = x - direction
+                    if row[x] == "E", row.indices.contains(behind), !features.contains(behind),
+                       row[behind] != ".", row[behind] != "K", row[behind] != "W", row[behind] != "P" {
+                        pixels[y][x] = row[behind]
+                    } else {
+                        pixels[y][x] = eyeBackground
+                    }
                 }
                 for x in features { put(row[x], x: x + direction, y: y) }
             }
