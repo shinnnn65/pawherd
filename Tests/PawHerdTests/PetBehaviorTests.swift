@@ -248,6 +248,23 @@ final class PetBehaviorTests: XCTestCase {
         XCTAssertNotNil(Sprites.antigravity.normal.resting)
     }
 
+    func testMotionPlayerKeepsFractionalTravelAndResetsAtCorners() {
+        let pet = Pet(def: Catalog.all[0])
+        pet.surface = .leftWall
+        let count = ClimbStep.clip.count
+        pet.motionPlayer.advance(by: 3, perFrame: 2, count: count)
+        XCTAssertEqual(pet.frame, 1)
+        pet.motionPlayer.advance(by: 2, perFrame: 4, count: count)
+        XCTAssertEqual(pet.frame, 2)
+        pet.motionPlayer.advance(by: 27, perFrame: 2, count: count)
+        XCTAssertEqual(pet.frame, 7)
+
+        pet.surface = .ceiling
+        XCTAssertEqual(pet.frame, 0)
+        pet.motionPlayer.advance(by: 0.125, perFrame: 0.25, count: SpriteMotionArtwork.frameCount)
+        XCTAssertEqual(pet.frame, 0)
+    }
+
     func testClimbKeepsPawBelowGroundedFace() throws {
         let sprite = Sprites.antigravity
         for variant in [sprite.skinny, sprite.normal, sprite.chubby] {

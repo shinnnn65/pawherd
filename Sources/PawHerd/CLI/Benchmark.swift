@@ -121,7 +121,9 @@ enum BenchmarkRunner {
         for frameIdx in 0..<frames {
             for (idx, p) in world.pets.enumerated() {
                 p.x = 40 + CGFloat((Int(p.x) + 7 + idx) % 1760)
-                if frameIdx % 8 == 0 { p.frame = (p.frame + 1) % SpriteMotionArtwork.frameCount }
+                if frameIdx % 8 == 0 {
+                    p.motionPlayer.advance(by: 1, perFrame: 1, count: SpriteMotionArtwork.frameCount(on: p.surface))
+                }
             }
             let t0 = CACurrentMediaTime()
             overlay.renderFrame()
@@ -304,7 +306,9 @@ enum BenchmarkRunner {
         for frameIdx in 0..<frames {
             for (idx, p) in world.pets.enumerated() {
                 p.x = 40 + CGFloat((Int(p.x) + 7 + idx) % 1760)
-                if frameIdx % 8 == 0 { p.frame = (p.frame + 1) % SpriteMotionArtwork.frameCount }
+                if frameIdx % 8 == 0 {
+                    p.motionPlayer.advance(by: 1, perFrame: 1, count: SpriteMotionArtwork.frameCount(on: p.surface))
+                }
             }
             let t0 = CACurrentMediaTime()
             _ = batcher.buildFrame(

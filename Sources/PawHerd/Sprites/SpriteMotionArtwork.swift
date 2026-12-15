@@ -100,33 +100,19 @@ struct SpriteBody {
 }
 
 struct SpriteMotionArtwork {
-    private static let hangPace: [CGFloat] = [0.55, 1.45, 0.55, 1.45]
+    private static let hangPace = MotionClip<CGFloat>([0.55, 1.45, 0.55, 1.45])
     static let frameCount = hangPace.count
-    // Desired paw offsets in logical pixels, before fitting to the torso.
-    struct ClimbStep {
-        let hand, foot, lean, lift, tuck: Int
-
-        static let cycle = [
-            ClimbStep(hand:  0, foot: 3, lean: 0, lift: 0, tuck: 0),
-            ClimbStep(hand: -2, foot: 4, lean: 1, lift: 0, tuck: 1),
-            ClimbStep(hand: -3, foot: 4, lean: 2, lift: 0, tuck: 2),
-            ClimbStep(hand: -1, foot: 3, lean: 2, lift: 1, tuck: 2),
-            ClimbStep(hand:  1, foot: 2, lean: 1, lift: 2, tuck: 1),
-            ClimbStep(hand:  1, foot: 1, lean: 0, lift: 2, tuck: 0),
-            ClimbStep(hand:  1, foot: 1, lean: 0, lift: 1, tuck: 0),
-            ClimbStep(hand:  1, foot: 2, lean: 0, lift: 0, tuck: 0),
-        ]
-    }
-
     static func frameCount(on surface: BorderSurface) -> Int {
-        surface.isWall ? ClimbStep.cycle.count : frameCount
+        surface.isWall ? ClimbStep.clip.count : frameCount
     }
 
     static let heldFrameInterval = 0.09
     let ceilingGripRow: Int
-    private let forward: [BorderSurface: [SpritePose]]
-    private let backward: [BorderSurface: [SpritePose]]
-    private let held: [BorderSurface: [SpritePose]]
+    private let forward: [BorderSurface: MotionClip<SpritePose>]
+    // Only floor and ceiling need distinct artwork for backward travel.
+    private static let backwardSurfaces = BorderSurface.allCases.filter { !$0.isWall }
+    private let backward: [BorderSurface: MotionClip<SpritePose>]
+    private let held: [BorderSurface: MotionClip<SpritePose>]
 
     init(body: [String], armHeight: Int, armRow: Int, footRows: Int, customWalk: [[String]],
          mirrorsArtwork: Bool, eyeBackground: Character,
@@ -137,21 +123,22 @@ struct SpriteMotionArtwork {
                             limbFill: limbFill, limbShadow: limbShadow,
                             limbScale: max(1, Int(pixelDensity.rounded())))
         ceilingGripRow = artist.ceilingGripRow
-        func sequence(travel: Int) -> [BorderSurface: [SpritePose]] {
-            Dictionary(uniqueKeysWithValues: BorderSurface.allCases.map { surface in
+        func sequence(travel: Int) -> [BorderSurface: MotionClip<SpritePose>] {
+            let surfaces = travel < 0 ? Self.backwardSurfaces : BorderSurface.allCases
+            return Dictionary(uniqueKeysWithValues: surfaces.map { surface in
                 let poses = (0..<Self.frameCount(on: surface)).map { frame in
                     let grid: Grid
                     switch surface {
                     case .floor:
                         grid = artist.walk(travel: travel, frame: frame, customWalk: customWalk)
                     case .leftWall, .rightWall:
-                        grid = artist.climb(wall: surface == .leftWall ? -1 : 1, travel: travel, frame: frame)
+                        grid = artist.climb(wall: surface == .leftWall ? -1 : 1, step: ClimbStep.clip[frame])
                     case .ceiling:
                         grid = artist.hang(travel: travel, frame: frame)
                     }
                     return SpritePose(grid.rows, eyeBackground: eyeBackground)
                 }
-                return (surface, poses)
+                return (surface, MotionClip(poses))
             })
         }
         forward = sequence(travel: 1)
@@ -160,14 +147,15 @@ struct SpriteMotionArtwork {
             let poses = (0..<Self.frameCount).map { frame in
                 SpritePose(artist.held(near: surface, frame: frame).rows, eyeBackground: eyeBackground)
             }
-            return (surface, poses)
+            return (surface, MotionClip(poses))
         })
     }
 
     init(rig: LayeredPetArtwork, eyeBackground: Character, scaledWidth: Int) {
         ceilingGripRow = rig.gripRow
-        func sequence(backward: Bool, carried: Bool) -> [BorderSurface: [SpritePose]] {
-            Dictionary(uniqueKeysWithValues: BorderSurface.allCases.map { surface in
+        func sequence(backward: Bool, carried: Bool) -> [BorderSurface: MotionClip<SpritePose>] {
+            let surfaces = backward ? Self.backwardSurfaces : BorderSurface.allCases
+            return Dictionary(uniqueKeysWithValues: surfaces.map { surface in
                 let action: LayeredPetArtwork.Action
                 switch surface {
                 case .floor: action = .walk
@@ -177,11 +165,10 @@ struct SpriteMotionArtwork {
                 let mirror = action == .climb ? surface == .leftWall : backward
                 let count = carried ? Self.frameCount : Self.frameCount(on: surface)
                 let poses = (0..<count).map { frame in
-                    let phase = action == .climb && backward ? count - 1 - frame : frame
-                    let rows = rig.rows(carried ? .held : action, frame: phase, mirror: mirror)
+                    let rows = rig.rows(carried ? .held : action, frame: frame, mirror: mirror)
                     return SpritePose(Self.scaleWidth(rows, to: scaledWidth), eyeBackground: eyeBackground)
                 }
-                return (surface, poses)
+                return (surface, MotionClip(poses))
             })
         }
         forward = sequence(backward: false, carried: false)
@@ -203,19 +190,17 @@ struct SpriteMotionArtwork {
     }
 
     func rows(on surface: BorderSurface, forward: Bool, frame: Int, eyesClosed: Bool) -> [String] {
-        guard let frames = (forward ? self.forward : backward)[surface], !frames.isEmpty else { return [] }
-        let index = (frame % frames.count + frames.count) % frames.count
-        return frames[index].rows(eyesClosed: eyesClosed)
+        let reverseClimb = surface.isWall && !forward
+        let clip = (forward || reverseClimb ? self.forward : backward)[surface]
+        return clip?[frame, reversed: reverseClimb].rows(eyesClosed: eyesClosed) ?? []
     }
 
     func heldRows(near surface: BorderSurface, frame: Int, eyesClosed: Bool) -> [String] {
-        guard let frames = held[surface], !frames.isEmpty else { return [] }
-        let index = (frame % frames.count + frames.count) % frames.count
-        return frames[index].rows(eyesClosed: eyesClosed)
+        held[surface]?[frame].rows(eyesClosed: eyesClosed) ?? []
     }
 
     /// Most travel happens while the body swings under the new grip.
-    static func ceilingPace(frame: Int) -> CGFloat { hangPace[frame % hangPace.count] }
+    static func ceilingPace(frame: Int) -> CGFloat { hangPace[frame] }
 
     private struct Artist {
         let body: Grid
@@ -303,9 +288,7 @@ struct SpriteMotionArtwork {
             return pose
         }
 
-        func climb(wall: Int, travel: Int, frame: Int) -> Grid {
-            let cycle = ClimbStep.cycle
-            let step = cycle[travel > 0 ? frame : cycle.count - 1 - frame]
+        func climb(wall: Int, step: ClimbStep) -> Grid {
             let torso = positioned(body, dx: 0, dy: 0, look: wall, includesFeet: false)
             var base = Grid(width: w, height: h, limbScale: limbScale)
             let shoulder = torso.joint(side: -wall, row: armRow + limbScale)
@@ -402,11 +385,7 @@ struct SpriteMotionArtwork {
                              footHeight: footHeight, hand: hand, foot: foot).rows
     }
 
-    private struct Point {
-        var x: Int
-        var y: Int
-        init(_ x: Int, _ y: Int) { self.x = x; self.y = y }
-    }
+    private typealias Point = PetRig.Point
 
     private struct Grid {
         var pixels: [[Character]]
@@ -436,75 +415,11 @@ struct SpriteMotionArtwork {
 
         func climbing(wall: Int, step: ClimbStep, shoulder: Int,
                       armHeight: Int, footHeight: Int, hand: Character, foot: Character, cleanOutline: Bool = false) -> Grid {
+            let rig = PetRig(shoulder: shoulder, armHeight: armHeight, footHeight: footHeight, density: limbScale)
+            let joints = rig.climb(on: pixels, wall: wall, step: step)
+            let arm = joints.arm, leg = joints.leg
+            let grip = joints.grip, shoe = joints.shoe
             let unit = limbScale
-            let edge = wall > 0 ? width - 1 : 0
-            func margin(on side: Int) -> Int {
-                pixels.compactMap { row -> Int? in
-                    if side > 0 {
-                        return row.lastIndex { $0 != "." }.map { width - 1 - $0 }
-                    }
-                    return row.firstIndex { $0 != "." }
-                }.min() ?? 0
-            }
-            // Include the part of the limb hidden under the body outline.
-            let armLength = min(9 * unit, max(6 * unit, armHeight + 2 * unit))
-            let legLength = min(8 * unit, max(5 * unit, footHeight + 2 * unit))
-            // Measure the grounded variant, including any transparent padding above
-            // the head. Keep the entire paw below the eyes and mouth as the torso sways.
-            let faceBottom = pixels.prefix(shoulder).lastIndex { $0.contains("E") || $0.contains("m") }
-            let gripLimit = faceBottom.map { min(shoulder, $0 + 5 * unit) } ?? 0
-            let defaultHip = height * 4 / 5 + unit
-            let shoulderY = min(shoulder, max(defaultHip - height / 4 - 2 * unit, gripLimit + unit))
-            let hipY = min(height - 5 * unit, max(defaultHip, shoulderY + height / 4 + unit))
-            let contactX = edge - wall * 2 * unit
-            let top = pixels.firstIndex { $0.contains { $0 != "." } } ?? 0
-            let bottom = pixels.lastIndex { $0.contains { $0 != "." } } ?? height - 1
-            let rest = min(height - 1 - bottom, max(0, 2 * unit - top))
-            let dy = max(-top, rest - step.lift * unit)
-            let wallMargin = margin(on: wall)
-
-            // Choose stable joints on the flank, independent of the moving grip.
-            func anchor(at row: Int, minimumRow: Int = 0) -> Point {
-                let candidates = max(minimumRow, row - 3 * unit)...min(height - 1, row + 3 * unit)
-                var best = Point(width / 2, row)
-                var score = Int.max
-                for y in candidates where pixels[y].contains(where: { $0 != "." }) {
-                    let point = joint(side: wall, row: y)
-                    let distance = abs(point.x - edge) + abs(y - row)
-                    if distance < score {
-                        score = distance
-                        best = point
-                    }
-                }
-                // Measure the visible reach from the outer seam. Grid.joint
-                // normally starts one pixel inside the body for blending.
-                return Point(best.x + wall, best.y + dy)
-            }
-            var arm = anchor(at: shoulderY, minimumRow: gripLimit)
-            var leg = anchor(at: hipY)
-            // Pull the torso in before posing short limbs. Keep one clear
-            // column between the painted silhouette and the wall.
-            let sway = wallMargin - (5 - step.lean) * unit
-            let minimum = max(abs(contactX - arm.x) - armLength + unit,
-                              abs(contactX - leg.x) - legLength + unit)
-            let dx = wall * max(-margin(on: -wall), min(wallMargin - unit, max(sway, minimum)))
-            arm.x += dx
-            leg.x += dx
-            // If a wide accessory blocks the torso, let the paw lift off
-            // rather than stretching it beyond the standing limb's reach.
-            func contact(at joint: Point, length: Int, target: Int) -> Point {
-                let gap = min(length, max(-length, contactX - joint.x))
-                let span = Int(sqrt(Double(length * length - gap * gap)))
-                let y = min(joint.y + span, max(joint.y - span, target))
-                return Point(joint.x + gap, y)
-            }
-            // Fit the pull between the moving chin and the lowest reachable foothold.
-            let clearance = height / 4 + 3 * unit
-            let lowestFoot = contact(at: leg, length: legLength, target: height - 3 * unit)
-            let handTarget = min(shoulderY + step.hand * unit, lowestFoot.y - clearance)
-            let grip = contact(at: arm, length: armLength, target: max(gripLimit + dy, handTarget))
-            let footTarget = max(hipY + step.foot * unit, grip.y + clearance)
-            let shoe = contact(at: leg, length: legLength, target: min(lowestFoot.y, footTarget))
             var pose = Grid(width: width, height: height, limbScale: unit)
             let elbow = Point((arm.x + grip.x) / 2, (arm.y + grip.y) / 2)
             let knee = Point((leg.x + shoe.x) / 2, (leg.y + shoe.y) / 2 - unit)
@@ -515,8 +430,8 @@ struct SpriteMotionArtwork {
             for (y, row) in pixels.enumerated() {
                 let seam = wall > 0 ? row.lastIndex { $0 != "." } : row.firstIndex { $0 != "." }
                 for x in row.indices where row[x] != "." {
-                    let column = x + dx
-                    let line = y + dy
+                    let column = x + joints.dx
+                    let line = y + joints.dy
                     if x == seam, row[x] == "K", pose.filled(x: column, y: line),
                        pose.filled(x: column + wall, y: line),
                        pose.filled(x: column, y: line - 1), pose.filled(x: column, y: line + 1) {

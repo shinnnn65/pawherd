@@ -92,7 +92,7 @@ struct LayeredPetArtwork {
             func color(_ part: Part?) -> Character {
                 part?.pixels.joined().first { $0 != "." && $0 != "K" } ?? "K"
             }
-            rows = SpriteMotionArtwork.climbingLayers(grid, step: SpriteMotionArtwork.ClimbStep.cycle[frame],
+            rows = SpriteMotionArtwork.climbingLayers(grid, step: ClimbStep.clip[frame],
                 shoulder: grip?.pivotY ?? height / 2,
                 armHeight: grip?.pixels.count ?? 0, footHeight: shoe?.pixels.count ?? 0,
                 hand: color(grip), foot: color(shoe), density: density)

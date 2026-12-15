@@ -68,7 +68,7 @@ App ──▶ CLI ──▶ Domain / Physics ──▶ Sprites ──▶ Renderi
 | 你想做的事 | 相关入口 | 完成前必跑 |
 | :--- | :--- | :--- |
 | **新增桌面展示视觉字段 / 状态表现** | `Rendering/PetRenderSnapshot.swift` → 同步检查 `SpriteLayerOverlayView` / `PetView` / `MetalOverlayView` | `swift test` + `--preview` |
-| **通用动作与播放节奏** | `Sprites/SpriteMotionArtwork.swift`、`LayeredPetArtwork.swift` 生成帧，`Physics/PetWorld.swift` 推进行进帧，`Sprites/Sprites.swift` 按体型取帧 | `swift test` + `--preview-motion` |
+| **通用动作与播放节奏** | `Sprites/MotionClip.swift` 定义循环序列，`PetRig.swift` 求解攀爬关节，`SpriteMotionArtwork.swift` 缓存姿态。`Physics/PetWorld.swift` 驱动每只宠物的 `MotionPlayer` | `swift test` + `--preview-motion` |
 | **新增通用头饰 / 五官 / 衣物基因** | `Sprites/PixelGeneSynthesizer.swift`（若改素体同步更新 `Sprites/SpriteArtwork.swift`） | `swift test` + `--preview-genes` + `--preview-motion` |
 | **调整基础 Coding Agent 宠物** | `Sprites/SpriteArtwork.swift` + `Sprites/Sprites.swift` + `Domain/Agents.swift` (`Catalog.all` & `AgentScanner`)；涉及专属美术/分支需先征得用户同意 | `swift test` + `--preview-motion` |
 | **调整宠物自主行为权重 / 交互概率** | `Domain/PetPersonality.swift` / `Domain/PetBehavior.swift` / `Physics/PetWorld+Input.swift` → 同步更新 `docs/specs/pet-interactions.md` | `swift test` |

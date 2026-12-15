@@ -118,8 +118,8 @@ final class Pet {
     var nextEdgeLeapAt: Double = 0
     var climbTargetY: CGFloat = 0
     var stateTimer: Double = 0
-    var animTimer: Double = 0
-    var frame = 0
+    var motionPlayer = MotionPlayer()
+    var frame: Int { motionPlayer.frame }
     var blinkTimer = Double.random(in: 2...5)
     var blinking = false
     var meetCooldown: Double = 0
@@ -238,8 +238,7 @@ final class Pet {
     }
 
     private func resetMotionFrame() {
-        animTimer = 0
-        frame = 0
+        motionPlayer = MotionPlayer()
     }
 
     func setMode(_ newMode: PresenceMode) {
