@@ -12,8 +12,8 @@ elif [[ $# -gt 0 ]]; then
   exit 2
 fi
 
-VERSION="1.2.0"
-BUILD_NUMBER="8"
+VERSION="1.2.1"
+BUILD_NUMBER="9"
 BUILD_CONFIG="${BUILD_CONFIG:-release}"
 BUILD_DIR="${SCRATCH_PATH:-$ROOT_DIR/.build}"
 
