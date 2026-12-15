@@ -84,6 +84,8 @@ final class PetDexViewController: NSViewController, NSTextFieldDelegate {
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .legacy
+        scrollView.verticalScroller = PixelScroller()
         scrollView.borderType = .noBorder
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.documentView = gridContainer
@@ -170,6 +172,7 @@ final class PetDexViewController: NSViewController, NSTextFieldDelegate {
     func applyTheme() {
         let p = AppearanceManager.shared.palette
         bottomDivider.layer?.backgroundColor = p.divider.cgColor
+        scrollView.verticalScroller?.needsDisplay = true
         emptyStateLabel.textColor = p.textSecondary
         filterButtons.values.forEach { $0.needsDisplay = true }
         searchBox.applyTheme()

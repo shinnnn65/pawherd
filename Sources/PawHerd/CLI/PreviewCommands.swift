@@ -202,6 +202,9 @@ enum PreviewCommands {
         if let rep = controller.renderSnapshot(page: .dex) {
             try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petdex-day.png"))
         }
+        if let rep = controller.renderSnapshot(page: .dex, size: NSSize(width: 780, height: 425)) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petdex-scroll-day.png"))
+        }
         controller.showPetDexEncounters()
         if let rep = controller.renderSnapshot(page: .dex, size: NSSize(width: 780, height: 425)) {
             try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petdex-wild-day.png"))
@@ -211,6 +214,9 @@ enum PreviewCommands {
         }
 
         AppearanceManager.shared.overrideAppearance = .dark
+        if let rep = controller.renderSnapshot(page: .settings) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("settings-night.png"))
+        }
         if let rep = controller.renderSnapshot(page: .pets) {
             try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petspace-night.png"))
         }

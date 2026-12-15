@@ -126,20 +126,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         displayClock = clock
         updateDisplayClockPace()
 
-        // 点击菜单与宠物以外的任意位置（含其他 App）或按 Esc 时自动收起像素环形菜单
-        globalDismissMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
-            guard let self, self.world.radialMenuPet != nil else { return }
-            if e.type == .keyDown {
-                if e.keyCode == 53 { self.world.closeRadialMenu() }
-            } else if !self.world.isPointInRadialMenu(NSEvent.mouseLocation) {
-                self.world.closeRadialMenu()
-            }
+        // 点击弹出面板外部（含其他 App）时收起面板与像素环形菜单；按 Esc 收起两者
+        globalDismissMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .keyDown]
+        ) { [weak self] e in
+            _ = self?.dismissTransientSurfaces(for: e)
         }
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            if e.keyCode == 53, self?.world.radialMenuPet != nil {
-                self?.world.closeRadialMenu()
-                return nil
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .keyDown]
+        ) { [weak self] e in
+            guard let self else { return e }
+            if e.type == .keyDown {
+                return self.dismissTransientSurfaces(for: e) ? nil : e
             }
+            _ = self.dismissTransientSurfaces(for: e)
             return e
         }
 
@@ -618,10 +618,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         version.isEnabled = false
         menu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         menu.addItem(.separator())
+        #if DEBUG
+        let debugItem = NSMenuItem(title: "Debug 调试", action: nil, keyEquivalent: "")
+        let debugMenu = NSMenu(title: "Debug 调试")
+        let debugActions: [(String, Selector)] = [
+            ("一键触发随机偶遇", #selector(debugTriggerRandomEncounter)),
+            ("一键偶遇全部预置宠物", #selector(debugTriggerAllEncounters)),
+            ("全员 +1 活跃日（+100 XP）", #selector(debugGrantActiveDayAll)),
+            ("重置图鉴", #selector(debugResetRoster)),
+        ]
+        for (title, action) in debugActions {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            debugMenu.addItem(item)
+        }
+        debugItem.submenu = debugMenu
+        menu.addItem(debugItem)
+        menu.addItem(.separator())
+        #endif
         menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 PawHerd", action: #selector(quit), keyEquivalent: "q").target = self
         return menu
+    }
+
+    /// 收起点击点以外的弹出内容。返回值表示 Esc 是否关闭了内容。
+    private func dismissTransientSurfaces(for event: NSEvent) -> Bool {
+        if event.type == .keyDown {
+            guard event.keyCode == 53 else { return false }
+            let hadPopover = menuBarPopover?.isShown == true
+            let hadRadialMenu = world.radialMenuPet != nil
+            menuBarPopover?.performClose(nil)
+            menuBarPopover = nil
+            if hadRadialMenu { world.closeRadialMenu() }
+            return hadPopover || hadRadialMenu
+        }
+
+        let location = NSEvent.mouseLocation
+        if world.radialMenuPet != nil, !world.isPointInRadialMenu(location) {
+            world.closeRadialMenu()
+        }
+
+        guard let popover = menuBarPopover, popover.isShown else { return false }
+        let isInsidePopover = popover.contentViewController?.view.window?.frame.contains(location) == true
+        let isOnStatusItem = statusItemFrameOnScreen()?.contains(location) == true
+        if !isInsidePopover, !isOnStatusItem {
+            popover.performClose(nil)
+            menuBarPopover = nil
+        }
+        return false
+    }
+
+    private func statusItemFrameOnScreen() -> NSRect? {
+        guard let button = status.button, let window = button.window else { return nil }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
     private func showPetActionsPanel(from button: NSStatusBarButton) {
@@ -657,16 +707,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             resetAllAuto()
         case .respawnAll:
             respawnAll()
-        #if DEBUG
-        case .debugTriggerRandomEncounter:
-            debugTriggerRandomEncounter()
-        case .debugTriggerAllEncounters:
-            debugTriggerAllEncounters()
-        case .debugGrantActiveDayAll:
-            debugGrantActiveDayAll()
-        case .debugResetRoster:
-            debugResetRoster()
-        #endif
         }
     }
 

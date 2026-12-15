@@ -6,12 +6,6 @@ enum MenuBarPetAction {
     case sleepAllInNest
     case resetAllAuto
     case respawnAll
-    #if DEBUG
-    case debugTriggerRandomEncounter
-    case debugTriggerAllEncounters
-    case debugGrantActiveDayAll
-    case debugResetRoster
-    #endif
 }
 
 /// Pixel themed quick actions shown by a left click on the menu bar icon.
@@ -57,14 +51,6 @@ final class MenuBarPetPanelViewController: NSViewController {
         }
         addSeparator(to: stack)
         addAction("桌面宠物重新集合", action: .respawnAll, style: .secondary, to: stack)
-
-        #if DEBUG
-        addSeparator(to: stack)
-        addAction("一键触发随机偶遇", action: .debugTriggerRandomEncounter, style: .secondary, to: stack)
-        addAction("一键偶遇全部预置宠物", action: .debugTriggerAllEncounters, style: .secondary, to: stack)
-        addAction("全员 +1 活跃日（+100 XP）", action: .debugGrantActiveDayAll, style: .secondary, to: stack)
-        addAction("重置图鉴", action: .debugResetRoster, style: .secondary, to: stack)
-        #endif
 
         root.addSubview(stack)
         NSLayoutConstraint.activate([

@@ -179,6 +179,8 @@ final class SettingsViewController: NSViewController {
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .legacy
+        scrollView.verticalScroller = PixelScroller()
         scrollView.borderType = .noBorder
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         documentContainer.translatesAutoresizingMaskIntoConstraints = false
@@ -270,6 +272,7 @@ final class SettingsViewController: NSViewController {
             choice.needsDisplay = true
         }
         cards.forEach { $0.needsDisplay = true }
+        scrollView.verticalScroller?.needsDisplay = true
         headingLabels.forEach { $0.textColor = p.textPrimary }
         bodyLabels.forEach { $0.textColor = p.textPrimary }
         secondaryLabels.forEach { $0.textColor = p.textSecondary }

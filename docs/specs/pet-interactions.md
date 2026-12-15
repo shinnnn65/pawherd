@@ -10,8 +10,8 @@
 
 | 触发方式 | 目标 | 行为与反馈 | 核心实现 |
 | :--- | :--- | :--- | :--- |
-| **左键点击菜单栏爪印** | PawHerd | 打开像素风伙伴互动面板，提供宠物图鉴、全员出行 / 回窝 / 恢复自动跟随、桌面宠物重新集合；Debug 构建额外显示本地名册调试操作 | `MenuBarPetPanelViewController` / `AppDelegate.showPetActionsPanel` |
-| **右键点击菜单栏爪印** | PawHerd | 打开原生 macOS 菜单，提供宠物空间、不可点击的当前版本号、检查更新、设置和退出 | `AppDelegate.makeSystemMenu` |
+| **左键点击菜单栏爪印** | PawHerd | 打开像素风伙伴互动面板，提供宠物图鉴、全员出行 / 回窝 / 恢复自动跟随、桌面宠物重新集合；点击面板外任意位置或按 Esc 自动关闭 | `MenuBarPetPanelViewController` / `AppDelegate.showPetActionsPanel` |
+| **右键点击菜单栏爪印** | PawHerd | 打开原生 macOS 菜单，提供宠物空间、不可点击的当前版本号、检查更新、设置和退出；Debug 构建额外提供「Debug 调试」子菜单 | `AppDelegate.makeSystemMenu` |
 | **左键单击** | 宠物 | 戳一戳专属随机反应池（开心蹦跶/跳窗口、吓一跳高跳张望、炫技转圈、装晕碰瓷、连戳 ≥ 3 次必生气跑开） | `PetWorld.clickPet` |
 | **左键拖拽 / 甩飞** | 宠物 | 拎起（悬空扑腾帧）、跨屏拖拽、贴边松手吸附屏幕边框/窗口边缘、高速甩飞抓墙 | `PetWorld.handleMouseDragged/Up` |
 | **拖入小窝松手** | 宠物 → 小窝 | 强制回窝睡觉（不关闭对应软件），显示 toast | `PetWorld.handleMouseUp` |

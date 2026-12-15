@@ -6,7 +6,7 @@
   <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="CHANGE.md">Changelog</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>Download</strong></a>
 </p>
 
-<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.2.5</p>
+<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.2.6</p>
 
 ![PawHerd desktop preview with two pixel companions beside their cabin](docs/assets/preview.png)
 
@@ -32,7 +32,7 @@ The prebuilt installer requires **Apple silicon** and **macOS 13 Ventura or late
 
 1. Download a published `.dmg` from [GitHub Releases](https://github.com/shinnnn65/pawherd/releases).
 2. Open the disk image and drag `PawHerd.app` into Applications.
-3. Open PawHerd. Left-click the menu bar paw for the pet actions panel; right-click it for the system menu with Pet Space, the app version, update check, Settings, and Quit. The Pet Dex and roaming actions are in the left-click panel.
+3. Open PawHerd. Left-click the menu bar paw for the pet actions panel, which closes when you click outside it. Right-click it for the system menu with Pet Space, the non-clickable app version, update check, Settings, and Quit. Debug builds also include a Debug submenu. The Pet Dex and roaming actions are in the left-click panel.
 
 GitHub builds use ad-hoc signing and lack Apple notarization. If macOS cannot verify the developer, confirm the download came from the GitHub Releases page above, then follow Apple's instructions to choose **Open Anyway** in **System Settings → Privacy & Security**. [Apple Support](https://support.apple.com/en-us/102445)
 
