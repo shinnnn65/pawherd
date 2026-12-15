@@ -34,18 +34,18 @@ App ──▶ CLI ──▶ Domain / Physics ──▶ Sprites ──▶ Renderi
 - `PetView`（CoreGraphics / 离屏 `--preview` 使用的回退绘制层）
 - `MetalOverlayView`（Metal 纹理图集批处理层）
 
-三者关于“当前画哪一帧、缩放多少、是否闭眼、皇冠与悬浮徽章坐标、Cursor 闪烁态”的判定**必须全部收口到 [`PetRenderSnapshot`](../Sources/PawHerd/Rendering/PetRenderSnapshot.swift)**。修改桌面视觉表现时，改快照结构后再检查三处调用方是否同步展示新增字段。
+三者关于“当前画哪一帧、缩放多少、是否闭眼、皇冠与悬浮徽章坐标、Cursor 闪烁态”的判定**必须全部收口到 [`PetRenderSnapshot`](../Sources/PawHerd/Rendering/PetRenderSnapshot.swift)**。共享展示字段变更时同步检查三端。动作帧内容在精灵层生成，沿用现有快照字段时由三端直接复用。
 
 桌面鼠标光标由独立的 [`DesktopCursorOverlay`](../Sources/PawHerd/Rendering/DesktopCursorOverlay.swift) 绘制。PawHerd 处于前台且发生桌面交互时，它成对隐藏与恢复系统光标，并在鼠标穿透面板上绘制对应的 AppKit 光标图像。PawHerd 失去前台时清除覆盖层并恢复系统光标，避免与其他应用绘制的系统光标重叠。
 
 ### 2.2 16-bit 模块化像素与零穿模运动约定
-- 所有宠物站立图必须同时提供光滑去臂版 **`withoutArms`** 与 **`armRow`**，`SpriteMotionArtwork` 用它生成 `walk` / `climb` / `hang` / `held`。
+- 普通素体提供光滑去臂版 **`withoutArms`** 与 **`armRow`**，分层素体通过 `LayeredPetArtwork` 提供躯干、部件与转轴。`SpriteMotionArtwork` 按体型预生成 `walk` / `climb` / `hang` / `held`。
 - `Sprite.pixelDensity` 将源网格像素密度与宠物逻辑显示尺寸分开；桌面、图鉴、设置预览和 2.5D 小屋必须使用相同密度换算。
 - 穿连体衣或上下分色的宠物通过 `SpriteBody(limbFill:limbShadow:)` 绑定四肢用色，避免白衣伸出紫手等错色。
 - `SpriteMotionArtwork` 在覆盖躯干后会用严格内部 3×3 `blendJoint` 抹平肩髋交界黑线 `"K"`。
-- 任何像素修改都必须通过两项自动校验：
+- 素体修改运行相关自动校验，并按[动作预览范围](specs/modular-pets.md)目检：
   1. `assertCleanFace`（`E` / `m` 与 `D` / `K` / `S` 在三体型下不粘连）；
-  2. `withoutArms` 行宽平滑校验与 `--preview-motion` 全姿态人工目检。
+  2. 普通素体检查 `withoutArms` 行宽平滑，分层素体检查部件接缝与遮挡。
 
 ### 2.3 只读采集与隐私边界
 - `ScannerEngine` 严格只读访问 `~/.claude` 等目录，严禁写入、修改或触发 SQLite `-wal`/`-shm` 副作用。
@@ -53,12 +53,17 @@ App ──▶ CLI ──▶ Domain / Physics ──▶ Sprites ──▶ Renderi
 
 ---
 
+### 2.4 内容接入
+
+[PetContentProvider](../Sources/PawHerd/Domain/PetContent.swift) 在编译时选择基础或官方实现。当前只提供 `additionalPets` 和 `encounterRules`。`CustomAppSprites.all` 合并基础与追加条目，检查 ID 和忽略大小写的 bundle ID 唯一性。新能力先用基础数据实现通用接口，官方内容按[联合构建流程](release-process.md)验收。
+
 ## 3. 常见扩展变更地图
 
-| 你想做的事 | 必须改动的权威位置 | 完成前必跑 |
+| 你想做的事 | 相关入口 | 完成前必跑 |
 | :--- | :--- | :--- |
 | **新增桌面展示视觉字段 / 状态表现** | `Rendering/PetRenderSnapshot.swift` → 同步检查 `SpriteLayerOverlayView` / `PetView` / `MetalOverlayView` | `swift test` + `--preview` |
+| **通用动作与播放节奏** | `Sprites/SpriteMotionArtwork.swift`、`LayeredPetArtwork.swift` 生成帧，`Physics/PetWorld.swift` 推进行进帧，`Sprites/Sprites.swift` 按体型取帧 | `swift test` + `--preview-motion` |
 | **新增通用头饰 / 五官 / 衣物基因** | `Sprites/PixelGeneSynthesizer.swift`（若改素体同步更新 `Sprites/SpriteArtwork.swift`） | `swift test` + `--preview-genes` + `--preview-motion` |
-| **新增或调整 Coding Agent 宠物** | `Sprites/SpriteArtwork.swift` + `Sprites/Sprites.swift` + `Domain/Agents.swift` (`Catalog.all` & `AgentScanner`)；涉及专属美术/分支需先征得用户同意 | `swift test` + `--preview-motion` |
+| **调整基础 Coding Agent 宠物** | `Sprites/SpriteArtwork.swift` + `Sprites/Sprites.swift` + `Domain/Agents.swift` (`Catalog.all` & `AgentScanner`)；涉及专属美术/分支需先征得用户同意 | `swift test` + `--preview-motion` |
 | **调整宠物自主行为权重 / 交互概率** | `Domain/PetPersonality.swift` / `Domain/PetBehavior.swift` / `Physics/PetWorld+Input.swift` → 同步更新 `docs/specs/pet-interactions.md` | `swift test` |
 | **增加新的 CLI 调试预览命令** | `CLI/PreviewCommands.swift`（无需改动 `App/main.swift` 入口） | `--preview*` 实测出图并看图检查 |

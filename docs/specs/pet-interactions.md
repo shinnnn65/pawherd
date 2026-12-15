@@ -37,8 +37,8 @@
 
 ### 姿态与动画（全员通用）
 - **体型三态（`HungerState`）**：近 24h 活跃或近期有 token 喂养 → `chubby`（圆润）；1–3 天 → `normal`；>3 天或零记录 → `skinny`（饿瘦）。
-- **待机与行走**：站立、眨眼（间隔 `2.2–5.5s`）、4 帧步态、四边框攀爬、悬空拎起扑腾。
-- **衣物与模块化躯干联动（16-bit 素体引擎）**：基于 `withoutArms`（剥离站立双臂与腋下内描边的光滑躯干）+ `armRow` + `limbFill` / `limbShadow`（支持连体衣袖色、双色下装与渐变色四肢绑定）+ 严格内部 3×3 关节融合（`blendJoint`）程序化生成 `walk` / `climb` / `hang` / `held`；可用 `--preview-motion` 离屏校验全动作表。
+- **待机与行走**：站立、眨眼（间隔 `2.2–5.5s`）、4 帧行走、[8 帧侧墙攀爬](modular-pets.md)、4 帧吊顶移动、悬空拎起扑腾。
+- **衣物与模块化躯干联动（16-bit 素体引擎）**：基于 `withoutArms`（剥离站立双臂与腋下内描边的光滑躯干）+ `armRow` + `limbFill` / `limbShadow`（支持连体衣袖色、双色下装与渐变色四肢绑定）+ 严格内部 3×3 关节融合（`blendJoint`）程序化生成 `walk` / `climb` / `hang` / `held`；预览覆盖范围见[模块化宠物 §3](modular-pets.md)。
 - **睡觉坐姿（`.sleep`）**：`SpriteVariant.makeSitting` 自动收起站立双腿、躯干下沉贴地圆润封口 + 闭眼 + 缓慢呼吸缩放（`sin(t * 2.1)`）+ 头顶周期飘出淡蓝 `Zzz` 像素粒子。
 - **摸头揉扁**：`petSquish` 弹簧压扁（纵向压矮、横向变宽 `* 0.42`）+ 闭眼享受；移开后阻尼弹簧 Q 弹回正（可轻微拉长至 `-0.08`）。
 - **挠痒痒抖动**：`petTickleShakeTimer` 期间水平高频抖动（`sin(t * 48) * 2.2`）并连跳 2 次。
