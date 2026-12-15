@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var directoryWatcher: AgentDirectoryWatcher?
     private var fallbackScanTimer: Timer?
     private var mainWindow: MainWindowController?
+    private var menuBarPopover: NSPopover?
     private var globalDismissMonitor: Any?
     private var localKeyMonitor: Any?
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -93,6 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         status.button?.imagePosition = .imageOnly
         status.button?.setAccessibilityLabel("PawHerd")
         status.button?.toolTip = "PawHerd"
+        status.button?.target = self
+        status.button?.action = #selector(statusItemClicked(_:))
+        status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         rebuildMenu()
 
         usageTracker.onActiveAppChanged = { [weak self] _ in
@@ -597,36 +601,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func rebuildMenu() {
         mainWindow?.refreshPets()
+    }
+
+    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.buttonNumber == 1 {
+            menuBarPopover?.performClose(nil)
+            menuBarPopover = nil
+            makeSystemMenu().popUp(positioning: nil, at: NSPoint(x: sender.bounds.midX, y: 0), in: sender)
+        } else {
+            showPetActionsPanel(from: sender)
+        }
+    }
+
+    private func makeSystemMenu() -> NSMenu {
         let menu = NSMenu(title: "PawHerd")
         menu.addItem(withTitle: "宠物空间…", action: #selector(showPetSpace), keyEquivalent: "").target = self
-        let dexTitle = rosterStore.wildEncounters.isEmpty
-            ? "宠物图鉴…"
-            : "宠物图鉴（偶遇 \(rosterStore.wildEncounters.count)）…"
-        menu.addItem(withTitle: dexTitle, action: #selector(showPetDex), keyEquivalent: "").target = self
         menu.addItem(.separator())
 
-        menu.addItem(withTitle: "全员出来溜达", action: #selector(letAllOut), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "全员回屋睡觉", action: #selector(sleepAllInNest), keyEquivalent: "").target = self
-        if world.pets.contains(where: { $0.mode != .auto }) {
-            menu.addItem(withTitle: "全员恢复自动跟随", action: #selector(resetAllAuto), keyEquivalent: "").target = self
-        }
+        let version = menu.addItem(withTitle: "版本 \(AppVersion.current)", action: nil, keyEquivalent: "")
+        version.isEnabled = false
+        menu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "桌面宠物重新集合", action: #selector(respawnAll), keyEquivalent: "r").target = self
-        menu.addItem(.separator())
-        #if DEBUG
-        let debugRoot = NSMenuItem(title: "🛠 Debug 调试", action: nil, keyEquivalent: "")
-        let debugMenu = NSMenu(title: "Debug")
-        debugMenu.addItem(withTitle: "一键触发随机偶遇", action: #selector(debugTriggerRandomEncounter), keyEquivalent: "").target = self
-        debugMenu.addItem(withTitle: "一键偶遇全部系统预置宠物", action: #selector(debugTriggerAllEncounters), keyEquivalent: "").target = self
-        debugMenu.addItem(withTitle: "全员 +1 活跃日 (+100 XP)", action: #selector(debugGrantActiveDayAll), keyEquivalent: "").target = self
-        debugMenu.addItem(withTitle: "重置图鉴（回到随机 1 只初始宠）", action: #selector(debugResetRoster), keyEquivalent: "").target = self
-        debugRoot.submenu = debugMenu
-        menu.addItem(debugRoot)
-        menu.addItem(.separator())
-        #endif
         menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
         menu.addItem(withTitle: "退出 PawHerd", action: #selector(quit), keyEquivalent: "q").target = self
-        status.menu = menu
+        return menu
+    }
+
+    private func showPetActionsPanel(from button: NSStatusBarButton) {
+        if let menuBarPopover, menuBarPopover.isShown {
+            menuBarPopover.performClose(nil)
+            self.menuBarPopover = nil
+            return
+        }
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentViewController = MenuBarPetPanelViewController(
+            hasResetAutoAction: world.pets.contains(where: { $0.mode != .auto })
+        ) { [weak self] action in
+            self?.menuBarPopover?.performClose(nil)
+            self?.menuBarPopover = nil
+            self?.performMenuBarPetAction(action)
+        }
+        menuBarPopover = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    private func performMenuBarPetAction(_ action: MenuBarPetAction) {
+        switch action {
+        case .showPetDex:
+            showPetDex()
+        case .letAllOut:
+            letAllOut()
+        case .sleepAllInNest:
+            sleepAllInNest()
+        case .resetAllAuto:
+            resetAllAuto()
+        case .respawnAll:
+            respawnAll()
+        #if DEBUG
+        case .debugTriggerRandomEncounter:
+            debugTriggerRandomEncounter()
+        case .debugTriggerAllEncounters:
+            debugTriggerAllEncounters()
+        case .debugGrantActiveDayAll:
+            debugGrantActiveDayAll()
+        case .debugResetRoster:
+            debugResetRoster()
+        #endif
+        }
     }
 
     @objc func letAllOut() {
@@ -673,6 +719,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showPetSpace() { showMainWindow(.pets) }
     @objc func showPetDex() { showMainWindow(.dex) }
     @objc func showSettings() { showMainWindow(.settings) }
+    @objc private func checkForUpdates() { AutoUpdater.shared.checkForUpdates(silent: false) }
     @objc func quit() { NSApp.terminate(nil) }
 
     @objc func showPetDexEncounters() {

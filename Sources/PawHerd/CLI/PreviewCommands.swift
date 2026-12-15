@@ -71,6 +71,28 @@ enum PreviewCommands {
         let outDir = URL(fileURLWithPath: outputDirPath, isDirectory: true)
         try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
+        AppearanceManager.shared.overrideAppearance = .light
+        let menuPanel = MenuBarPetPanelViewController(hasResetAutoAction: true) { _ in }
+        let menuPanelView = menuPanel.view
+        let menuPanelSize = menuPanel.preferredContentSize
+        let menuPreview = NSView(frame: NSRect(
+            x: 0, y: 0, width: menuPanelSize.width + 32, height: menuPanelSize.height + 32
+        ))
+        menuPreview.wantsLayer = true
+        menuPreview.layer?.backgroundColor = hex("F8FAFC").cgColor
+        menuPreview.layer?.cornerRadius = 14
+        menuPreview.layer?.borderWidth = 1
+        menuPreview.layer?.borderColor = hex("D7DEE8").cgColor
+        menuPanelView.frame = NSRect(x: 16, y: 16, width: menuPanelSize.width, height: menuPanelSize.height)
+        menuPreview.addSubview(menuPanelView)
+        menuPreview.layoutSubtreeIfNeeded()
+        if let rep = menuPreview.bitmapImageRepForCachingDisplay(in: menuPreview.bounds) {
+            menuPreview.cacheDisplay(in: menuPreview.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(
+                to: outDir.appendingPathComponent("menubar-left-panel.png")
+            )
+        }
+
         for hour in [7, 12, 18, 23] {
             let lighting = RoomTimeLighting.forHour(Double(hour), weather: .init(kind: .sunny, intensity: 1))
             let scene = RoomScene.compose(width: RoomScene.width, height: RoomScene.height, isDark: hour >= 19,
