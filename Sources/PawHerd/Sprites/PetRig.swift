@@ -8,9 +8,42 @@ struct PetRig {
         init(_ x: Int, _ y: Int) { self.x = x; self.y = y }
     }
 
-    struct ClimbPose {
+    // Keep the solved points beside the cached pose so diagnostics see the exact
+    // frame used by the renderer. Layered artwork mirrors and scales after solving.
+    final class ClimbPose {
         let dx, dy: Int
         let arm, leg, grip, shoe: Point
+        let armLength, legLength: Int
+        let sourceWidth, wall, density: Int
+        private(set) var overlapsFace = false
+
+        init(dx: Int, dy: Int, arm: Point, leg: Point, grip: Point, shoe: Point,
+             armLength: Int, legLength: Int, sourceWidth: Int, wall: Int, density: Int) {
+            self.dx = dx
+            self.dy = dy
+            self.arm = arm
+            self.leg = leg
+            self.grip = grip
+            self.shoe = shoe
+            self.armLength = armLength
+            self.legLength = legLength
+            self.sourceWidth = sourceWidth
+            self.wall = wall
+            self.density = density
+        }
+
+        func markFaceOverlap() {
+            overlapsFace = true
+        }
+
+        var elbow: Point { Point((arm.x + grip.x) / 2, (arm.y + grip.y) / 2) }
+        var knee: Point { Point((leg.x + shoe.x) / 2, (leg.y + shoe.y) / 2 - density) }
+
+        func project(_ point: Point, on surface: BorderSurface, width: Int) -> Point {
+            let mirror = (wall < 0) != (surface == .leftWall)
+            let column = mirror ? sourceWidth - 1 - point.x : point.x
+            return Point((2 * column + 1) * width / (2 * sourceWidth), point.y)
+        }
     }
 
     let shoulder: Int
@@ -91,6 +124,8 @@ struct PetRig {
         let grip = contact(at: arm, length: armLength, target: max(gripLimit + dy, handTarget))
         let footTarget = max(hipY + step.foot * unit, grip.y + clearance)
         let shoe = contact(at: leg, length: legLength, target: min(lowestFoot.y, footTarget))
-        return ClimbPose(dx: dx, dy: dy, arm: arm, leg: leg, grip: grip, shoe: shoe)
+        return ClimbPose(dx: dx, dy: dy, arm: arm, leg: leg, grip: grip, shoe: shoe,
+                         armLength: armLength, legLength: legLength, sourceWidth: width,
+                         wall: wall, density: unit)
     }
 }

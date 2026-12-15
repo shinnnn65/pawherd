@@ -99,6 +99,22 @@ struct SpriteBody {
     }
 }
 
+struct WeatherPose {
+    // Degrees outward from a hanging arm. Foot lifts are fractions of the foot height.
+    var leftArm: CGFloat = 20
+    var rightArm: CGFloat = 20
+    var leftLift: CGFloat = 0
+    var rightLift: CGFloat = 0
+    var stance: CGFloat = 0
+    var lean: CGFloat = 0
+    var fold: CGFloat = 0
+    var squish: CGFloat = 0
+    var bob: CGFloat = 0
+    var closed = false
+
+    func lift(_ side: Int) -> CGFloat { side < 0 ? leftLift : rightLift }
+}
+
 struct SpriteMotionArtwork {
     private static let hangPace = MotionClip<CGFloat>([0.55, 1.45, 0.55, 1.45])
     static let frameCount = hangPace.count
@@ -106,7 +122,7 @@ struct SpriteMotionArtwork {
         surface.isWall ? ClimbStep.clip.count : frameCount
     }
 
-    static let heldFrameInterval = 0.09
+    static let heldTiming = MotionTiming(milliseconds: Array(repeating: 90, count: frameCount), repeats: true)
     let ceilingGripRow: Int
     private let forward: [BorderSurface: MotionClip<SpritePose>]
     // Only floor and ceiling need distinct artwork for backward travel.
@@ -136,7 +152,7 @@ struct SpriteMotionArtwork {
                     case .ceiling:
                         grid = artist.hang(travel: travel, frame: frame)
                     }
-                    return SpritePose(grid.rows, eyeBackground: eyeBackground)
+                    return SpritePose(grid.rows, eyeBackground: eyeBackground, climb: grid.climbPose)
                 }
                 return (surface, MotionClip(poses))
             })
@@ -165,8 +181,9 @@ struct SpriteMotionArtwork {
                 let mirror = action == .climb ? surface == .leftWall : backward
                 let count = carried ? Self.frameCount : Self.frameCount(on: surface)
                 let poses = (0..<count).map { frame in
-                    let rows = rig.rows(carried ? .held : action, frame: frame, mirror: mirror)
-                    return SpritePose(Self.scaleWidth(rows, to: scaledWidth), eyeBackground: eyeBackground)
+                    var climb: PetRig.ClimbPose?
+                    let rows = rig.rows(carried ? .held : action, frame: frame, mirror: mirror) { climb = $0 }
+                    return SpritePose(Self.scaleWidth(rows, to: scaledWidth), eyeBackground: eyeBackground, climb: climb)
                 }
                 return (surface, MotionClip(poses))
             })
@@ -190,9 +207,13 @@ struct SpriteMotionArtwork {
     }
 
     func rows(on surface: BorderSurface, forward: Bool, frame: Int, eyesClosed: Bool) -> [String] {
+        pose(on: surface, forward: forward, frame: frame)?.rows(eyesClosed: eyesClosed) ?? []
+    }
+
+    func pose(on surface: BorderSurface, forward: Bool, frame: Int) -> SpritePose? {
         let reverseClimb = surface.isWall && !forward
         let clip = (forward || reverseClimb ? self.forward : backward)[surface]
-        return clip?[frame, reversed: reverseClimb].rows(eyesClosed: eyesClosed) ?? []
+        return clip?[frame, reversed: reverseClimb]
     }
 
     func heldRows(near surface: BorderSurface, frame: Int, eyesClosed: Bool) -> [String] {
@@ -377,18 +398,54 @@ struct SpriteMotionArtwork {
         }
     }
 
+    static func weather(body: [String], pose: WeatherPose, shoulder: Int, reach: Int,
+                        footRows: Int, fill: Character, density: Int) -> [String] {
+        let margin = String(repeating: ".", count: reach + 3 * density)
+        var torso = Grid(rows: body.map { margin + $0 + margin })
+        let feet = min(footRows, torso.height)
+        let face = torso.pixels.lastIndex { $0.contains("E") || $0.contains("m") } ?? 0
+        let row = min(torso.height - feet - 1, max(shoulder, face + 3 * density))
+        for side in [-1, 1] {
+            let lift = Int((pose.lift(side) * CGFloat(feet)).rounded())
+            let stride = Int((pose.stance * CGFloat(min(feet, 3 * density))).rounded())
+            torso.moveFoot(side: side, rows: feet, x: side * stride, y: -lift)
+        }
+        var result = Grid(width: torso.width, height: torso.height, limbScale: density)
+        if pose.fold > 0 { result.overlay(torso) }
+        for side in [-1, 1] {
+            let joint = torso.joint(side: side, row: row)
+            let angle = (side < 0 ? pose.leftArm : pose.rightArm) * .pi / 180
+            let tuck = min(reach, max(0, abs(joint.x - torso.width / 2) - 3 * density))
+            let dx = Int((CGFloat(reach) * sin(angle) - CGFloat(tuck) * pose.fold).rounded())
+            let dy = Int((CGFloat(reach) * cos(angle) * (1 - 0.42 * pose.fold)).rounded())
+            let hand = Point(joint.x + side * dx, min(torso.height - 2 * density - 1, joint.y + dy))
+            let elbow = Point((joint.x + hand.x) / 2 + side * density, (joint.y + hand.y) / 2)
+            result.limb(from: joint, via: elbow, to: hand, fill: fill, gripping: true)
+        }
+        if pose.fold == 0 { result.overlay(torso) }
+        for side in [-1, 1] {
+            result.blendJoint(at: torso.joint(side: side, row: row), fill: fill)
+        }
+        result.finishOutline(removeStranded: true)
+        return result.rows
+    }
+
     static func climbingLayers(_ rows: [[Character]], step: ClimbStep, shoulder: Int,
-                               armHeight: Int, footHeight: Int, hand: Character, foot: Character, density: Int) -> [String] {
+                               armHeight: Int, footHeight: Int, hand: Character, foot: Character, density: Int,
+                               onClimb: (PetRig.ClimbPose) -> Void) -> [String] {
         var base = Grid(width: rows[0].count, height: rows.count, limbScale: density)
         base.pixels = rows
-        return base.climbing(wall: 1, step: step, shoulder: shoulder, armHeight: armHeight,
-                             footHeight: footHeight, hand: hand, foot: foot).rows
+        let pose = base.climbing(wall: 1, step: step, shoulder: shoulder, armHeight: armHeight,
+                                 footHeight: footHeight, hand: hand, foot: foot)
+        if let joints = pose.climbPose { onClimb(joints) }
+        return pose.rows
     }
 
     private typealias Point = PetRig.Point
 
     private struct Grid {
         var pixels: [[Character]]
+        var climbPose: PetRig.ClimbPose?
         let limbScale: Int
         var width: Int { pixels.first?.count ?? 0 }
         var height: Int { pixels.count }
@@ -421,10 +478,9 @@ struct SpriteMotionArtwork {
             let grip = joints.grip, shoe = joints.shoe
             let unit = limbScale
             var pose = Grid(width: width, height: height, limbScale: unit)
-            let elbow = Point((arm.x + grip.x) / 2, (arm.y + grip.y) / 2)
-            let knee = Point((leg.x + shoe.x) / 2, (leg.y + shoe.y) / 2 - unit)
-            pose.limb(from: arm, via: elbow, to: grip, fill: hand, gripping: true)
-            pose.limb(from: leg, via: knee, to: shoe, fill: foot, gripping: true)
+            pose.climbPose = joints
+            pose.limb(from: arm, via: joints.elbow, to: grip, fill: hand, gripping: true)
+            pose.limb(from: leg, via: joints.knee, to: shoe, fill: foot, gripping: true)
             // Replace only the wall-facing seam where the paw meets the
             // torso. A diagonal stroke can overlap the seam with its outline.
             for (y, row) in pixels.enumerated() {
@@ -432,6 +488,10 @@ struct SpriteMotionArtwork {
                 for x in row.indices where row[x] != "." {
                     let column = x + joints.dx
                     let line = y + joints.dy
+                    // Check the actual limb mask before the torso covers it.
+                    if (row[x] == "E" || row[x] == "m") && pose.filled(x: column, y: line) {
+                        joints.markFaceOverlap()
+                    }
                     if x == seam, row[x] == "K", pose.filled(x: column, y: line),
                        pose.filled(x: column + wall, y: line),
                        pose.filled(x: column, y: line - 1), pose.filled(x: column, y: line + 1) {

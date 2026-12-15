@@ -894,7 +894,7 @@ enum CustomAppSprites {
     ]
 
     static let calendarRig = CompactPetLayout(
-        handRows: 21...33, torsoColumns: 6...39, shoulderRow: 25,
+        handRows: 21...33, torsoColumns: 5...40, shoulderRow: 25,
         footRow: 45, leftHip: 15, rightHip: 31, gripRow: 17
     ).artwork(from: calendarRows)
 
@@ -1235,7 +1235,7 @@ enum CustomAppSprites {
     ]
 
     static let remindersRig = CompactPetLayout(
-        handRows: 20...33, torsoColumns: 7...39, shoulderRow: 24,
+        handRows: 20...33, torsoColumns: 6...40, shoulderRow: 24,
         footRow: 45, leftHip: 15, rightHip: 31, gripRow: 16
     ).artwork(from: remindersRows)
 
@@ -1471,18 +1471,18 @@ enum CustomAppSprites {
         "...HLLLBBBBBBBBBBBBBBBBBBBBLLLH...",
         "...HLLLLBBBBBBBBBBBBBBBBBBLLLLH...",
         "...HLLLLLBBBBBBBGGBBBBBBBLLLLLH...",
-        "......KLLBBBBBBBBBBBBBBBBLLK......",
-        "......KLLLBBBBBBBBBBBBBBLLLK......",
-        "......KLLBBBBBBBBBBBBBBBBLLK......",
-        "......KLLBBBBBBBBBBBBBBBBLLK......",
-        "......KLBBBBBBBBBBBBBBBBBBLK......",
-        "......KBBBBBBBBBBBBBBBBBBBBK......",
-        "......KBBBBBBBBBBBBBBBBBBBBK......",
-        "......KBBBBBBBBBBBBBBBBBBBBK......",
-        "......KBBBBBBBBBBBBBBBBBBBBK......",
-        "......KBBBBBBBBBBBBBBBBBBBBK......",
-        "......KBBBBBBBBBBBBBBBBBBBBK......",
-        "...KHSSBBBBBBBBBBBBBBBBBBBBSSHK...",
+        "....KDWLLBBBBBBBBBBBBBBBBLLLLK....",
+        "....KDWLLLBBBBBBBBBBBBBBLLLLDK....",
+        "....KLLLLBBBBBBBBBBBBBBBBLLLLK....",
+        "....KLLLLBBBBBBBBBBBBBBBBLLLLK....",
+        "....KLLLBBBBBBBBBBBBBBBBBBLLLK....",
+        "....KLLBBBBBBBBBBBBBBBBBBBBLLK....",
+        "....KLLBBBBBBBBBBBBBBBBBBBBLLK....",
+        "....KLPBBBBBBBBBBBBBBBBBBBBBLK....",
+        "....KLPBBBBBBBBBBBBBBBBBBBBBLK....",
+        "....KLPBBBBBBBBBBBBBBBBBBBBBSK....",
+        "....KSSBBBBBBBBBBBBBBBBBBBBBSK....",
+        "....HSSBBBBBBBBBBBBBBBBBBBBSSH....",
         "....HSSBBBBBBBBBBBBBBBBBBBBSSH....",
         "....HSSSBBBBBBBBBBBBBBBBBBSSSH....",
         "....HHSSSBBBBBBBBBBBBBBBBSSSHH....",
@@ -1841,7 +1841,7 @@ enum CustomAppSprites {
     ]
 
     static let photosRig = CompactPetLayout(
-        handRows: 17...33, torsoColumns: 7...40, shoulderRow: 23,
+        handRows: 17...33, torsoColumns: 6...41, shoulderRow: 23,
         footRow: 45, leftHip: 16, rightHip: 31, gripRow: 15
     ).artwork(from: photosRows)
 

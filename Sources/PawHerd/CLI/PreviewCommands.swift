@@ -3,6 +3,24 @@ import AppKit
 /// 无界面 CLI 调试与离屏渲染入口（`--bench` / `--dump` / `--preview*`）。
 enum PreviewCommands {
     static func runIfRequested(arguments: [String] = CommandLine.arguments) -> Bool {
+        if let index = arguments.firstIndex(of: "--preview-weather-motion") {
+            guard index + 2 < arguments.count else {
+                MotionLab.fail("Usage: --preview-weather-motion <pet-id> <output-directory>")
+            }
+            WeatherMotionPreview.export(petID: arguments[index + 1], directory: arguments[index + 2])
+            return true
+        }
+
+        if let index = arguments.firstIndex(of: "--validate-motion") {
+            MotionLab.validate(Array(arguments.dropFirst(index + 1)))
+            return true
+        }
+
+        if let index = arguments.firstIndex(of: "--preview-action") {
+            MotionLab.export(Array(arguments.dropFirst(index + 1)))
+            return true
+        }
+
         if arguments.contains("--bench") {
             BenchmarkRunner.run()
             return true
@@ -855,7 +873,7 @@ enum PreviewCommands {
             let world = PetWorld { [] }
             world.updateScreens([screen])
             world.nestPos = CGPoint(x: -500, y: -500)
-            world.cabinEnv = PetWorld.CabinEnvironment(desktopAtmosphereEnabled: false)
+            world.cabinEnv = PetWorld.CabinEnvironment(weather: .snow, desktopAtmosphereEnabled: true)
 
             let pet = Pet(def: previewDef)
             pet.stats = AgentStats(sessions: 1, tokens: 1, lastActive: Date())
@@ -870,13 +888,9 @@ enum PreviewCommands {
 
         let charge = makeWorld(petX: 62)
         let chargePet = charge.1
-        let chargeCenter = CGPoint(
-            x: chargePet.cx + chargePet.w * 0.5 + 9,
-            y: chargePet.y + chargePet.h * 0.53
-        )
         chargePet.petSquish = 0.065
-        chargePet.weather.snowballChargeTimer = 0.2
-        chargePet.weather.snowballChargeDuration = 0.38
+        chargePet.weather.snowballChargeTimer = 0.08
+        let chargeCenter = charge.0.snowballOrigin(for: chargePet)
         chargePet.particles = [
             Particle(
                 x: chargeCenter.x - 11, y: chargeCenter.y - 3, vx: 15, vy: 6,
@@ -902,6 +916,7 @@ enum PreviewCommands {
 
         let flight = makeWorld(petX: 34)
         let flightPet = flight.1
+        flightPet.weather.snowballLaunchTimer = 0.11
         flightPet.particles = [
             Particle(
                 x: 174, y: 92, vx: 0, vy: 0, life: 0.8,
@@ -926,7 +941,7 @@ enum PreviewCommands {
         let impactPoint = CGPoint(x: targetPet.cx + targetPet.w * 0.38, y: targetPet.y + targetPet.h * 0.53)
         targetPet.petSquish = 0.14
         targetPet.weather.snowballHitSquish = 0.14
-        targetPet.weather.snowballHitTimer = 0.32
+        targetPet.weather.snowballHitTimer = 0.24
         targetPet.particles.append(Particle(
             x: impactPoint.x, y: impactPoint.y, vx: 0, vy: 0, life: 0.42,
             kind: .snowImpact, maxLife: 0.42, renderCenterOffset: CGPoint(x: 12.15, y: 12.15)

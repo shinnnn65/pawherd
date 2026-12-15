@@ -83,6 +83,7 @@ extension PetWorld {
     }
 
     func edgeStep(_ p: Pet, _ dt: CGFloat) -> CGFloat {
+        if let play = p.weather.play { return play.direction * play.speed * dt }
         let pace = p.surface == .ceiling ? SpriteMotionArtwork.ceilingPace(frame: p.frame) : 1
         return p.facing * p.walkSpeed * (p.hunger == .skinny ? 0.7 : 1)
             * weatherMovementMultiplier(for: p) * pace * dt
@@ -227,6 +228,7 @@ extension PetWorld {
             p.activityDuration = 0
             p.stateTimer = .random(in: 0.6...1.6)
         }
+        landWeatherPlay(p)
         if impact < -1050 {
             p.say("哎哟!", 1.4)
         } else if let base = onPet, p.bubble == nil {
@@ -282,6 +284,7 @@ extension PetWorld {
     func chance(_ perSecond: Double, dt: CGFloat) -> Bool { Double.random(in: 0..<1) < perSecond * Double(dt) }
 
     func updateActivity(_ p: Pet, _ dt: CGFloat) {
+        if p.weather.play != nil { return }
         if p.stackLoad > 0 {
             p.state = .idle
             p.activity = .idle
@@ -348,9 +351,9 @@ extension PetWorld {
     }
 
     func checkMeet(_ p: Pet, active: [Pet]) {
-        guard p.meetCooldown <= 0, p.standingOn == nil, p.surface == .floor else { return }
+        guard p.weather.play == nil, p.meetCooldown <= 0, p.standingOn == nil, p.surface == .floor else { return }
         func tryMeet(_ o: Pet) -> Bool {
-            guard o !== p && o.grounded && o.standingOn == nil && abs(o.y - p.y) < 4 else { return true }
+            guard o !== p && o.weather.play == nil && o.grounded && o.standingOn == nil && abs(o.y - p.y) < 4 else { return true }
             let gap = abs(o.cx - p.cx)
             guard gap < (p.w + o.w) / 2 * 0.78, (o.cx - p.cx) * p.facing > 0 else { return true }
             p.meetCooldown = p.personality.traits.meetCooldownSeconds

@@ -12,7 +12,7 @@
 
 只读相关章节。完整索引见 [文档目录](docs/README.md)，计划与归档不代表已实现行为。
 
-- 通用动作、体型、衣物查 [模块化宠物 §3](docs/specs/modular-pets.md)，触发与状态查 [宠物互动](docs/specs/pet-interactions.md)。专属角色设计与转码使用 [美术技能](.agents/skills/pawherd-pet-art/SKILL.md)。
+- 通用动作开发与验收用[动作技能](.agents/skills/pawherd-motion/SKILL.md)。体型、衣物查 [模块化宠物 §3](docs/specs/modular-pets.md)，触发与状态查 [宠物互动](docs/specs/pet-interactions.md)。专属角色设计与转码使用 [美术技能](.agents/skills/pawherd-pet-art/SKILL.md)。
 - 跨模块或桌面显示契约查 [架构与变更地图](docs/architecture.md)。新增共享显示字段由 `PetRenderSnapshot` 统一提供，检查三端调用方。仅改动作帧时从精灵生成和播放路径入手。
 - 成长与偶遇查 [已定规则](docs/decisions/growth-and-encounter.md)。官方联合构建与发布查 [发版流程](docs/release-process.md)。
 

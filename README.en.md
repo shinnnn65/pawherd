@@ -6,7 +6,7 @@
   <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="CHANGE.md">Changelog</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>Download</strong></a>
 </p>
 
-<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.2.2</p>
+<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.2.3</p>
 
 ![PawHerd desktop preview with two pixel companions beside their cabin](docs/assets/preview.png)
 
@@ -61,6 +61,7 @@ Run `./scripts/package-release.sh` to build the installer `.dmg` and the in-app 
 - [obsidian-prism](https://github.com/RMvdesi/obsidian-prism) inspired the pixel companions and cozy scenes. PawHerd's code, shaders, and sprites are independently implemented.
 - [claude-web](https://github.com/claudenoshujin/claude-web) inspired mascot stacking.
 - [Tauri Updater](https://v2.tauri.app/plugin/updater/) and [Sparkle](https://sparkle-project.org/documentation/publishing/) inspired the static update manifest used when the GitHub API is unavailable.
+- The custom pet workflow in Codex inspired Motion Lab’s offline animation previews and frame checks.
 - [agentpet](https://github.com/ntd4996/agentpet) inspired tying pet growth to local coding activity.
 - [OpenPets](https://github.com/OpenPetsHQ/openpets) and [Clyde](https://github.com/QingJ01/Clyde) informed the local-first approach and pet reactions to app activity.
 - Shimeji desktop pets inspired window and screen-edge climbing. The Pokémon series inspired encounters, collecting, and growth.

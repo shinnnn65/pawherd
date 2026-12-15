@@ -349,7 +349,7 @@ final class PetWorld {
 
         for p in pets where !p.inNest {
             hasAnyDesktopPet = true
-            if p.state == .fall || p.state == .drag || p.edgeLeap != nil
+            if p.weather.play != nil || p.state == .fall || p.state == .drag || p.edgeLeap != nil
                 || p.petTickleShakeTimer > 0 || !p.particles.isEmpty
                 || abs(p.petSquish) > 0.01 || p.compression > 0.01
                 || p.weather.snowballChargeTimer > 0 || p.weather.snowballHitTimer > 0 {
@@ -592,6 +592,7 @@ final class PetWorld {
         p.petSquish = 0
         p.petSquishVel = 0
         p.resetPetting()
+        endWeatherPlay(p)
         p.standingOn = nil
         p.windowGrip = nil
         p.edgeLeap = nil
@@ -1055,7 +1056,10 @@ final class PetWorld {
         }
 
         let speedMul: CGFloat = (p.hunger == .skinny ? 0.65 : 1.0) * (p.petSprintTimer > 0 ? p.petSprintSpeedMul : 1.0)
-        if p.state == .walk {
+        if let play = p.weather.play {
+            p.x += play.direction * play.speed * dt
+            clampHorizontalAcrossScreens(p, bounce: false)
+        } else if p.state == .walk {
             p.x += p.facing * p.walkSpeed * speedMul * weatherMovementMultiplier(for: p) * dt
             p.x += weatherGroundDrift(for: p) * dt
             handleFloorHorizontalBounds(p)

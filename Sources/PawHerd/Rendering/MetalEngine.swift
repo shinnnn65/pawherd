@@ -94,6 +94,7 @@ final class MetalEngine {
         case pet(id: String, hunger: HungerState, surface: BorderSurface, facingPositive: Bool,
                  isHeld: Bool, frame: Int, resting: Bool, sitting: Bool, eyesClosed: Bool,
                  cursorDimmed: Bool, outlined: Bool)
+        case weatherPet(PetSpriteKey)
         case petSnowballAura(PetSpriteKey)
         case particle(ParticleKind)
         case cabinZzz

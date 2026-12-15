@@ -4,7 +4,7 @@ enum PetRadialAction: Equatable {
     case poke
     case forceSleep
     case resetAuto
-    case snowballPlay
+    case snowballPlay, splash, chaseLeaf, sunbathe
 }
 
 struct PetRadialButton {
@@ -137,12 +137,37 @@ enum PetRadialArtwork {
         "W": hex("FFFFFF"),
     ]
 
+    private static func badge(_ icon: [String]) -> [String] {
+        var rows = snowballRows.map { $0.replacingOccurrences(of: "W", with: "B") }
+        for (index, row) in icon.enumerated() {
+            let y = index + 4
+            rows[y] = String(rows[y].prefix(4)) + row + String(rows[y].suffix(4))
+        }
+        return rows
+    }
+
+    private static let splashRows = badge([
+        "BBBBWBBBB", "BBBWWWBBB", "BBBWWWBBB", "BBWWWWWBB", "BBWWWWWBB",
+        "BWWWWWWWB", "BWWWSWWWB", "BBWWSSWBB", "BBBWWWBBB"
+    ])
+    private static let leafRows = badge([
+        "BBBBBBBWW", "BBBBWWWWW", "BBWWWWWSW", "BWWWWWSWW", "BWWWWSWWW",
+        "BWWWSWWWB", "BWWSWWWWB", "BWSWWWBBB", "BSBBBBBBB"
+    ])
+    private static let sunRows = badge([
+        "BBBBWBBBB", "BWBBBBBWB", "BBBWWWBBB", "BBWWWWWBB", "WBWWWWWBW",
+        "BBWWWWWBB", "BBBWWWBBB", "BWBBBBBWB", "BBBBWBBBB"
+    ])
+
     static func rows(for action: PetRadialAction) -> [String] {
         switch action {
         case .poke: return pokeRows
         case .forceSleep: return sleepRows
         case .resetAuto: return autoRows
         case .snowballPlay: return snowballRows
+        case .splash: return splashRows
+        case .chaseLeaf: return leafRows
+        case .sunbathe: return sunRows
         }
     }
 
@@ -152,7 +177,9 @@ enum PetRadialArtwork {
         case .poke: base = pokePalette
         case .forceSleep: base = sleepPalette
         case .resetAuto: base = autoPalette
-        case .snowballPlay: base = snowballPalette
+        case .snowballPlay, .splash: base = snowballPalette
+        case .chaseLeaf: base = ["K": hex("543715"), "B": hex("DB8437"), "S": hex("99531A"), "W": hex("FFF2A3")]
+        case .sunbathe: base = ["K": hex("714214"), "B": hex("FFBC3C"), "S": hex("E68C20"), "W": .white]
         }
         if pressed {
             if let b = base["B"] { base["B"] = b.blended(withFraction: 0.22, of: .black) ?? b }

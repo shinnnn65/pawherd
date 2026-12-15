@@ -62,6 +62,10 @@
   4. **Layer 4 · 独立悬浮身份徽章层（Badges + Shiny）**：
      - 7 款：`globe`、`chatBubble`、`palette`、`terminal`、`openBook`、`musicNotes`、`compass`；脱离素体独立悬浮绘制（睡眠/拖拽/冒泡自动收起），约 3% 概率触发 `isShiny`（宝石皇冠 + 暖金高光）。
 - **离线 QA 验证入口**：
+  - `swift run PawHerd --preview-weather-motion deepseek /tmp/weather` 在隔离场景中点击天气按钮并推进桌面物理，生成 `rain.gif`、`wind.gif`、`sunny.gif`、单宠追球 `snow.gif` 和双宠对战 `snow-duel.gif`。可替换目标宠物 ID。
+  - Motion Lab 用 `swift run PawHerd --preview-action climb-left-up antigravity /tmp/climb.gif` 从当前构建的 `Catalog.all` 或 `CustomAppSprites.all` 按 ID 导出循环 GIF。默认从左至右为瘦身、正常、圆润，可在路径后追加 `skinny`、`normal` 或 `chubby` 单独查看。动作支持 `walk`、`hang`、`held`、`climb-{left,right}-{up,down}`。预览默认按每帧 120 ms 原地循环播放，桌面移动速度由物理系统决定。部分角色的正常和圆润体型共用原图。
+  - `--debug-rig` 仅用于侧墙动作，标出靠墙侧的肩肘手（青色）、胯膝脚（橙色）和手脚的循环轨迹。`--once` 导出单次播放，`--frame-ms 120,80,120,280` 为四帧示例，按播放顺序每帧一个时长，取 20 至 655350 ms 的 10 ms 整数倍。两项时序参数仅影响导出的 GIF。桌面拎起由 `MotionTiming` 按每帧 90 ms 循环取帧。
+  - `--validate-motion all` 检查当前构建注册的全部角色、三种体型和上述七种动作的默认姿态。可将 `all` 换成 `climb` 或单个动作，末尾可指定宠物 ID。检查空帧、画布与色板；攀爬另检查靠墙侧肢体可达距离、手脚间距、关节落点、肢体与眼口像素重叠、相邻帧和首尾帧的接触点纵向跳变及躯干偏移。异常时报告从 1 开始的帧号并以非零码退出。描边接缝、手脚触墙质感和过渡仍需目检。
   - `--preview-genes <file.png>` 生成通用软件宠物放大图及与 Coding Agent 同屏的 `1:1` 对比图。
   - `--preview-motion <dir>` 输出姿态抽样表 `motion-qa.png` 和四张侧墙逐帧图。当前 [runPreviewMotion](../../Sources/PawHerd/CLI/PreviewCommands.swift) 使用固定名单，绘制 `sprite.normal`。新增角色须确认实际入图。改动体型、锚点或动作约束时，用测试或补充离屏预览覆盖受影响的 `skinny` / `chubby` 变体，检查抬手遮脸、肩胯断线与贴墙距离。
 

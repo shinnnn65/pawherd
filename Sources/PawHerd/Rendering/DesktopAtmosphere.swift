@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 
 enum DesktopAtmosphereSpriteKind: Int, Hashable, CaseIterable {
+    case sunbeam, playPuddle
     case sunMoteSmall
     case sunMoteSparkle
     case firefly
@@ -136,6 +137,10 @@ enum DesktopAtmosphere {
 
     static func spriteRows(for kind: DesktopAtmosphereSpriteKind) -> [String] {
         switch kind {
+        case .sunbeam:
+            return sunbeamRows
+        case .playPuddle:
+            return ["...RRRRLLLLLLRRRR....", ".rRRRRRRRRRRRRRRRRRr."]
         case .sunMoteSmall:
             return [
                 "GL",
@@ -237,6 +242,8 @@ enum DesktopAtmosphere {
 
     static func spritePalette(for kind: DesktopAtmosphereSpriteKind, isNight: Bool) -> [Character: NSColor] {
         switch kind {
+        case .sunbeam:
+            return ["G": hex("FFCD68")]
         case .sunMoteSmall, .sunMoteSparkle:
             return isNight
                 ? ["L": hex("FFFDF2"), "G": hex("FDE68A"), "S": hex("93C5FD")]
@@ -245,7 +252,7 @@ enum DesktopAtmosphere {
             return isNight
                 ? ["L": hex("FEF9C3"), "G": hex("FACC15"), "S": hex("D97706")]
                 : ["L": hex("FEF9C3"), "G": hex("FDE047"), "S": hex("CA8A04")]
-        case .rainFar, .rainNear, .rainSplash, .rainPuddle:
+        case .rainFar, .rainNear, .rainSplash, .rainPuddle, .playPuddle:
             return isNight
                 ? ["L": hex("E0F2FE"), "R": hex("93C5FD"), "r": hex("60A5FA")]
                 : ["L": hex("FFFFFF"), "R": hex("7DD3FC"), "r": hex("38BDF8")]
@@ -899,5 +906,65 @@ enum DesktopAtmosphere {
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         z = z ^ (z >> 31)
         return Double(z >> 11) / Double(1 << 53)
+    }
+}
+
+
+extension DesktopAtmosphere {
+    private static let sunbeamRows = (0..<36).map { row in
+        let offset = row / 2
+        return String(repeating: ".", count: 18 - offset) + String(repeating: "G", count: 30)
+            + String(repeating: ".", count: offset)
+    }
+
+    static func appendPlay(_ play: WeatherPlay, for p: Pet, into buffer: inout [DesktopAtmosphereParticle]) {
+        let t = play.elapsed
+        let direction = play.direction
+        func add(_ kind: DesktopAtmosphereSpriteKind, _ x: CGFloat, _ y: CGFloat,
+                 px: CGFloat = 2.5, opacity: CGFloat = 1) {
+            let size = spriteSize(for: kind, px: px)
+            let origin = CGPoint(x: x - size.width / 2, y: y - size.height / 2)
+            buffer.append(DesktopAtmosphereParticle(spriteKey: .fixed(kind), origin: origin,
+                                                     px: px, opacity: Float(opacity), isNight: false))
+        }
+        switch play.weather {
+        case .rain:
+            if play.phase != .landed {
+                add(.playPuddle, play.targetX, play.floorY + 3, px: 3)
+            } else {
+                let u = (t - 1.04) / 0.65
+                guard u < 1 else { return }
+                for side: CGFloat in [-1, 1] {
+                    let base = play.targetX + side * (p.w / 2 + 4)
+                    add(.rainSplash, base + side * 78 * u, play.floorY + 5 + 140 * u * (1 - u), opacity: 1 - u)
+                    add(.rainSplash, base + side * 96 * u, play.floorY + 5 + 72 * u * (1 - u), opacity: 1 - u)
+                    add(.rainPuddle, play.targetX + side * 45 * u, play.floorY + 2, opacity: 1 - u)
+                }
+            }
+        case .wind:
+            let run = min(1, max(0, t - 0.48))
+            let lift = min(1, max(0, (t - 1.48) / 0.88))
+            let reach = p.w / 2 + 14 * p.px * p.def.sprite.pixelDensity
+            let offset = -60 + (94 + reach) * min(1, t / 0.48) - 34 * run + 90 * lift
+            let y = play.floorY + p.h * 0.52 + 8 * sin(t * 6) + 67 * lift
+            if lift < 1 {
+                add(Int(t * 8).isMultiple(of: 2) ? .leafGold : .leafTumble, p.cx + direction * offset, y, px: 4)
+            }
+            if play.phase == .flying {
+                add(.windStreakLong, p.cx - direction * (p.w / 2 + 28), p.y + 12)
+                add(.windStreakShort, p.cx - direction * (p.w / 2 + 18), p.cy)
+            }
+        case .sunny:
+            let glow = min(1, t / 0.8, (4.4 - t) / 0.5)
+            add(.sunbeam, p.cx + 36, p.y + 72, px: 4, opacity: 0.12 * glow)
+            for i in 0..<6 {
+                let u = (t * 0.48 + Double(i) / 6).truncatingRemainder(dividingBy: 1)
+                let side: CGFloat = i.isMultiple(of: 2) ? 1 : -1
+                let x = p.cx + side * (p.w / 2 + 9 + 14 * sin(u * .pi))
+                add(.sunMoteSparkle, x, p.y + 8 + u * (p.h + 20), opacity: sin(u * .pi))
+            }
+        case .snow:
+            break
+        }
     }
 }

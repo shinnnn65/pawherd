@@ -271,6 +271,10 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
     private func petDrawingBounds(_ pet: Pet) -> CGRect {
         // Allow for the sticker outline, tickle shake, stretch, level crown and floating badge.
         var r = pet.rect.insetBy(dx: -12, dy: -max(10, pet.h * 0.14 + 10))
+        if pet.weather.play != nil || WeatherFrame.snowball(pet.weather) != nil {
+            let margin = CGFloat(pet.variant.weatherInset + pet.variant.height / 4) * pet.px
+            r = r.insetBy(dx: -margin, dy: 0)
+        }
         if pet.surface == .ceiling {
             r = CGRect(x: r.minX, y: r.minY, width: r.width,
                        height: r.height + CGFloat(pet.variant.ceilingGripRow) * pet.px)

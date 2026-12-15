@@ -33,3 +33,27 @@ struct ClimbStep {
         ClimbStep(hand:  1, foot: 2, lean: 0, lift: 0, tuck: 0),
     ])
 }
+
+/// A time schedule for discrete frames. Travel-based clips keep using their stride.
+struct MotionTiming {
+    let milliseconds: [Int]
+    let repeats: Bool
+    private let duration: Int
+
+    init(milliseconds: [Int], repeats: Bool) {
+        precondition(!milliseconds.isEmpty && milliseconds.allSatisfy { $0 > 0 })
+        self.milliseconds = milliseconds
+        self.repeats = repeats
+        duration = milliseconds.reduce(0, +)
+    }
+
+    func sample(at elapsedMS: Int) -> (frame: Int, finished: Bool) {
+        if !repeats && elapsedMS >= duration { return (milliseconds.count - 1, true) }
+        var position = max(0, elapsedMS) % duration
+        for (index, delay) in milliseconds.enumerated() {
+            if position < delay { return (index, false) }
+            position -= delay
+        }
+        preconditionFailure("Invalid motion timing")
+    }
+}

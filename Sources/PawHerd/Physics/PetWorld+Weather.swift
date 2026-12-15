@@ -121,6 +121,8 @@ extension PetWorld {
             }
         }
 
+        updateWeatherPlay(p, dt: dt)
+        if p.weather.play != nil { return }
         guard cabinEnv.desktopAtmosphereEnabled,
               !p.inNest,
               dragPet !== p,
@@ -194,7 +196,6 @@ extension PetWorld {
             p.weather.snowballChargeTargetPoint = nil
             p.weather.snowballChargeShouldChase = false
             p.weather.snowballChargeParticleTimer = 0
-            p.weather.snowballChargeBallShown = false
             p.particles.removeAll { $0.kind == .snowballCharge }
             return
         }
@@ -207,21 +208,14 @@ extension PetWorld {
             p.weather.snowballChargeParticleTimer = 0.07
         }
 
-        if !p.weather.snowballChargeBallShown,
-           p.weather.snowballChargeTimer <= 0.12 {
+        // Follow the lifting paw until release, even when the window moves.
+        if p.weather.snowballChargeTimer > 0, p.weather.snowballChargeTimer <= 0.22 {
             let ball = snowballOrigin(for: p)
-            let life: CGFloat = 0.14
+            p.particles.removeAll { $0.kind == .snowballCharge }
             p.particles.append(Particle(
-                x: ball.x,
-                y: ball.y,
-                vx: 0,
-                vy: 0,
-                life: life,
-                kind: .snowballCharge,
-                maxLife: life,
+                x: ball.x, y: ball.y, vx: 0, vy: 0, life: 1, kind: .snowballCharge,
                 renderCenterOffset: CGPoint(x: 7, y: 7)
             ))
-            p.weather.snowballChargeBallShown = true
         }
 
         guard p.weather.snowballChargeTimer <= 0 else { return }
@@ -238,8 +232,7 @@ extension PetWorld {
         p.weather.snowballChargeTargetID = nil
         p.weather.snowballChargeTargetPoint = nil
         p.weather.snowballChargeShouldChase = false
-        p.weather.snowballChargeBallShown = false
-        p.weather.snowballLaunchTimer = 0.14
+        p.weather.snowballLaunchTimer = PetWeatherState.launchDuration
 
         if let point {
             throwSnowball(from: p, to: point, targetPetID: targetID)
@@ -253,11 +246,11 @@ extension PetWorld {
         }
 
         if shouldChase {
-            p.weather.snowChaseTimer = 0.9
+            p.weather.snowChaseTimer = PetWeatherState.chaseDuration
             p.state = .walk
             p.activity = .walk
-            p.activityDuration = 0.9
-            p.stateTimer = 0.9
+            p.activityDuration = PetWeatherState.chaseDuration
+            p.stateTimer = PetWeatherState.chaseDuration
         } else {
             p.state = .idle
             p.activity = .idle
@@ -272,7 +265,7 @@ extension PetWorld {
             : 0
         let chargeSquish = CGFloat(sin(.pi * max(0, min(1, chargeProgress)))) * 0.065
         let launchStretch = p.weather.snowballLaunchTimer > 0
-            ? -0.035 * CGFloat(p.weather.snowballLaunchTimer / 0.14)
+            ? -0.035 * CGFloat(p.weather.snowballLaunchTimer / PetWeatherState.launchDuration)
             : 0
         if p.weather.snowballHitSquish > 0 {
             p.weather.snowballSquish = p.weather.snowballHitSquish
@@ -283,11 +276,10 @@ extension PetWorld {
         }
     }
 
-    private func snowballOrigin(for p: Pet) -> CGPoint {
-        CGPoint(
-            x: p.cx + p.facing * (p.w * 0.5 + 9),
-            y: p.y + p.h * 0.53
-        )
+    func snowballOrigin(for p: Pet) -> CGPoint {
+        let lift = 1 - min(1, p.weather.snowballChargeTimer / 0.22)
+        let reach = p.w * (0.38 + 0.12 * lift) + 6 * p.px * p.def.sprite.pixelDensity
+        return CGPoint(x: p.cx + p.facing * reach, y: p.y + p.h * (0.24 + 0.29 * lift))
     }
 
     private func emitSnowballChargeSpark(for p: Pet) {
@@ -361,6 +353,7 @@ extension PetWorld {
                 && !$0.isFainting
                 && dragPet !== $0
                 && radialMenuPet !== $0
+                && $0.weather.play == nil
                 && $0.weather.snowballChargeTimer <= 0
         }
     }
@@ -601,7 +594,6 @@ extension PetWorld {
             pet.weather.snowballChargeTargetPoint = nil
             pet.weather.snowballChargeShouldChase = false
             pet.weather.snowballChargeParticleTimer = 0
-            pet.weather.snowballChargeBallShown = false
             pet.particles.removeAll {
                 $0.kind == .snowballCharge
                     || ($0.kind == .snowball && $0.targetPetID.map(participantIDs.contains) == true)
@@ -632,16 +624,12 @@ extension PetWorld {
         thrower.weather.snowballChargeTargetPoint = targetPoint
         thrower.weather.snowballChargeShouldChase = shouldChase
         thrower.weather.snowballChargeParticleTimer = 0
-        thrower.weather.snowballChargeBallShown = false
     }
 
     func throwSnowball(from thrower: Pet, to target: CGPoint, targetPetID: String?) {
         let direction: CGFloat = target.x >= thrower.cx ? 1 : -1
         thrower.facing = direction
-        let start = CGPoint(
-            x: thrower.cx + direction * (thrower.w * 0.5 + 9),
-            y: thrower.y + thrower.h * 0.53
-        )
+        let start = snowballOrigin(for: thrower)
         let deltaX = target.x - start.x
         let flightTime = min(0.95, max(0.48, abs(deltaX) / 280))
         let deltaY = target.y - start.y
@@ -685,6 +673,7 @@ extension PetWorld {
             }) else { continue }
 
             owner.particles.remove(at: index)
+            target.facing = owner.cx < target.cx ? -1 : 1
             emitSnowballImpact(on: target, at: point)
             if var session = snowballPlaySession,
                session.throwerID == owner.def.id,
@@ -702,7 +691,7 @@ extension PetWorld {
     }
 
     private func emitSnowballImpact(on target: Pet, at point: CGPoint) {
-        target.weather.snowballHitTimer = 0.32
+        target.weather.snowballHitTimer = PetWeatherState.hitDuration
         target.weather.snowballHitSquish = 0.16
         let impactLife: CGFloat = 0.42
         target.particles.append(Particle(

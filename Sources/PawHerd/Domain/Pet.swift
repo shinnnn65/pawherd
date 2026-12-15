@@ -48,7 +48,35 @@ struct Particle {
     }
 }
 
+struct WeatherPlay {
+    enum Phase { case preparing, flying, landed }
+    let weather: ResolvedWeather
+    let direction: CGFloat
+    var targetX: CGFloat
+    var floorY: CGFloat
+    var phase: Phase = .preparing
+    var elapsed: Double = 0
+
+    var frame: WeatherFrame {
+        .play(weather, Int((elapsed * 25).rounded()))
+    }
+
+    var speed: CGFloat {
+        if weather == .wind && phase == .preparing && elapsed >= 0.48 { return 108 }
+        if weather == .rain && phase == .landed {
+            let progress = min(1, max(0, (elapsed - 1.12) / 0.56))
+            return elapsed < 1.12 ? 0 : 128 * (1 - progress)
+        }
+        return 0
+    }
+}
+
 struct PetWeatherState {
+    static let launchDuration = 0.14
+    static let hitDuration = 0.32
+    static let chaseDuration = 0.9
+
+    var play: WeatherPlay?
     var groundSlipTimer: Double = 0
     var groundSlipVelocity: CGFloat = 0
     var groundSlipCooldown: Double = .random(in: 4...9)
@@ -64,7 +92,6 @@ struct PetWeatherState {
     var snowballChargeTargetPoint: CGPoint?
     var snowballChargeShouldChase = false
     var snowballChargeParticleTimer: Double = 0
-    var snowballChargeBallShown = false
     var snowballHitTimer: Double = 0
     var snowballHitSquish: CGFloat = 0
     var snowballLaunchTimer: Double = 0

@@ -2,6 +2,7 @@ import AppKit
 
 /// Shared desktop atmosphere state and geometry for all three overlay renderers.
 struct DesktopAtmosphereRenderSnapshot {
+    private var playParticles: [DesktopAtmosphereParticle] = []
     let environment: PetWorld.CabinEnvironment
     let time: Double
     let screen: CGRect
@@ -21,6 +22,13 @@ struct DesktopAtmosphereRenderSnapshot {
         occludingRects = world.cabinEnv.coversWindows
             ? []
             : world.occludingWindowRects(intersecting: screen)
+        if environment.desktopAtmosphereEnabled {
+            for pet in world.pets where !pet.inNest {
+                if let play = pet.weather.play, play.weather == environment.weather {
+                    DesktopAtmosphere.appendPlay(play, for: pet, into: &playParticles)
+                }
+            }
+        }
     }
 
     func fillParticles(into buffer: inout [DesktopAtmosphereParticle]) {
@@ -32,11 +40,13 @@ struct DesktopAtmosphereRenderSnapshot {
             accumulationSpans: accumulationSpans,
             occludingRects: occludingRects
         )
+        buffer.append(contentsOf: playParticles)
     }
 }
 
 /// Shared cache key for CPU/CALayer pet sprite bitmaps.
 struct PetSpriteKey: Hashable {
+    let weather: WeatherFrame?
     let petID: String
     let hunger: HungerState
     let surface: BorderSurface
@@ -52,6 +62,7 @@ struct PetSpriteKey: Hashable {
 /// Shared visual state snapshot for a desktop pet across all three overlay backends
 /// (`SpriteLayerOverlayView`, `PetView`, and `MetalOverlayView`).
 struct PetRenderSnapshot {
+    private let weatherPose: WeatherPose?
     let sprite: Sprite
     let variant: SpriteVariant
     let surface: BorderSurface
@@ -83,9 +94,15 @@ struct PetRenderSnapshot {
         let surface = p.surface
         let facing = p.facing
         let usesMotion = p.state.usesLocomotionFrames && (p.state != .returningToNest || p.vx != 0)
-        let frame = usesMotion ? p.frame : nil
         let heldFrame = world.heldFrame(for: p)
-        let eyesClosed = p.blinking || p.state == .sleep || p.isBeingPetted || p.isFainting
+        let snowFrame = world.cabinEnv.desktopAtmosphereEnabled && world.cabinEnv.weather == .snow
+            && (p.state == .idle || p.state == .walk) && !p.isBeingPetted && !p.isFainting
+            ? WeatherFrame.snowball(p.weather) : nil
+        let weather = heldFrame == nil && surface == .floor ? p.weather.play?.frame ?? snowFrame : nil
+        let motion = weather?.pose
+        weatherPose = motion
+        let frame = usesMotion && weather == nil ? p.frame : nil
+        let eyesClosed = motion?.closed == true || p.blinking || p.state == .sleep || p.isBeingPetted || p.isFainting
 
         var cursorDimmed = false
         if sp.dimmedCursorColor != nil {
@@ -94,13 +111,15 @@ struct PetRenderSnapshot {
         }
 
         let isSittingSleep = heldFrame == nil && p.state == .sleep && p.surface == .floor && !p.isBeingPetted && !p.isFainting
-        let usesRestFrame = heldFrame == nil && !isSittingSleep && !p.isBeingPetted && !p.isFainting
+        let usesRestFrame = weather == nil && heldFrame == nil && !isSittingSleep && !p.isBeingPetted && !p.isFainting
             && abs(p.petSquish) < 0.01 && v.resting != nil && p.state == .idle && p.activity == .idle
             && p.stackLoad == 0 && p.standingOn == nil && p.compression == 0 && p.surface == .floor
             && world.t.truncatingRemainder(dividingBy: 3.4) > 2.4
 
         let restScale: CGFloat
-        if heldFrame != nil || usesRestFrame {
+        if let motion {
+            restScale = 1 - motion.squish
+        } else if heldFrame != nil || usesRestFrame {
             restScale = 1
         } else if p.surface == .floor && p.standingOn == nil && p.stackLoad == 0 && p.compression == 0
                     && (p.state == .idle || p.state == .sleep) {
@@ -118,12 +137,14 @@ struct PetRenderSnapshot {
         }
 
         let tickleShake: CGFloat = p.petTickleShakeTimer > 0 ? CGFloat(sin(world.t * 48) * 2.2) : 0
-        let scaleX = p.w / p.spriteW
+        let scaleX = p.w / p.spriteW * (1 + (motion?.squish ?? 0) * 0.42)
+        let inset = motion == nil ? 0 : CGFloat(v.weatherInset + v.height / 4) * p.px
+        let originX = p.cx - (p.spriteW / 2 + inset) * scaleX
         let scaleY = p.h / p.spriteH * restScale
         let ceilingLift: CGFloat = (surface == .ceiling && heldFrame == nil) ? CGFloat(v.ceilingGripRow) * p.px * scaleY : 0
         let safeScale = max(1, scale)
-        let drawX = ((p.x + tickleShake) * safeScale).rounded() / safeScale
-        let drawY = ((p.y + ceilingLift) * safeScale).rounded() / safeScale
+        let drawX = ((originX + tickleShake) * safeScale).rounded() / safeScale
+        let drawY = ((p.y + ceilingLift + (motion?.bob ?? 0) * p.px) * safeScale).rounded() / safeScale
 
         self.sprite = sp
         self.variant = v
@@ -144,8 +165,9 @@ struct PetRenderSnapshot {
             ? CGPoint(x: p.cx - 2.5 * p.px * 0.6, y: p.y + p.h * restScale + 2)
             : nil
         self.badgeLayout = PixelGeneSynthesizer.floatingBadgeLayout(for: p, restScale: restScale, time: world.t)
-        self.snowballHitFlashOpacity = min(1, max(0, CGFloat(p.weather.snowballHitTimer / 0.32)))
+        self.snowballHitFlashOpacity = min(1, max(0, CGFloat(p.weather.snowballHitTimer / PetWeatherState.hitDuration)))
         self.spriteKey = PetSpriteKey(
+            weather: weather,
             petID: p.def.id,
             hunger: p.hunger,
             surface: surface,
@@ -157,7 +179,7 @@ struct PetRenderSnapshot {
             eyesClosed: eyesClosed,
             cursorDimmed: cursorDimmed
         )
-        self.atlasKey = .pet(
+        self.atlasKey = weather != nil ? .weatherPet(spriteKey) : .pet(
             id: p.def.id,
             hunger: p.hunger,
             surface: surface,
@@ -173,7 +195,18 @@ struct PetRenderSnapshot {
     }
 
     func makeRows() -> [String] {
-        heldFrame.map { variant.heldRows(near: surface, frame: $0, eyesClosed: eyesClosed) }
+        if let motion = weatherPose {
+            let rows = variant.weatherRows(motion, eyesClosed)
+            let padding = variant.height / 4
+            return rows.enumerated().map { index, row in
+                let lean = Int((motion.lean * CGFloat(rows.count - 1 - index)).rounded())
+                let left = min(2 * padding, max(0, padding + lean))
+                let line = String(repeating: ".", count: left) + row
+                    + String(repeating: ".", count: 2 * padding - left)
+                return facing < 0 ? String(line.reversed()) : line
+            }
+        }
+        return heldFrame.map { variant.heldRows(near: surface, frame: $0, eyesClosed: eyesClosed) }
             ?? variant.rows(
                 surface: surface,
                 facing: facing,

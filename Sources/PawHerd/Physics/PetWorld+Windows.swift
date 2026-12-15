@@ -187,6 +187,10 @@ extension PetWorld {
             return
         }
 
+        if p.weather.play != nil {
+            endWeatherPlay(p)
+            return
+        }
         let end = p.facing > 0 ? exposed.upperBound : exposed.lowerBound
         let corner = p.facing > 0 ? edge.span.upperBound : edge.span.lowerBound
         if end == corner && turnWindowCorner(p, window, edge) { return }

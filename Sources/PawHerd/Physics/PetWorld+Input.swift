@@ -30,8 +30,13 @@ extension PetWorld {
         if p.mode != .auto {
             items.append((.resetAuto, "自动跟随"))
         }
-        if cabinEnv.desktopAtmosphereEnabled, cabinEnv.weather == .snow {
-            items.append((.snowballPlay, "打雪仗"))
+        if cabinEnv.desktopAtmosphereEnabled {
+            switch cabinEnv.weather {
+            case .rain: items.append((.splash, "踩水花"))
+            case .wind: items.append((.chaseLeaf, "追落叶"))
+            case .sunny: items.append((.sunbathe, "晒太阳"))
+            case .snow: items.append((.snowballPlay, "打雪仗"))
+            }
         }
         items.append((.forceSleep, "回窝睡觉"))
         return items
@@ -132,6 +137,8 @@ extension PetWorld {
             forceBackToNest(p)
         case .resetAuto:
             restoreAutomaticPresence(p)
+        case .splash, .chaseLeaf, .sunbathe:
+            triggerWeatherPlay(action, for: p)
         case .snowballPlay:
             triggerManualSnowballPlay(for: p)
         }
@@ -249,6 +256,7 @@ extension PetWorld {
     }
 
     func clickPet(_ p: Pet) {
+        endWeatherPlay(p)
         guard p.state != .returningToNest, !hasPassenger(p) else {
             p.hearts(4)
             return
@@ -419,8 +427,8 @@ extension PetWorld {
 
     func heldFrame(for p: Pet) -> Int? {
         guard dragPet === p, !hasPassenger(p) else { return nil }
-        let frames = Int((t - grabStartedAt) / SpriteMotionArtwork.heldFrameInterval)
-        return frames % SpriteMotionArtwork.frameCount
+        let elapsedMS = Int((t - grabStartedAt) * 1000)
+        return SpriteMotionArtwork.heldTiming.sample(at: elapsedMS).frame
     }
 
     // MARK: - 鼠标事件（全部使用全局坐标，天然跨屏拖拽）
@@ -464,6 +472,7 @@ extension PetWorld {
         nestExpanded = false
         if let p = hoveredPet {
             p.resetPetting()
+            endWeatherPlay(p)
             dragPet = p
             grabStartedAt = t
             dragOffset = CGPoint(x: pt.x - p.cx, y: pt.y - p.cy)

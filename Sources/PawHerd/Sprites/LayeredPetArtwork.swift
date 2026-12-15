@@ -29,8 +29,9 @@ struct LayeredPetArtwork {
     enum Action { case idle, walk, climb, hang, held }
     var gripRow: Int { ceilingContact ?? (height * 2 / 5) }
 
-    func rows(_ action: Action, frame: Int = 0, mirror: Bool = false) -> [String] {
-        if action == .idle, let neutralRows {
+    func rows(_ action: Action, frame: Int = 0, mirror: Bool = false,
+              weather: WeatherPose? = nil, onClimb: (PetRig.ClimbPose) -> Void = { _ in }) -> [String] {
+        if action == .idle, weather == nil, let neutralRows {
             return mirror ? neutralRows.map { String($0.reversed()) } : neutralRows
         }
         var grid = Array(repeating: Array(repeating: Character("."), count: width), count: height)
@@ -53,6 +54,15 @@ struct LayeredPetArtwork {
             case (.climb, .wing): angle = side * 10
             case (.climb, .foot), (.hang, .foot): angle = side * (10 + phase * 7)
             default: break
+            }
+            if let weather {
+                let arm = side < 0 ? weather.leftArm : weather.rightArm
+                switch part.role {
+                case .hand: angle = -side * Int((arm - 32 * weather.fold).rounded())
+                case .wing: angle = -side * Int((arm / 3).rounded())
+                case .foot: dy = -Int((weather.lift(side) * CGFloat(footLift)).rounded())
+                case .body: break
+                }
             }
             // Inverse nearest-neighbour sampling keeps rotated pixel parts solid.
             let a = Double(angle) * .pi / 180, c = cos(a), s = sin(a)
@@ -95,7 +105,7 @@ struct LayeredPetArtwork {
             rows = SpriteMotionArtwork.climbingLayers(grid, step: ClimbStep.clip[frame],
                 shoulder: grip?.pivotY ?? height / 2,
                 armHeight: grip?.pixels.count ?? 0, footHeight: shoe?.pixels.count ?? 0,
-                hand: color(grip), foot: color(shoe), density: density)
+                hand: color(grip), foot: color(shoe), density: density, onClimb: onClimb)
         } else {
             rows = grid.map { String($0) }
         }

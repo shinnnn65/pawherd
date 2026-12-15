@@ -35,6 +35,12 @@ struct SpriteVariant {
     private let restingPose: SpritePose?
     private let sittingPose: SpritePose
     private let motion: SpriteMotionArtwork
+    let weatherInset: Int
+    let weatherRows: (WeatherPose, Bool) -> [String]
+
+    func climbPose(on surface: BorderSurface, forward: Bool, frame: Int) -> PetRig.ClimbPose? {
+        motion.pose(on: surface, forward: forward, frame: frame)?.climb
+    }
 
     init(_ body: SpriteBody, walking: [[String]] = [], resting: [String]? = nil,
          fixedFace: Bool = false, eyeBackground: Character = "B", pixelDensity: CGFloat = 1) {
@@ -56,8 +62,19 @@ struct SpriteVariant {
         let armHeight = zip(self.standing, paddedBody).filter { standing, torso in
             zip(standing, torso).contains { $0 != "." && $1 == "." }
         }.count
+        let shoulder = body.armRow + canvasHeight - standingHeight
+        let feet = body.footRows
+        let fill = body.limbFill
+        let density = max(1, Int(pixelDensity.rounded()))
+        let reach = min(10 * density, max(6 * density, armHeight - density))
+        weatherInset = reach + 3 * density
+        weatherRows = { pose, closed in
+            let rows = SpriteMotionArtwork.weather(body: paddedBody, pose: pose, shoulder: shoulder,
+                reach: reach, footRows: feet, fill: fill, density: density)
+            return closed ? SpritePose(rows, eyeBackground: eyeBackground).closed : rows
+        }
         motion = SpriteMotionArtwork(body: paddedBody, armHeight: armHeight,
-                                     armRow: body.armRow + canvasHeight - standingHeight,
+                                     armRow: shoulder,
                                      footRows: body.footRows,
                                      customWalk: walking.map { Self.padded($0, width: canvasWidth, height: canvasHeight) },
                                      mirrorsArtwork: !fixedFace, eyeBackground: eyeBackground,
@@ -74,6 +91,11 @@ struct SpriteVariant {
         restingPose = nil
         standingPose = SpritePose(standing, eyeBackground: eyeBackground)
         sittingPose = SpritePose(Self.makeSitting(from: standing, footRows: footRows), eyeBackground: eyeBackground)
+        weatherInset = 0
+        weatherRows = { pose, closed in
+            let rows = SpriteMotionArtwork.scaleWidth(rig.rows(.idle, weather: pose), to: width)
+            return closed ? SpritePose(rows, eyeBackground: eyeBackground).closed : rows
+        }
         motion = SpriteMotionArtwork(rig: rig, eyeBackground: eyeBackground, scaledWidth: width)
     }
 
@@ -133,7 +155,10 @@ struct SpritePose {
     let open: [String]
     let closed: [String]
 
-    init(_ rows: [String], eyeBackground: Character) {
+    let climb: PetRig.ClimbPose?
+
+    init(_ rows: [String], eyeBackground: Character, climb: PetRig.ClimbPose? = nil) {
+        self.climb = climb
         open = rows
         closed = Self.closingEyes(in: rows, background: eyeBackground)
     }
