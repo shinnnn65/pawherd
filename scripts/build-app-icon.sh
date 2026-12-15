@@ -5,9 +5,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SOURCE="${1:-$ROOT_DIR/Sources/PawHerd/Resources/AppIconSource.png}"
 OUTPUT="${2:?Usage: build-app-icon.sh <source.png> <output.icns>}"
-ICONSET_DIR="$(mktemp -d)/PawHerd.iconset"
+work_dir="$(mktemp -d)"
+trap 'rm -rf -- "$work_dir"' EXIT
+ICONSET_DIR="$work_dir/PawHerd.iconset"
 mkdir -p "$ICONSET_DIR"
-trap 'python3 -c '\''import pathlib, shutil, sys; shutil.rmtree(pathlib.Path(sys.argv[1]).parent, ignore_errors=True)'\'' "${ICONSET_DIR:h}"' EXIT
 
 for SIZE in 16 32 128 256 512; do
   sips -z "$SIZE" "$SIZE" "$SOURCE" --out "$ICONSET_DIR/icon_${SIZE}x${SIZE}.png" >/dev/null

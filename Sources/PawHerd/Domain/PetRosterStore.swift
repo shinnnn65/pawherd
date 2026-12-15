@@ -178,16 +178,8 @@ final class PetRosterStore {
     }
 
     // 慢节奏偶遇阈值与防打扰节流常量
-    static let encounterActiveSecondsThreshold: TimeInterval = 600   // 通用软件累计有效前台 >= 10 分钟
-    static let encounterShortToolMinSeconds: TimeInterval = 120      // 短开工具累计 >= 2 分钟且激活 >= 5 次
-    static let encounterShortToolMinActivations: Int = 5
-    static let encounterCooldownSeconds: TimeInterval = 7200         // 两次偶遇间隔 >= 2 小时
-    static let skipCooldownSeconds: TimeInterval = 48 * 3600         // 「跳过」本次后单个软件冷却 48 小时
-    static let maxEncountersPerDay: Int = 1
-    static let initialDayEncounterLimit: Int = 3
-    static let initialTwoDayEncounterLimit: Int = 5
-    static let maxWildQueueCount: Int = 3
-    static let encounterExpirationSeconds: TimeInterval = 8 * 3600
+    private static let rules = ActiveContent.encounterRules
+    static let maxWildQueueCount = rules.maxWildQueueCount
 
     // 成长阈值常量
     static let activeDayForegroundSeconds: TimeInterval = 180        // 当天 >= 3 分钟有效前台计 1 活跃日
@@ -366,7 +358,7 @@ final class PetRosterStore {
             if dirty { save() }
             return nil
         }
-        if let lastEncounterAt, refNow.timeIntervalSince(lastEncounterAt) < Self.encounterCooldownSeconds {
+        if let lastEncounterAt, refNow.timeIntervalSince(lastEncounterAt) < Self.rules.encounterCooldownSeconds {
             if dirty { save() }
             return nil
         }
@@ -391,8 +383,8 @@ final class PetRosterStore {
             }
             let baseline = agentSessionBaselines[id] ?? .distantFuture
             let hasFreshSession = stats.lastActive > baseline.addingTimeInterval(5)
-            let foregroundReady = mergedSeconds >= Self.encounterActiveSecondsThreshold
-                || (mergedActivations >= Self.encounterShortToolMinActivations && mergedSeconds >= Self.encounterShortToolMinSeconds)
+            let foregroundReady = mergedSeconds >= Self.rules.encounterActiveSecondsThreshold
+                || (mergedActivations >= Self.rules.encounterShortToolMinActivations && mergedSeconds >= Self.rules.encounterShortToolMinSeconds)
 
             guard foregroundReady || hasFreshSession else { continue }
 
@@ -421,8 +413,8 @@ final class PetRosterStore {
             let id = "app:\(rec.bundleID)"
             guard captured[id] == nil, wildEncounters[id] == nil, !isSkipped(id, at: refNow) else { continue }
 
-            let ready = rec.totalActiveSeconds >= Self.encounterActiveSecondsThreshold
-                || (rec.activationCount >= Self.encounterShortToolMinActivations && rec.totalActiveSeconds >= Self.encounterShortToolMinSeconds)
+            let ready = rec.totalActiveSeconds >= Self.rules.encounterActiveSecondsThreshold
+                || (rec.activationCount >= Self.rules.encounterShortToolMinActivations && rec.totalActiveSeconds >= Self.rules.encounterShortToolMinSeconds)
             guard ready else { continue }
 
             if rec.totalActiveSeconds > bestScore {
@@ -449,8 +441,8 @@ final class PetRosterStore {
             let id = def.id
             guard captured[id] == nil, wildEncounters[id] == nil, !isSkipped(id, at: refNow) else { continue }
 
-            let ready = rec.totalActiveSeconds >= Self.encounterActiveSecondsThreshold
-                || (rec.activationCount >= Self.encounterShortToolMinActivations && rec.totalActiveSeconds >= Self.encounterShortToolMinSeconds)
+            let ready = rec.totalActiveSeconds >= Self.rules.encounterActiveSecondsThreshold
+                || (rec.activationCount >= Self.rules.encounterShortToolMinActivations && rec.totalActiveSeconds >= Self.rules.encounterShortToolMinSeconds)
             guard ready else { continue }
 
             if rec.totalActiveSeconds > bestScore {
@@ -487,7 +479,7 @@ final class PetRosterStore {
         let refNow = now ?? nowProvider()
         let before = wildEncounters.count
         wildEncounters = wildEncounters.filter { _, enc in
-            refNow.timeIntervalSince(enc.encounteredAt) < Self.encounterExpirationSeconds
+            refNow.timeIntervalSince(enc.encounteredAt) < Self.rules.encounterExpirationSeconds
         }
         let changed = wildEncounters.count != before
         return changed
@@ -513,11 +505,11 @@ final class PetRosterStore {
         return profile
     }
 
-    /// 本次跳过：移出当前偶遇列表并冷却 3 天，之后继续使用该软件可再次偶遇。
+    /// 本次跳过：移出当前偶遇列表并冷却 48 小时，之后继续使用该软件可再次偶遇。
     func skip(id: String, now: Date? = nil) {
         let refNow = now ?? nowProvider()
         if wildEncounters.removeValue(forKey: id) != nil {
-            skippedUntil[id] = refNow.addingTimeInterval(Self.skipCooldownSeconds)
+            skippedUntil[id] = refNow.addingTimeInterval(Self.rules.skipCooldownSeconds)
             save()
         }
     }
@@ -650,7 +642,7 @@ final class PetRosterStore {
                 appName: def.name,
                 category: def.category,
                 encounteredAt: refNow,
-                activeSecondsAtEncounter: Self.encounterActiveSecondsThreshold,
+                activeSecondsAtEncounter: Self.rules.encounterActiveSecondsThreshold,
                 isCodingAgent: def.isCodingAgent,
                 isShiny: def.gene?.isShiny ?? false
             )
@@ -730,7 +722,7 @@ final class PetRosterStore {
 
     private func canGenerateEncounter(at date: Date) -> Bool {
         guard let firstCapturedAt = captured.values.map(\.capturedAt).min() else {
-            return encountersTodayCount < Self.maxEncountersPerDay
+            return encountersTodayCount < Self.rules.maxEncountersPerDay
         }
 
         let firstDay = calendar.startOfDay(for: firstCapturedAt)
@@ -738,13 +730,13 @@ final class PetRosterStore {
         let elapsedDays = calendar.dateComponents([.day], from: firstDay, to: currentDay).day ?? 0
 
         if elapsedDays <= 0 {
-            return encountersTodayCount < Self.initialDayEncounterLimit
-                && encountersLifetimeCount < Self.initialTwoDayEncounterLimit
+            return encountersTodayCount < Self.rules.initialDayEncounterLimit
+                && encountersLifetimeCount < Self.rules.initialTwoDayEncounterLimit
         }
         if elapsedDays == 1 {
-            return encountersLifetimeCount < Self.initialTwoDayEncounterLimit
+            return encountersLifetimeCount < Self.rules.initialTwoDayEncounterLimit
         }
-        return encountersTodayCount < Self.maxEncountersPerDay
+        return encountersTodayCount < Self.rules.maxEncountersPerDay
     }
 
     private func makeInitialProfile(

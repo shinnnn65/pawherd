@@ -32,7 +32,7 @@ The prebuilt installer requires **Apple silicon** and **macOS 13 Ventura or late
 
 1. Download a published `.dmg` from [GitHub Releases](https://github.com/shinnnn65/pawherd/releases).
 2. Open the disk image and drag `PawHerd.app` into Applications.
-3. Open PawHerd and use the paw icon in the menu bar to reach Pet Space, the Pet Dex, and Settings.
+3. Open PawHerd. Left-click the menu bar paw for the pet actions panel; right-click it for the system menu with Pet Space, the app version, update check, Settings, and Quit. The Pet Dex and roaming actions are in the left-click panel.
 
 GitHub builds use ad-hoc signing and lack Apple notarization. If macOS cannot verify the developer, confirm the download came from the GitHub Releases page above, then follow Apple's instructions to choose **Open Anyway** in **System Settings → Privacy & Security**. [Apple Support](https://support.apple.com/en-us/102445)
 
@@ -67,6 +67,6 @@ Run `./scripts/package-release.sh` to build the installer `.dmg` and the in-app 
 
 ## License and contributions
 
-PawHerd is distributed under the [MIT License](LICENSE). App names and brand marks belong to their respective owners.
+The engine and base content in this repository use the [MIT License](LICENSE). Official builds may include separately licensed content. See the bundled LICENSE for details. App names and brand marks belong to their respective owners.
 
 Feedback and ideas are welcome in [Issues](https://github.com/shinnnn65/pawherd/issues), and pull requests are welcome. Read [AGENTS.md](AGENTS.md) and run `swift test` before submitting.

@@ -5,6 +5,13 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
+if [[ $# -eq 1 && "$1" == --official ]]; then
+  exec python3 scripts/official.py build
+elif [[ $# -gt 0 ]]; then
+  echo "Usage: ./scripts/build.sh [--official]" >&2
+  exit 2
+fi
+
 VERSION="1.2.0"
 BUILD_NUMBER="8"
 BUILD_CONFIG="${BUILD_CONFIG:-release}"

@@ -30,7 +30,7 @@ PawHerd 是一款 macOS 像素桌宠应用。Chrome、微信、备忘录、Obsid
 
 1. 在 [GitHub Releases](https://github.com/shinnnn65/pawherd/releases) 下载已发布版本的 `.dmg`。
 2. 打开镜像，将 `PawHerd.app` 拖到「应用程序」。
-3. 启动后从菜单栏的爪印打开宠物空间、图鉴和设置。
+3. 启动后左键点击菜单栏爪印打开宠物互动面板，右键点击打开系统菜单。右键菜单提供宠物空间、版本号、检查更新、设置和退出；宠物图鉴与出行操作在左键面板中。
 
 GitHub 上的安装包使用临时签名，未经过 Apple 公证。若 macOS 提示无法验证开发者，请先确认安装包来自上面的 GitHub Releases，再按 Apple 的说明在「系统设置 → 隐私与安全性」中选择「仍要打开」。[Apple 支持](https://support.apple.com/zh-cn/102445)
 
@@ -65,6 +65,6 @@ open dist/PawHerd.app
 
 ## 许可与贡献
 
-PawHerd 采用 [MIT License](LICENSE)。应用名称及品牌标识归各自权利人所有。
+本仓库的引擎与基础内容采用 [MIT License](LICENSE)。官方安装包可包含单独授权的内容，具体条款见包内 LICENSE。应用名称及品牌标识归各自权利人所有。
 
 欢迎通过 [Issues](https://github.com/shinnnn65/pawherd/issues) 反馈问题或讨论想法，也欢迎提交 Pull Request。提交前请阅读 [AGENTS.md](AGENTS.md) 并运行 `swift test`。

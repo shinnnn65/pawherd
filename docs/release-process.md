@@ -4,6 +4,14 @@
 
 ---
 
+## 构建版本
+
+公开源码可独立编译。通用菜单、扫描、渲染和 v1.2.0 基础宠物在公开仓库维护。官方构建从同级 pawherd-content 读取 Sources 下的 Swift、Resources/Props 下的 PNG 和 LICENSE，在临时目录编译。仅使用可信的官方源码，私有 Swift 与应用在同一进程中运行。公开源码包仅对应基础版本。
+
+- 基础版执行 `./scripts/build.sh`，官方版执行 `./scripts/build.sh --official`。两者共用 dist 输出路径，依次构建。
+- 官方版由 `OfficialContent` 实现 `PetContentProvider`，向基础目录追加精选 App 宠物并提供偶遇参数。新增角色 ID、软件 bundle ID 和资源路径须唯一。仅编译时开启 `PAWHERD_OFFICIAL`。
+- 演练执行 `./scripts/release.sh --official`。发布执行 `./scripts/release.sh --official --publish`，两仓库均需干净且与各自远端 main 一致。仅在公开仓库创建标签和 Release。发布说明仅写公开内容。
+
 ## 1. 发版前检查清单
 
 在准备新版本前，依次确认以下事项全部通过：
