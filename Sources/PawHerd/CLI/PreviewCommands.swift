@@ -17,6 +17,14 @@ enum PreviewCommands {
             return true
         }
 
+        if let index = arguments.firstIndex(of: "--preview-laser") {
+            guard index + 1 < arguments.count else {
+                MotionLab.fail("Usage: --preview-laser <output.gif>")
+            }
+            WeatherMotionPreview.exportLaser(to: arguments[index + 1])
+            return true
+        }
+
         if let index = arguments.firstIndex(of: "--validate-motion") {
             MotionLab.validate(Array(arguments.dropFirst(index + 1)))
             return true
@@ -338,6 +346,14 @@ enum PreviewCommands {
             world.updateHover(globalMouse: button.center)
             savePreview(named: "cabin-radial-menu-hover.png")
         }
+        world.performNestRadialAction(.toyBox)
+        world.radialProgress = 1
+        savePreview(named: "cabin-radial-toybox.png")
+
+        world.performNestRadialAction(.laserPointer)
+        world.updateHover(globalMouse: CGPoint(x: 240, y: 170))
+        world.tick(1.0 / 25)
+        savePreview(named: "cabin-laser-exit.png")
     }
 
     private static func runPreviewGenes(outputPath: String) {

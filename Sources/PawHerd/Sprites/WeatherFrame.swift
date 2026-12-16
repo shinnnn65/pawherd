@@ -4,6 +4,7 @@ import Foundation
 enum WeatherFrame: Hashable {
     case play(ResolvedWeather, Int)
     case charge(Int), release(Int), hit(Int), chase(Int)
+    case sprint(Int), skid(Int)
 
     static func snowball(_ state: PetWeatherState) -> WeatherFrame? {
         func step(_ remaining: Double, duration: Double, frames: Int) -> Int {
@@ -21,6 +22,22 @@ enum WeatherFrame: Hashable {
         }
         if state.snowChaseTimer > 0 {
             return .chase(step(state.snowChaseTimer, duration: PetWeatherState.chaseDuration - PetWeatherState.launchDuration, frames: 19))
+        }
+        return nil
+    }
+
+    static func laser(_ state: PetLaserState) -> WeatherFrame? {
+        if state.skidTimer > 0 {
+            let progress = 1 - state.skidTimer / PetLaserState.skidDuration
+            let frame = min(PetLaserState.skidFrameCount - 1,
+                            max(0, Int((progress * Double(PetLaserState.skidFrameCount)).rounded(.down))))
+            return .skid(frame)
+        }
+        if state.isSprinting {
+            let raw = Int(state.cadencePhase.rounded(.down))
+            let frame = ((raw % PetLaserState.sprintFrameCount) + PetLaserState.sprintFrameCount)
+                % PetLaserState.sprintFrameCount
+            return .sprint(frame)
         }
         return nil
     }
@@ -54,6 +71,20 @@ enum WeatherFrame: Hashable {
             return WeatherPose(leftArm: 46 + 32 * stride, rightArm: 46 - 32 * stride,
                                leftLift: 0.8 * max(0, stride), rightLift: 0.8 * max(0, -stride),
                                stance: 0.55 * abs(stride), lean: 0.1, bob: 2 * abs(stride))
+        case .sprint(let index):
+            let angle = CGFloat(index) * 2 * .pi / CGFloat(PetLaserState.sprintFrameCount)
+            let stride = sin(angle)
+            return WeatherPose(leftArm: 52 + 38 * stride, rightArm: 52 - 38 * stride,
+                               leftLift: 0.88 * max(0, stride), rightLift: 0.88 * max(0, -stride),
+                               stance: 0.62 * abs(stride), lean: 0.14 + 0.03 * abs(stride),
+                               squish: 0.04 * (1 - abs(stride)), bob: 2.4 * abs(stride))
+        case .skid(let index):
+            let progress = CGFloat(index) / CGFloat(max(1, PetLaserState.skidFrameCount - 1))
+            let brace = sin(.pi * min(1, progress / 0.78 + 0.12))
+            return WeatherPose(leftArm: 35 + 88 * brace, rightArm: 30 + 62 * brace,
+                               leftLift: 0.72 * brace, rightLift: 0.15 * brace,
+                               stance: 0.85 * brace, lean: -0.22 * brace,
+                               squish: 0.12 * brace)
         }
     }
 

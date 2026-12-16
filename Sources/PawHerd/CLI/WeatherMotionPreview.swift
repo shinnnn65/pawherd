@@ -35,6 +35,107 @@ struct WeatherMotionPreview {
         }
     }
 
+    static func exportLaser(to outputPath: String) {
+        let bounds = CGRect(x: 0, y: 0, width: 480, height: 220)
+        let windowRect = CGRect(x: 220, y: 82, width: 165, height: 84)
+        let world = PetWorld { [(101, windowRect)] }
+        world.updateScreens([bounds])
+        world.acceptWindowFrames([(101, windowRect)])
+        world.nestPos = CGPoint(x: bounds.width - world.nestW - 22, y: 2)
+        world.cabinEnv.desktopAtmosphereEnabled = false
+
+        let now = Date()
+        let configs: [(String, Date, CGFloat, CGFloat)] = [
+            ("claude", now.addingTimeInterval(-60), 68, 1.05),
+            ("codex", now.addingTimeInterval(-2 * 86400), 118, 0.88),
+            ("antigravity", now.addingTimeInterval(-10 * 86400), 165, 1.24),
+        ]
+        for (idx, cfg) in configs.enumerated() {
+            guard let def = Catalog.all.first(where: { $0.id == cfg.0 }) else { continue }
+            let pet = Pet(def: def)
+            pet.stats = AgentStats(sessions: idx == 2 ? 0 : 8, tokens: idx == 0 ? 500_000 : 0, lastActive: cfg.1)
+            pet.level = 5
+            pet.mode = .auto
+            pet.state = .idle
+            pet.x = cfg.2
+            pet.y = 0
+            pet.facing = 1
+            world.pets.append(pet)
+        }
+
+        world.startLaserPointer()
+        for (idx, pet) in world.pets.enumerated() {
+            pet.laser.sessionID = world.laserSessionID
+            pet.laser.interested = true
+            pet.laser.speedScale = configs[idx].3
+            pet.laser.cadencePhase = Double(idx * 2)
+        }
+
+        let url = URL(fileURLWithPath: outputPath)
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let view = ScreenOverlayView(frame: bounds, world: world, screenOrigin: .zero)
+            let count = 96
+            let data = NSMutableData()
+            guard let gif = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, count, nil),
+                  let ctx = CGContext(data: nil, width: Int(bounds.width) * 2, height: Int(bounds.height + 12) * 2,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { MotionLab.fail("Could not create laser preview") }
+            CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+            ctx.scaleBy(x: 2, y: 2)
+            ctx.translateBy(x: 0, y: 12)
+            ctx.interpolationQuality = .none
+            ctx.setShouldAntialias(false)
+
+            for frame in 0..<count {
+                autoreleasepool {
+                    let cursor: CGPoint
+                    switch frame {
+                    case 0..<32:
+                        let u = CGFloat(frame) / 31
+                        cursor = CGPoint(x: 190 + 185 * u, y: 36 + 18 * sin(u * .pi))
+                    case 32..<58:
+                        let u = CGFloat(frame - 32) / 25
+                        cursor = CGPoint(x: 375 - 40 * u, y: 54 + 122 * u)
+                    default:
+                        let u = CGFloat(frame - 58) / 37
+                        cursor = CGPoint(x: 335 - 260 * u, y: 176 - 144 * min(1, u * 1.4))
+                    }
+                    world.updateHover(globalMouse: cursor)
+                    world.tick(1.0 / 25)
+
+                    ctx.setFillColor(hex("223044").cgColor)
+                    ctx.fill(bounds)
+                    ctx.setFillColor(hex("475569").cgColor)
+                    ctx.fill(CGRect(x: 0, y: -12, width: bounds.width, height: 12))
+
+                    ctx.saveGState()
+                    ctx.setFillColor(hex("334155").cgColor)
+                    ctx.fill(windowRect)
+                    ctx.setStrokeColor(hex("94A3B8").cgColor)
+                    ctx.setLineWidth(1.5)
+                    ctx.stroke(windowRect)
+                    ctx.restoreGState()
+
+                    guard let rep = view.bitmapImageRepForCachingDisplay(in: bounds) else {
+                        MotionLab.fail("Missing laser preview bitmap")
+                    }
+                    view.cacheDisplay(in: bounds, to: rep)
+                    guard let image = rep.cgImage else { MotionLab.fail("Missing laser preview frame") }
+                    ctx.draw(image, in: bounds)
+                    guard let result = ctx.makeImage() else { MotionLab.fail("Missing composite") }
+                    let delay = frame == count - 1 ? 0.45 : 0.04
+                    CGImageDestinationAddImage(gif, result, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay]] as CFDictionary)
+                }
+            }
+            guard CGImageDestinationFinalize(gif) else { MotionLab.fail("Could not encode laser GIF") }
+            try (data as Data).write(to: url, options: .atomic)
+        } catch {
+            MotionLab.fail(error.localizedDescription)
+        }
+    }
+
     private func render(_ pet: Pet, partner: Pet? = nil, to url: URL) throws {
         let bounds = CGRect(x: 0, y: 0, width: 320, height: 156)
         let world = PetWorld { [] }

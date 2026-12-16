@@ -25,6 +25,6 @@
 
 ---
 
-## 4. 远期预留（🧊 Archived）
+## 3. 远期蓝图（🧭 Planned）
 
-- **AI 导演层与本地模型性格卡**：[`../archive/ai-pet-director-spec.md`](../archive/ai-pet-director-spec.md)（依赖离线底座全量跑顺后再评估引入）。
+- **AI 导演层与通用互动底座**：[`./ai-pet-director.md`](./ai-pet-director.md)（先落地离线通用物理道具、动作原语、剧本播放器与多宠交互底座，再按需热插拔端侧/云端 AI 能力）。

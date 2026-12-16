@@ -17,6 +17,6 @@
 | **发版规范** | [`release-process.md`](./release-process.md) | `active` | 版本号同步、签名打包与脱敏自查流程 |
 | **产品决策** | [`decisions/growth-and-encounter.md`](./decisions/growth-and-encounter.md) | `decided` | 初始伙伴、活跃日成长、慢节奏偶遇与出行上限 |
 | **全局主题** | [`specs/world-themes.md`](./specs/world-themes.md) | `active` | 圣诞小屋、桌面外景与室内家具布局底座 |
-| **计划路线** | [`plans/roadmap.md`](./plans/roadmap.md) | `active` | 已完成里程碑、可并行工程与远期预留 |
+| **计划路线** | [`plans/roadmap.md`](./plans/roadmap.md) | `active` | 已完成里程碑、可并行工程与远期蓝图 |
 | **任务拆分** | [`plans/tasks.md`](./plans/tasks.md) | `active` | 当前可执行项和已完成事项 |
-| **预留归档** | [`archive/ai-pet-director-spec.md`](./archive/ai-pet-director-spec.md) | `archived` | 远期 AI 导演层与 Apple Foundation Models 预研草案，当前不实现 |
+| **远期蓝图** | [`plans/ai-pet-director.md`](./plans/ai-pet-director.md) | `planned` | 面向全软件宠物的远期 AI 导演架构、Token/商业化分层与物理动作原语契约 |

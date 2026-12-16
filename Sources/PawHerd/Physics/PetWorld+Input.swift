@@ -95,30 +95,63 @@ extension PetWorld {
     }
 
     func nestRadialButtons() -> [PetRadialButton] {
-        let items: [(PetRadialAction, String)] = [
-            (.letAllOut, "全员出来溜达"),
-            (.sleepAllInNest, "全员回屋睡觉"),
-            (.resetAllAuto, "全员恢复自动跟随"),
-        ]
+        let items: [(PetRadialAction, String)]
+        switch nestRadialSubmenu {
+        case .root:
+            items = [
+                (.toyBox, "玩具箱"),
+                (.letAllOut, "全员出来溜达"),
+                (.sleepAllInNest, "全员回屋睡觉"),
+                (.resetAllAuto, "全员恢复自动跟随"),
+            ]
+        case .toyBox:
+            items = [
+                (.radialBack, "返回"),
+                (.laserPointer, isLaserActive ? "退出红点激光笔" : "红点激光笔"),
+            ]
+        }
         let anchor = CGPoint(x: nestPos.x + nestW / 2, y: nestPos.y + nestH)
         let screen = screenContaining(anchor)
         let halfBtn = PetRadialArtwork.buttonSize / 2 + PetRadialArtwork.pixel
-        let targetRadius = max(nestW, nestH) * 0.5 + 48
+        let pad = halfBtn + 6
+        let targetRadius: CGFloat = nestRadialSubmenu == .toyBox ? 76 : (max(nestW, nestH) * 0.5 + 58)
         let tNorm = min(1, max(0, radialProgress))
         let radius = targetRadius * (1 - pow(1 - tNorm, 3))
-        let span = CGFloat(128) * .pi / 180
+        let spanDegrees: CGFloat = nestRadialSubmenu == .toyBox ? 74 : 114
+        let span = spanDegrees * .pi / 180
+
+        var baseAngle: CGFloat = .pi / 2
+        let rightCos = (screen.maxX - pad - anchor.x) / max(1, targetRadius)
+        let leftCos = (anchor.x - (screen.minX + pad)) / max(1, targetRadius)
+        if rightCos < cos(.pi / 2 - span / 2) {
+            let minAngle = acos(min(1, max(-1, rightCos)))
+            baseAngle = min(minAngle + span / 2, .pi - 0.14 - span / 2)
+        } else if leftCos < cos(.pi / 2 - span / 2) {
+            let minLeftAngle = acos(min(1, max(-1, leftCos)))
+            baseAngle = max(.pi - minLeftAngle - span / 2, 0.14 + span / 2)
+        }
 
         return items.enumerated().map { idx, item in
-            let ratio = CGFloat(idx) / CGFloat(items.count - 1)
-            let angle = .pi / 2 + (0.5 - ratio) * span
+            let ratio = items.count > 1 ? CGFloat(idx) / CGFloat(items.count - 1) : 0.5
+            let angle = baseAngle + (0.5 - ratio) * span
             var cx = anchor.x + cos(angle) * radius
             var cy = anchor.y + sin(angle) * radius
-            let pad = halfBtn + 6
             cx = min(max(screen.minX + pad, cx), screen.maxX - pad)
             cy = min(max(screen.minY + pad, cy), screen.maxY - pad)
             let rect = CGRect(x: cx - halfBtn, y: cy - halfBtn, width: halfBtn * 2, height: halfBtn * 2)
             return PetRadialButton(action: item.0, title: item.1, center: CGPoint(x: cx, y: cy), rect: rect)
         }
+    }
+
+    func activeToyExitButton() -> PetRadialButton? {
+        guard isLaserActive, !radialMenuNest else { return nil }
+        let screen = screenContaining(nestPos)
+        let halfBtn = PetRadialArtwork.buttonSize / 2 + PetRadialArtwork.pixel
+        let pad = halfBtn + 6
+        let cx = min(max(screen.minX + pad, nestPos.x + nestW / 2), screen.maxX - pad)
+        let cy = min(max(screen.minY + pad, nestPos.y + nestH + 34), screen.maxY - pad - 28)
+        let rect = CGRect(x: cx - halfBtn, y: cy - halfBtn, width: halfBtn * 2, height: halfBtn * 2)
+        return PetRadialButton(action: .exitToy, title: "退出激光笔", center: CGPoint(x: cx, y: cy), rect: rect)
     }
 
     func openRadialMenu(for p: Pet) {
@@ -129,6 +162,7 @@ extension PetWorld {
         }
         radialMenuPet = p
         radialMenuNest = false
+        nestRadialSubmenu = .root
         radialProgress = 0.08
         hoveredRadialAction = nil
         pressedRadialAction = nil
@@ -142,6 +176,7 @@ extension PetWorld {
         nestExpanded = false
         radialMenuPet = nil
         radialMenuNest = true
+        nestRadialSubmenu = .root
         radialProgress = 0.08
         hoveredRadialAction = nil
         pressedRadialAction = nil
@@ -150,6 +185,7 @@ extension PetWorld {
     func closeRadialMenu() {
         radialMenuPet = nil
         radialMenuNest = false
+        nestRadialSubmenu = .root
         radialProgress = 0
         hoveredRadialAction = nil
         pressedRadialAction = nil
@@ -189,22 +225,41 @@ extension PetWorld {
             triggerWeatherPlay(action, for: p)
         case .snowballPlay:
             triggerManualSnowballPlay(for: p)
-        case .letAllOut, .sleepAllInNest, .resetAllAuto:
+        case .toyBox, .laserPointer, .radialBack, .exitToy,
+             .letAllOut, .sleepAllInNest, .resetAllAuto:
             break
         }
     }
 
     func performNestRadialAction(_ action: PetRadialAction) {
-        closeRadialMenu()
         switch action {
+        case .toyBox:
+            nestRadialSubmenu = .toyBox
+            radialProgress = 0.18
+            hoveredRadialAction = nil
+            pressedRadialAction = nil
+        case .radialBack:
+            nestRadialSubmenu = .root
+            radialProgress = 0.18
+            hoveredRadialAction = nil
+            pressedRadialAction = nil
+        case .laserPointer:
+            closeRadialMenu()
+            toggleLaserPointer()
+        case .exitToy:
+            closeRadialMenu()
+            stopLaserPointer()
         case .letAllOut:
+            closeRadialMenu()
             onLetAllOut?()
         case .sleepAllInNest:
+            closeRadialMenu()
             onSleepAllInNest?()
         case .resetAllAuto:
+            closeRadialMenu()
             onResetAllAuto?()
         case .poke, .forceSleep, .resetAuto, .snowballPlay, .splash, .chaseLeaf, .sunbathe:
-            break
+            closeRadialMenu()
         }
     }
 
@@ -212,12 +267,14 @@ extension PetWorld {
 
     func updateHover(globalMouse pt: CGPoint) {
         if lastMousePos != pt { cursorMovedAt = t }
+        if isLaserActive { laserCursorPos = pt }
         defer { lastMousePos = pt }
         hoveredPet = nil
         hoveredNest = false
         hoveredStackPet = nil
         hoveredStackAction = .none
         hoveredRadialAction = nil
+        hoveredExitToyButton = false
 
         if let menuPet = radialMenuPet, radialProgress > 0.2 {
             if let btn = radialButtons(for: menuPet).first(where: { $0.rect.insetBy(dx: -3, dy: -3).contains(pt) }) {
@@ -229,6 +286,11 @@ extension PetWorld {
                 hoveredRadialAction = btn.action
                 return
             }
+        }
+
+        if let exitBtn = activeToyExitButton(), exitBtn.rect.insetBy(dx: -4, dy: -4).contains(pt) {
+            hoveredExitToyButton = true
+            return
         }
 
         if expandProgress > 0.5 {
@@ -487,7 +549,8 @@ extension PetWorld {
         if dragPet != nil || (draggingNest && dragMoved) {
             return .closedHand
         }
-        if pressedRadialAction != nil || hoveredRadialAction != nil || hoveredStackPet != nil || hoveredNest {
+        if pressedRadialAction != nil || hoveredRadialAction != nil || hoveredExitToyButton
+            || pressedExitToyButton || hoveredStackPet != nil || hoveredNest {
             return .pointingHand
         }
         if let pet = hoveredPet, !pet.inNest {
@@ -498,6 +561,7 @@ extension PetWorld {
 
     var shouldCaptureMouse: Bool {
         isDragging || hoveredRadialAction != nil || pressedRadialAction != nil
+            || hoveredExitToyButton || pressedExitToyButton
             || hoveredPet != nil || hoveredNest || hoveredStackPet != nil
     }
 
@@ -512,7 +576,11 @@ extension PetWorld {
     func handleMouseDown(globalPt pt: CGPoint) {
         updateHover(globalMouse: pt)
 
-        // 0. 点击像素环形操作按钮
+        // 0. 点击像素环形操作按钮或常驻玩具退出按钮
+        if hoveredExitToyButton {
+            pressedExitToyButton = true
+            return
+        }
         if radialMenuOpen, let action = hoveredRadialAction {
             pressedRadialAction = action
             return
@@ -561,6 +629,10 @@ extension PetWorld {
     }
 
     func handleMouseDragged(globalPt pt: CGPoint, timestamp: Double = CACurrentMediaTime()) {
+        if pressedExitToyButton {
+            updateHover(globalMouse: pt)
+            return
+        }
         if pressedRadialAction != nil {
             updateHover(globalMouse: pt)
             return
@@ -597,6 +669,14 @@ extension PetWorld {
     }
 
     func handleMouseUp(globalPt pt: CGPoint, timestamp: Double = CACurrentMediaTime()) {
+        if pressedExitToyButton {
+            pressedExitToyButton = false
+            updateHover(globalMouse: pt)
+            if hoveredExitToyButton {
+                stopLaserPointer()
+            }
+            return
+        }
         if let pressed = pressedRadialAction {
             pressedRadialAction = nil
             updateHover(globalMouse: pt)

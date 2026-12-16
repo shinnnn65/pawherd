@@ -137,6 +137,9 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         case crown(Int) // quantized pixel*100
         case badge(BadgeGene, Int) // quantized pixel*100
         case radialButton(PetRadialAction, Bool, Bool)
+        case laserPen(Bool, Bool)
+        case laserDot
+        case laserBeam
     }
 
     private struct PetDrawing: Equatable {
@@ -156,6 +159,8 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         case cabin(CGPoint, Int, CGPoint?, Bool, CabinScene)
         case tag(String)
         case bubble(String)
+        case laser
+        case exitToy
         case menu
     }
 
@@ -271,7 +276,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
     private func petDrawingBounds(_ pet: Pet) -> CGRect {
         // Allow for the sticker outline, tickle shake, stretch, level crown and floating badge.
         var r = pet.rect.insetBy(dx: -12, dy: -max(10, pet.h * 0.14 + 10))
-        if pet.weather.play != nil || WeatherFrame.snowball(pet.weather) != nil {
+        if pet.weather.play != nil || WeatherFrame.snowball(pet.weather) != nil || WeatherFrame.laser(pet.laser) != nil {
             let margin = CGFloat(pet.variant.weatherInset + pet.variant.height / 4) * pet.px
             r = r.insetBy(dx: -margin, dy: 0)
         }
@@ -335,6 +340,11 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                 items.append(particleItem(particle))
             }
         }
+        if let laser = DesktopLaserRenderSnapshot(world: world, screen: screen) {
+            items.append(DrawItem(bounds: screen, artwork: .laser) { [weak self] ctx in
+                self?.drawLaser(laser, ctx: ctx)
+            })
+        }
         for pet in active where world.radialMenuPet !== pet {
             if let text = pet.bubble { items.append(bubbleItem(text, over: pet)) }
         }
@@ -343,6 +353,14 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             items.append(DrawItem(bounds: radialMenuBounds(for: menuPet), artwork: .menu) { [weak self] ctx in
                 guard let self else { return }
                 self.drawRadialMenu(for: menuPet, ctx: ctx)
+            })
+        }
+        if let exitBtn = world.activeToyExitButton(),
+           screen.intersects(exitBtn.rect.insetBy(dx: -48, dy: -48)) {
+            let bounds = exitBtn.rect.union(radialTooltipLayout(exitBtn.title, for: exitBtn, in: screen).rect)
+                .insetBy(dx: -8, dy: -8)
+            items.append(DrawItem(bounds: bounds, artwork: .exitToy) { [weak self] ctx in
+                self?.drawActiveToyExitButton(exitBtn, in: screen, ctx: ctx)
             })
         }
         return items
@@ -968,7 +986,8 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
 
     private func radialBadgeLayoutForNest(in screen: CGRect) -> TextLayout {
         let font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .bold)
-        let str = NSAttributedString(string: "小屋操作", attributes: [.font: font, .foregroundColor: NSColor.white])
+        let title = world.nestRadialSubmenu == .toyBox ? "玩具箱" : "小屋操作"
+        let str = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.white])
         let size = str.size()
         let width = ceil(size.width) + 14
         let height: CGFloat = 20
@@ -1023,5 +1042,101 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         path.lineWidth = 2
         path.stroke()
         layout.text.draw(at: CGPoint(x: rect.minX + 7, y: rect.minY + (rect.height - layout.text.size().height) / 2))
+    }
+
+    private func drawLaser(_ laser: DesktopLaserRenderSnapshot, ctx: CGContext) {
+        let scale = window?.backingScaleFactor ?? 2
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+
+        for sample in laser.beamSamples {
+            ctx.saveGState()
+            ctx.setAlpha(CGFloat(sample.opacity))
+            Self.drawGrid(DesktopLaserArtwork.beamRows, palette: DesktopLaserArtwork.beamPalette,
+                          x: sample.origin.x, y: sample.origin.y, px: DesktopLaserArtwork.beamPixel,
+                          pixelBleed: 0.15, ctx: ctx)
+            ctx.restoreGState()
+        }
+
+        for trail in laser.trailOrigins {
+            ctx.saveGState()
+            ctx.setAlpha(CGFloat(trail.opacity))
+            Self.drawGrid(DesktopLaserArtwork.dotRows, palette: DesktopLaserArtwork.dotPalette,
+                          x: trail.origin.x, y: trail.origin.y, px: DesktopLaserArtwork.dotPixel,
+                          pixelBleed: 0.15, ctx: ctx)
+            ctx.restoreGState()
+        }
+
+        Self.drawGrid(DesktopLaserArtwork.dotRows, palette: DesktopLaserArtwork.dotPalette,
+                      x: laser.dotOrigin.x, y: laser.dotOrigin.y, px: DesktopLaserArtwork.dotPixel,
+                      stickerOutline: true, outlineColor: hex("FF3B5C").withAlphaComponent(0.75),
+                      pixelBleed: 0.2, ctx: ctx)
+
+        if let penSprite = staticSprite(
+            key: .laserPen(laser.penFacingLeft, laser.penPointingUp),
+            rows: DesktopLaserArtwork.penRows(facingLeft: laser.penFacingLeft, pointingUp: laser.penPointingUp),
+            palette: DesktopLaserArtwork.penPalette,
+            px: DesktopLaserArtwork.penPixel,
+            stickerOutline: true,
+            outlineColor: .white,
+            connectOutlineCorners: true,
+            bleed: 0.2,
+            scale: scale
+        ) {
+            penSprite.draw(at: laser.penOrigin, ctx: ctx)
+        } else {
+            Self.drawGrid(DesktopLaserArtwork.penRows(facingLeft: laser.penFacingLeft, pointingUp: laser.penPointingUp),
+                          palette: DesktopLaserArtwork.penPalette,
+                          x: laser.penOrigin.x, y: laser.penOrigin.y, px: DesktopLaserArtwork.penPixel,
+                          stickerOutline: true, outlineColor: .white, connectOutlineCorners: true,
+                          pixelBleed: 0.2, ctx: ctx)
+        }
+        ctx.restoreGState()
+    }
+
+    private func drawActiveToyExitButton(_ btn: PetRadialButton, in screen: CGRect, ctx: CGContext) {
+        let px = PetRadialArtwork.pixel
+        let gridSpan = PetRadialArtwork.buttonSize
+        let isHovered = world.hoveredExitToyButton
+        let isPressed = world.pressedExitToyButton && isHovered
+        let liftY: CGFloat = isPressed ? -1.5 : (isHovered ? 3.0 : 0)
+        let ox = (btn.center.x - gridSpan / 2).rounded()
+        let oy = (btn.center.y - gridSpan / 2 + liftY).rounded()
+        let scale = window?.backingScaleFactor ?? 2
+
+        ctx.saveGState()
+        if isHovered && !isPressed {
+            let glowRect = CGRect(x: ox - px * 2, y: oy - px * 2,
+                                  width: gridSpan + px * 4, height: gridSpan + px * 4)
+            ctx.setShouldAntialias(true)
+            let glow = NSBezierPath(roundedRect: glowRect, xRadius: 10, yRadius: 10)
+            PetRadialArtwork.hoverGlowColor.setFill()
+            glow.fill()
+        }
+
+        ctx.setShouldAntialias(false)
+        if let sprite = staticSprite(
+            key: .radialButton(.exitToy, isHovered, isPressed),
+            rows: PetRadialArtwork.rows(for: .exitToy),
+            palette: PetRadialArtwork.palette(for: .exitToy, hovered: isHovered, pressed: isPressed),
+            px: px,
+            stickerOutline: true,
+            outlineColor: PetRadialArtwork.outlineColor(hovered: isHovered && !isPressed),
+            connectOutlineCorners: true,
+            bleed: 0.2,
+            scale: scale
+        ) {
+            sprite.draw(at: CGPoint(x: ox, y: oy), ctx: ctx)
+        } else {
+            Self.drawGrid(PetRadialArtwork.rows(for: .exitToy),
+                          palette: PetRadialArtwork.palette(for: .exitToy, hovered: isHovered, pressed: isPressed),
+                          x: ox, y: oy, px: px, stickerOutline: true,
+                          outlineColor: PetRadialArtwork.outlineColor(hovered: isHovered && !isPressed),
+                          connectOutlineCorners: true, pixelBleed: 0.2, ctx: ctx)
+        }
+
+        ctx.setShouldAntialias(true)
+        drawRadialTooltip(radialTooltipLayout(btn.title, for: btn, in: screen))
+        ctx.restoreGState()
     }
 }

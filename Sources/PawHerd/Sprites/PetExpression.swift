@@ -14,6 +14,8 @@ extension WeatherFrame {
         case .release: return .effort
         case .hit(let frame): return frame < 5 ? .effort : .dizzy
         case .chase: return .happy
+        case .sprint: return .focused
+        case .skid(let frame): return frame < 3 ? .surprised : .effort
         case .play(.rain, let frame):
             switch frame {
             case ..<5: return .focused
@@ -51,9 +53,12 @@ extension Pet {
             if heldFor < 0.28 { return .surprised }
             return heldFor < 1.5 ? .nervous : .sad
         }
-        if isFainting || pokeSpinTimer > 0 { return .dizzy }
+        if isFainting || pokeSpinTimer > 0 || laser.pileupTimer > 0 { return .dizzy }
         if isBeingPetted { return petHoldDuration < 0.18 ? .happy : .content }
         if let weatherFrame { return weatherFrame.expression }
+        if laser.catchExciteTimer > 0 {
+            return (laser.catchSurprisePhase && laser.catchExciteTimer < 0.24) ? .surprised : .happy
+        }
         if state == .sleep { return .sleeping }
         if petTickleShakeTimer > 0 { return .happy }
         if let reaction, time < reaction.until { return reaction.expression }

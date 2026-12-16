@@ -64,6 +64,9 @@ extension PetWorld {
                     target = pet.weather.snowballChargeTargetPoint
                 }
             }
+            if target == nil, isLaserActive, pet.laser.interested, laserDotInitialized {
+                target = laserDotPos
+            }
             var cursor = false
             if target == nil, pet.weather.play == nil, pet.weather.snowballChargeTimer <= 0 {
                 if let mouse = lastMousePos, t - cursorMovedAt < 1.8,

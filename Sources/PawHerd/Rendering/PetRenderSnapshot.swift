@@ -100,7 +100,9 @@ struct PetRenderSnapshot {
         let snowFrame = world.cabinEnv.desktopAtmosphereEnabled && world.cabinEnv.weather == .snow
             && (p.state == .idle || p.state == .walk) && !p.isBeingPetted && !p.isFainting
             ? WeatherFrame.snowball(p.weather) : nil
-        let weather = heldFrame == nil && surface == .floor ? p.weather.play?.frame ?? snowFrame : nil
+        let laserFrame = (p.state == .idle || p.state == .walk) && !p.isBeingPetted && !p.isFainting
+            ? WeatherFrame.laser(p.laser) : nil
+        let weather = heldFrame == nil && surface == .floor ? p.weather.play?.frame ?? snowFrame ?? laserFrame : nil
         let motion = weather?.pose
         weatherPose = motion
         let frame = usesMotion && weather == nil ? p.frame : nil

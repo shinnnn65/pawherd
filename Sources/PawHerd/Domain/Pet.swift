@@ -194,6 +194,7 @@ final class Pet {
     var petQuipCooldown: Double = 0
     var sleepZzzTimer: Double = 0.6
     var weather = PetWeatherState()
+    var laser = PetLaserState()
     // 左键戳一戳专属反应状态
     var pokeComboCount = 0
     var lastPokeTime: Double = -10

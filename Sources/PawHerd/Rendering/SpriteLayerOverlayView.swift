@@ -16,6 +16,9 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case petSnowballAura(PetSpriteKey)
         case particle(ParticleKind)
         case radialButton(PetRadialAction, Bool, Bool)
+        case laserPen(Bool, Bool)
+        case laserDot
+        case laserBeam
     }
 
     private enum TextImageKey: Hashable {
@@ -275,16 +278,27 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             }
         }
 
-        // 5. Speech bubbles
+        // 5. Laser toy overlay (beam, dot, pen)
+        if let laser = DesktopLaserRenderSnapshot(world: world, screen: screen) {
+            appendLaser(laser)
+        }
+
+        // 6. Speech bubbles
         for p in activeScratch where world.radialMenuPet !== p {
             if let text = p.bubble {
                 appendBubble(text, over: p, scale: scale)
             }
         }
 
-        // 6. Right-click radial menu
+        // 7. Right-click radial menu
         if world.radialMenuOpen, world.radialProgress > 0.02 {
             appendRadialMenu(for: world.radialMenuPet, scale: scale)
+        }
+
+        // 8. Persistent exit button for active desktop toy
+        if let exitBtn = world.activeToyExitButton(),
+           screen.intersects(exitBtn.rect.insetBy(dx: -40, dy: -40)) {
+            appendActiveToyExitButton(exitBtn, screen: screen, scale: scale)
         }
     }
 
@@ -711,7 +725,8 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         let gridSpan = PetRadialArtwork.buttonSize
 
         // 1. Badge
-        let badgeText = p.map { "\($0.def.name) · Lv.\($0.level)" } ?? "小屋操作"
+        let badgeText = p.map { "\($0.def.name) · Lv.\($0.level)" }
+            ?? (world.nestRadialSubmenu == .toyBox ? "玩具箱" : "小屋操作")
         let badgePad: CGFloat = 3
         let badgeCached: CachedTextImage?
         if let existing = textImages[.radialBadge(badgeText)] {
@@ -860,6 +875,135 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
                     contentsScale: scale
                 ))
             }
+        }
+    }
+
+    private func appendLaser(_ laser: DesktopLaserRenderSnapshot) {
+        if let beamSprite = staticSprite(
+            key: .laserBeam,
+            rows: { DesktopLaserArtwork.beamRows },
+            palette: { DesktopLaserArtwork.beamPalette },
+            stickerOutline: false,
+            connectOutlineCorners: false
+        ) {
+            for sample in laser.beamSamples {
+                appendSpriteLayer(beamSprite, at: sample.origin, px: DesktopLaserArtwork.beamPixel, opacity: sample.opacity)
+            }
+        }
+
+        if let dotSprite = staticSprite(
+            key: .laserDot,
+            rows: { DesktopLaserArtwork.dotRows },
+            palette: { DesktopLaserArtwork.dotPalette },
+            stickerOutline: true,
+            outlineColor: { hex("FF3B5C").withAlphaComponent(0.75) },
+            connectOutlineCorners: false
+        ) {
+            for trail in laser.trailOrigins {
+                appendSpriteLayer(dotSprite, at: trail.origin, px: DesktopLaserArtwork.dotPixel, opacity: trail.opacity)
+            }
+            appendSpriteLayer(dotSprite, at: laser.dotOrigin, px: DesktopLaserArtwork.dotPixel, opacity: 1)
+        }
+
+        if let penSprite = staticSprite(
+            key: .laserPen(laser.penFacingLeft, laser.penPointingUp),
+            rows: { DesktopLaserArtwork.penRows(facingLeft: laser.penFacingLeft, pointingUp: laser.penPointingUp) },
+            palette: { DesktopLaserArtwork.penPalette },
+            stickerOutline: true,
+            outlineColor: { .white },
+            connectOutlineCorners: true
+        ) {
+            appendSpriteLayer(penSprite, at: laser.penOrigin, px: DesktopLaserArtwork.penPixel, opacity: 1)
+        }
+    }
+
+    private func appendActiveToyExitButton(_ btn: PetRadialButton, screen: CGRect, scale: CGFloat) {
+        let px = PetRadialArtwork.pixel
+        let gridSpan = PetRadialArtwork.buttonSize
+        let isHovered = world.hoveredExitToyButton
+        let isPressed = world.pressedExitToyButton && isHovered
+        let liftY: CGFloat = isPressed ? -1.5 : (isHovered ? 3.0 : 0)
+        let ox = (btn.center.x - gridSpan / 2).rounded()
+        let oy = (btn.center.y - gridSpan / 2 + liftY).rounded()
+
+        if isHovered && !isPressed {
+            let glowRect = CGRect(
+                x: ox - px * 2 - screenOrigin.x,
+                y: oy - px * 2 - screenOrigin.y,
+                width: gridSpan + px * 4,
+                height: gridSpan + px * 4
+            )
+            itemsScratch.append(LayerItem(
+                frame: glowRect,
+                image: nil,
+                fillColor: Self.radialHoverGlowCGColor,
+                cornerRadius: 10,
+                opacity: 1,
+                nearest: true,
+                contentsScale: 1
+            ))
+        }
+
+        if let sprite = staticSprite(
+            key: .radialButton(.exitToy, isHovered, isPressed),
+            rows: { PetRadialArtwork.rows(for: .exitToy) },
+            palette: { PetRadialArtwork.palette(for: .exitToy, hovered: isHovered, pressed: isPressed) },
+            stickerOutline: true,
+            outlineColor: { PetRadialArtwork.outlineColor(hovered: isHovered && !isPressed) },
+            connectOutlineCorners: true
+        ) {
+            appendSpriteLayer(sprite, at: CGPoint(x: ox, y: oy), px: px, opacity: 1)
+        }
+
+        let tipPad: CGFloat = 3
+        let tipCached: CachedTextImage?
+        if let existing = textImages[.radialTooltip(btn.title)] {
+            tipCached = existing
+        } else {
+            let tipStr = NSAttributedString(
+                string: btn.title,
+                attributes: [.font: Self.tooltipFont, .foregroundColor: Self.radialBadgeStrokeColor]
+            )
+            let tSz = tipStr.size()
+            let tw = ceil(tSz.width) + 14
+            let th: CGFloat = 22
+            let tipBox = CGSize(width: tw + tipPad * 2, height: th + tipPad * 2)
+            tipCached = textImage(key: .radialTooltip(btn.title), logicalSize: tipBox, scale: scale) { ctx in
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                let r = CGRect(x: tipPad, y: tipPad, width: tw, height: th)
+                let outer = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: 5, yRadius: 5)
+                NSColor.white.setFill(); outer.fill()
+                let path = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4)
+                NSColor.white.setFill(); path.fill()
+                Self.radialBadgeStrokeColor.setStroke(); path.lineWidth = 2; path.stroke()
+                tipStr.draw(at: CGPoint(x: r.minX + 7, y: r.minY + (r.height - tSz.height) / 2))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+        if let tipCached {
+            let tw = tipCached.logicalSize.width - tipPad * 2
+            let th = tipCached.logicalSize.height - tipPad * 2
+            var tx = min(max(screen.minX + 6, btn.center.x - tw / 2), screen.maxX - tw - 6)
+            var ty = btn.rect.maxY + 6
+            if ty + th > screen.maxY - 6 { ty = btn.rect.minY - th - 6 }
+            ty = min(max(screen.minY + 6, ty), screen.maxY - th - 6)
+            tx = tx.rounded(); ty = ty.rounded()
+            let dest = CGRect(
+                x: tx - screenOrigin.x - tipPad,
+                y: ty - screenOrigin.y - tipPad,
+                width: tipCached.logicalSize.width,
+                height: tipCached.logicalSize.height
+            )
+            itemsScratch.append(LayerItem(
+                frame: dest,
+                image: tipCached.image,
+                fillColor: nil,
+                cornerRadius: 0,
+                opacity: 1,
+                nearest: false,
+                contentsScale: scale
+            ))
         }
     }
 }

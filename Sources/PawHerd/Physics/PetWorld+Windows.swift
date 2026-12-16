@@ -6,10 +6,11 @@ extension PetWorld {
 
     func refreshWindowGeometry(for active: [Pet]) {
         // Prime the geometry on startup and after a display change, before the first pet can be dragged.
-        let needsWindowEdges = !active.isEmpty
+        let needsWindowEdges = isLaserActive
+            || !active.isEmpty
             || (cabinEnv.hasVisibleAtmosphere && !cabinEnv.coversWindows)
         guard !windowQueryInFlight, needsWindowEdges || lastWindowQuery == -.infinity else { return }
-        let needsFastUpdates = dragPet != nil || active.contains {
+        let needsFastUpdates = isLaserActive || dragPet != nil || active.contains {
             $0.windowGrip != nil || $0.edgeLeap != nil || $0.state == .fall
         }
         let inBurst = t < windowSyncBurstUntil
@@ -171,19 +172,27 @@ extension PetWorld {
             p.y = tilt.topY(atX: position, in: window.rect)
         }
 
-        updateActivity(p, dt)
+        if !p.laser.isChasing && p.laser.skidTimer <= 0 && p.laser.pileupTimer <= 0 {
+            updateActivity(p, dt)
+        }
         guard p.state == .walk else {
             updateGroundedAnimations(p, dt)
             return
         }
-        let next = position + edgeStep(p, dt)
+        let step = edgeStep(p, dt)
+        if p.laser.isChasing {
+            p.laser.cadencePhase += Double(abs(step)) / Double(max(1, 9.5 * p.px * p.def.sprite.pixelDensity))
+        }
+        let next = position + step
         if exposed.contains(next) {
             p.windowGrip?.offset = next - edge.span.lowerBound
             place(p, on: edge, at: next)
             if grip.surface == .floor, let tilt = window.stageManagerTilt {
                 p.y = tilt.topY(atX: next, in: window.rect)
             }
-            if p.surface == .floor { checkMeet(p, active: active) }
+            if p.surface == .floor && !p.laser.isChasing && p.laser.skidTimer <= 0 {
+                checkMeet(p, active: active)
+            }
             return
         }
 
@@ -194,7 +203,67 @@ extension PetWorld {
         let end = p.facing > 0 ? exposed.upperBound : exposed.lowerBound
         let corner = p.facing > 0 ? edge.span.upperBound : edge.span.lowerBound
         if end == corner && turnWindowCorner(p, window, edge) { return }
+        if p.laser.isChasing, isLaserActive, laserDotWindowID != window.id {
+            p.laser.chaseSpeed = 0
+            startFall(p)
+            p.vx = (laserDotPos.x >= p.cx ? 1 : -1) * 95
+            p.vy = 80
+            return
+        }
         p.facing *= -1
+    }
+
+    @discardableResult
+    func startLaserEdgeLeap(for p: Pet, window: WindowOutline, preferOppositeSide: Bool) -> Bool {
+        guard p.state == .walk || p.state == .idle, p.standingOn == nil,
+              t >= p.nextEdgeLeapAt else { return false }
+        let start = CGPoint(x: p.cx, y: p.cy)
+        let targets = window.exposed.flatMap { surface, spans in
+            let edge = PetEdge(window.rect, surface: surface, outside: true)
+            return spans.map { span -> WindowGrip in
+                let anchorPoint = preferOppositeSide
+                    ? CGPoint(x: window.rect.midX + (window.rect.midX - laserDotPos.x), y: laserDotPos.y)
+                    : laserDotPos
+                let pos = min(max(edge.coordinate(of: anchorPoint), span.lowerBound), span.upperBound)
+                return WindowGrip(id: window.id, surface: surface, offset: pos - edge.span.lowerBound)
+            }
+        }
+
+        let candidates = targets.compactMap { grip -> (grip: WindowGrip, end: CGPoint, score: CGFloat)? in
+            let target = EdgeLeapTarget.window(grip)
+            guard let (edge, position) = edgePlacement(for: target) else { return nil }
+            let end = edge.center(at: position, width: p.spriteW, height: p.spriteH)
+            let dy = end.y - start.y
+            let distance = hypot(end.x - start.x, dy)
+            guard (20...290).contains(distance), (-220...225).contains(dy) else { return nil }
+            let distToDot = hypot(end.x - laserDotPos.x, end.y - laserDotPos.y)
+            let score = preferOppositeSide ? (distance - distToDot * 0.25) : (distToDot + distance * 0.35)
+            return (grip, end, score)
+        }.sorted { $0.score < $1.score }
+
+        for candidate in candidates {
+            let distance = hypot(candidate.end.x - start.x, candidate.end.y - start.y)
+            let lift = min(68, max(22, abs(candidate.end.x - start.x) * 0.30))
+            for height in [lift, lift / 2.5] {
+                let leap = EdgeLeap(
+                    target: .window(candidate.grip),
+                    start: start,
+                    end: candidate.end,
+                    lift: height,
+                    duration: min(0.75, 0.28 + distance / 480)
+                )
+                let steps = Int(ceil((distance + height * 2) / 8))
+                guard (0...steps).allSatisfy({ leapClear(p, at: leap.center(at: CGFloat($0) / CGFloat(steps))) }) else { continue }
+                startFall(p)
+                p.x = start.x - p.w / 2
+                p.y = start.y - p.h / 2
+                p.edgeLeap = leap
+                p.nextEdgeLeapAt = t + 2.2
+                p.facing = candidate.end.x < start.x ? -1 : 1
+                return true
+            }
+        }
+        return false
     }
 
     func turnWindowCorner(_ p: Pet, _ window: WindowOutline, _ edge: PetEdge) -> Bool {

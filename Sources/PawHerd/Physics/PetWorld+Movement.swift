@@ -6,12 +6,17 @@ extension PetWorld {
 
     func updateBorderClimb(_ p: Pet, _ dt: CGFloat) {
         let cur = screenContaining(CGPoint(x: p.cx, y: p.cy))
-        updateActivity(p, dt)
+        if !p.laser.isChasing && p.laser.skidTimer <= 0 && p.laser.pileupTimer <= 0 {
+            updateActivity(p, dt)
+        }
         guard p.state == .walk else {
             updateGroundedAnimations(p, dt)
             return
         }
         let step = edgeStep(p, dt)
+        if p.laser.isChasing {
+            p.laser.cadencePhase += Double(abs(step)) / Double(max(1, 9.5 * p.px * p.def.sprite.pixelDensity))
+        }
 
         switch p.surface {
         case .leftWall:
@@ -85,6 +90,12 @@ extension PetWorld {
     func edgeStep(_ p: Pet, _ dt: CGFloat) -> CGFloat {
         if let play = p.weather.play { return play.direction * play.speed * dt }
         let pace = p.surface == .ceiling ? SpriteMotionArtwork.ceilingPace(frame: p.frame) : 1
+        if p.laser.skidTimer > 0 {
+            return p.laser.skidDirection * p.laser.skidSpeed * dt
+        }
+        if p.laser.isChasing {
+            return p.facing * p.laser.chaseSpeed * pace * dt
+        }
         return p.facing * p.walkSpeed * (p.hunger == .skinny ? 0.7 : 1)
             * weatherMovementMultiplier(for: p) * pace * dt
     }
@@ -99,6 +110,20 @@ extension PetWorld {
                 // 相邻显示器：直接跨过去！
                 p.x = max(p.x, next.minX + 2)
                 if onBottomFloor && abs(next.minY - cur.minY) < 80 { p.y = next.minY }
+            } else if p.laser.isChasing && isLaserActive {
+                if onBottomFloor && laserDotWindowID == nil && laserDotSurface != .floor {
+                    p.surface = .rightWall
+                    p.x = cur.maxX - p.w
+                    p.y = cur.minY + 2
+                    p.facing = 1
+                    p.stateTimer = 4
+                } else if p.laser.chaseSpeed > 135 && p.laser.bonkCooldown <= 0 {
+                    p.x = cur.maxX - p.w
+                    triggerLaserWallBonk(p, pushDir: -1)
+                } else {
+                    p.x = cur.maxX - p.w
+                    p.facing = -1
+                }
             } else if onBottomFloor && Double.random(in: 0..<1) < 0.72 {
                 // 最外侧右边缘：顺着右边框往上爬！
                 p.surface = .rightWall
@@ -115,6 +140,20 @@ extension PetWorld {
                 // 相邻显示器：直接跨过去！
                 p.x = min(p.x, prev.maxX - p.w - 2)
                 if onBottomFloor && abs(prev.minY - cur.minY) < 80 { p.y = prev.minY }
+            } else if p.laser.isChasing && isLaserActive {
+                if onBottomFloor && laserDotWindowID == nil && laserDotSurface != .floor {
+                    p.surface = .leftWall
+                    p.x = cur.minX
+                    p.y = cur.minY + 2
+                    p.facing = 1
+                    p.stateTimer = 4
+                } else if p.laser.chaseSpeed > 135 && p.laser.bonkCooldown <= 0 {
+                    p.x = cur.minX
+                    triggerLaserWallBonk(p, pushDir: 1)
+                } else {
+                    p.x = cur.minX
+                    p.facing = 1
+                }
             } else if onBottomFloor && Double.random(in: 0..<1) < 0.72 {
                 // 最外侧左边缘：顺着左边框往上爬！
                 p.surface = .leftWall

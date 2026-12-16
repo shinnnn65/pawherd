@@ -1,6 +1,8 @@
 import AppKit
 
 enum StackAction { case none, playOnly, launchApp }
+enum ActiveDesktopToy: Equatable { case laserPointer }
+enum NestRadialSubmenu: Equatable { case root, toyBox }
 
 struct EdgeAttachment {
     let edge: PetEdge
@@ -124,9 +126,30 @@ final class PetWorld {
     var hoveredStackAction: StackAction = .none
     var radialMenuPet: Pet?
     var radialMenuNest = false
+    var nestRadialSubmenu: NestRadialSubmenu = .root
     var radialProgress: CGFloat = 0
     var hoveredRadialAction: PetRadialAction?
     var pressedRadialAction: PetRadialAction?
+    var hoveredExitToyButton = false
+    var pressedExitToyButton = false
+    var activeToy: ActiveDesktopToy?
+    var isLaserActive: Bool { activeToy == .laserPointer }
+    var desktopProps: [DesktopProp] = []
+    var recentEvents: [WorldEvent] = []
+    var laserSessionID = 0
+    var laserPersistentQuota = 1
+    var laserElapsed: Double = 0
+    var laserGlobalQuipCooldown: Double = 0
+    var laserCursorPos: CGPoint?
+    var laserLastDotSample: CGPoint?
+    var laserPenPos: CGPoint = .zero
+    var laserDotPos: CGPoint = .zero
+    var laserDotSurface: BorderSurface = .floor
+    var laserDotWindowID: Int?
+    var laserDotSpan: ClosedRange<CGFloat> = 0...0
+    var laserTrail: [CGPoint] = []
+    var laserDotInitialized = false
+    var onActiveToyChanged: (() -> Void)?
     var onModeChanged: (() -> Void)?
     var onNestArrival: (() -> Void)?
     var onOpenPetSpace: (() -> Void)?
@@ -349,7 +372,7 @@ final class PetWorld {
     var desktopAnimationTier: DesktopAnimationTier {
         let radialAnimating = radialProgress > 0.001 && radialProgress < 0.999
         let expandAnimating = expandProgress > 0.001 && expandProgress < 0.999
-        if isDragging || nestFalling || radialAnimating || expandAnimating {
+        if isDragging || nestFalling || radialAnimating || expandAnimating || isLaserActive {
             return .high
         }
 
@@ -399,6 +422,7 @@ final class PetWorld {
             || draggingNest
             || nestFalling
             || nestToast != nil
+            || isLaserActive
     }
 
     func occludingWindowRects(intersecting screen: CGRect) -> [DesktopAtmosphere.WindowOccluder] {
@@ -642,6 +666,7 @@ final class PetWorld {
         p.petSquish = 0
         p.petSquishVel = 0
         p.resetPetting()
+        p.laser.reset()
         let fallbackScreen = visibleScreens.first ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         let targetScreen = nearNest ? screenContaining(nestPos) : (visibleScreens.randomElement() ?? fallbackScreen)
         if nearNest {
@@ -663,6 +688,7 @@ final class PetWorld {
         p.petSquish = 0
         p.petSquishVel = 0
         p.resetPetting()
+        p.laser.reset()
         endWeatherPlay(p)
         p.standingOn = nil
         p.windowGrip = nil
@@ -871,6 +897,7 @@ final class PetWorld {
             spatialGrid.rebuild(from: active)
         }
         updateSnowballPlay(dt: dt, active: active)
+        updateLaserPointer(dt: dt, active: active)
 
         let fdt = CGFloat(dt)
         for p in active {
@@ -936,7 +963,7 @@ final class PetWorld {
             }
         }
 
-        let target: CGFloat = p.isFainting
+        let target: CGFloat = (p.isFainting || p.laser.pileupTimer > PetLaserState.pileupDuration - 0.25)
             ? 0.32
             : (p.isBeingPetted ? (0.26 + 0.03 * CGFloat(sin(t * 14))) : p.weather.snowballSquish)
         guard abs(p.petSquish - target) > 0.0005 || abs(p.petSquishVel) > 0.0005 else {
@@ -1003,6 +1030,7 @@ final class PetWorld {
         if radialMenuPet === p, !hasStackPassenger { return }
         if (p.isBeingPetted || p.isFainting), !hasStackPassenger { return }
         if dragPet === p, !dragMoved, !hasStackPassenger { return }
+        if p.laser.pileupTimer > 0 && p.state != .fall { return }
 
         switch p.state {
         case .drag:
@@ -1113,6 +1141,20 @@ final class PetWorld {
             if let newPet = below.pet, p.standingOn == nil { p.standingOn = newPet }
         }
 
+        if p.laser.skidTimer > 0 && p.surface == .floor && p.windowGrip == nil {
+            p.x += p.laser.skidDirection * p.laser.skidSpeed * dt
+            handleFloorLaserSkidBounds(p)
+            return
+        }
+
+        if p.laser.isChasing && p.surface == .floor && p.windowGrip == nil && p.standingOn == nil {
+            let step = p.facing * p.laser.chaseSpeed * dt
+            p.x += step
+            p.laser.cadencePhase += Double(abs(step)) / Double(max(1, 9.5 * p.px * p.def.sprite.pixelDensity))
+            handleFloorHorizontalBounds(p)
+            return
+        }
+
         updateActivity(p, dt)
         if p.weather.snowChaseTimer > 0,
            p.surface == .floor,
@@ -1136,7 +1178,9 @@ final class PetWorld {
             p.x += p.facing * p.walkSpeed * speedMul * weatherMovementMultiplier(for: p) * dt
             p.x += weatherGroundDrift(for: p) * dt
             handleFloorHorizontalBounds(p)
-            if p.petSprintTimer <= 0 { checkMeet(p, active: active) }
+            if p.petSprintTimer <= 0 && !p.laser.isChasing && p.laser.skidTimer <= 0 {
+                checkMeet(p, active: active)
+            }
         } else {
             updateGroundedAnimations(p, dt)
         }
@@ -1151,7 +1195,7 @@ final class PetWorld {
                 p.sleepZzzTimer = .random(in: 0.9...1.5)
             }
         case .idle:
-            if p.bubble == nil {
+            if p.bubble == nil && !(isLaserActive && p.laser.interested) {
                 if p.activity == .work && chance(0.16, dt: dt) {
                     p.say(pickRandom(workLines))
                 } else if p.hunger == .skinny && chance(0.06, dt: dt) {

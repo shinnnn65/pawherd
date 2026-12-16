@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
             self?.systemSleeping = true
+            self?.world.stopLaserPointer()
             self?.desktopCursorOverlay.restoreSystemCursor()
             self?.displayClock?.setPace(.paused)
         })
@@ -161,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let globalDismissMonitor { NSEvent.removeMonitor(globalDismissMonitor) }
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         desktopCursorOverlay.restoreSystemCursor()
+        world.stopLaserPointer()
         let wsNC = NSWorkspace.shared.notificationCenter
         for obs in workspaceObservers { wsNC.removeObserver(obs) }
         workspaceObservers.removeAll()
@@ -651,10 +653,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard event.keyCode == 53 else { return false }
             let hadPopover = menuBarPopover?.isShown == true
             let hadRadialMenu = world.radialMenuOpen
+            let hadLaser = world.isLaserActive
             menuBarPopover?.performClose(nil)
             menuBarPopover = nil
             if hadRadialMenu { world.closeRadialMenu() }
-            return hadPopover || hadRadialMenu
+            if hadLaser { world.stopLaserPointer() }
+            return hadPopover || hadRadialMenu || hadLaser
         }
 
         let location = NSEvent.mouseLocation
@@ -687,13 +691,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
-        popover.contentViewController = MenuBarPetPanelViewController(
-            hasResetAutoAction: world.pets.contains(where: { $0.mode != .auto })
+        let vc = MenuBarPetPanelViewController(
+            hasResetAutoAction: world.pets.contains(where: { $0.mode != .auto }),
+            isLaserActive: world.isLaserActive
         ) { [weak self] action in
             self?.menuBarPopover?.performClose(nil)
             self?.menuBarPopover = nil
             self?.performMenuBarPetAction(action)
         }
+        vc.onSizeChanged = { [weak popover] size in
+            popover?.contentSize = size
+        }
+        popover.contentViewController = vc
         menuBarPopover = popover
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
@@ -710,6 +719,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             resetAllAuto()
         case .respawnAll:
             respawnAll()
+        case .toggleLaserPointer:
+            world.toggleLaserPointer()
         }
     }
 

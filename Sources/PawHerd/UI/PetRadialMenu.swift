@@ -4,6 +4,10 @@ enum PetRadialAction: Equatable {
     case poke
     case forceSleep
     case resetAuto
+    case toyBox
+    case laserPointer
+    case radialBack
+    case exitToy
     case letAllOut
     case sleepAllInNest
     case resetAllAuto
@@ -190,11 +194,128 @@ enum PetRadialArtwork {
         "BBWWWWWBB", "BBBWWWBBB", "BWBBBBBWB", "BBBBWBBBB"
     ])
 
+    /// 玩具箱：暖橙像素按钮 + 盒盖、卡扣与小星星
+    static let toyBoxRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "KBBBBKKKKKKKBBBBK",
+        "KBBBKWWWWWWWKBBBK",
+        "KBBBKKKKKKKKKBBBK",
+        "KBBBKBBKWKBBKBBBK",
+        "KBBBKBBKKKBBKBBBK",
+        "KBBBKBBBBBBBKBBBK",
+        "KBBBKBBWBBBBKBBBK",
+        "KBBBKKKKKKKKKBBBK",
+        "KBBBBBBBBBBBBBBBK",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let toyBoxPalette: [Character: NSColor] = [
+        "K": hex("3B1D0B"),
+        "B": hex("F59E0B"),
+        "S": hex("D97706"),
+        "W": hex("FEF3C7"),
+    ]
+
+    /// 红点激光笔：深灰蓝按钮 + 斜向激光笔与红点
+    static let laserPointerRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBKKBBBBBBBBBK.",
+        "KBBKWWKBBBBBBBBBK",
+        "KBBBKWWKBBBBBBBBK",
+        "KBBBBKWWKBBBBBBBK",
+        "KBBBBBKWWKBBBBBBK",
+        "KBBBBBBKRRKBBBBBK",
+        "KBBBBBBBKRRKBBBBK",
+        "KBBBBBBBBKKBBRRBK",
+        "KBBBBBBBBBBBRWWWK",
+        "KBBBBBBBBBBBBRRBK",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let laserPointerPalette: [Character: NSColor] = [
+        "K": hex("1E1B2E"),
+        "B": hex("475569"),
+        "S": hex("334155"),
+        "W": hex("F8FAFC"),
+        "R": hex("FF3B5C"),
+    ]
+
+    /// 返回上一级：蓝灰按钮 + 向左像素箭头
+    static let radialBackRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "KBBBBBBKKBBBBBBBK",
+        "KBBBBBKWWKBBBBBBK",
+        "KBBBBKWWKBBBBBBBK",
+        "KBBBKWWKKKKKKBBBK",
+        "KBBKWWWWWWWWWKBBK",
+        "KBBBKWWKKKKKKBBBK",
+        "KBBBBKWWKBBBBBBBK",
+        "KBBBBBKWWKBBBBBBK",
+        "KBBBBBBKKBBBBBBBK",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let radialBackPalette: [Character: NSColor] = [
+        "K": hex("172033"),
+        "B": hex("64748B"),
+        "S": hex("475569"),
+        "W": hex("F8FAFC"),
+    ]
+
+    /// 常驻退出按钮：醒目红底 + 白色粗叉
+    static let exitToyRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "KBBKWWKBBBKWWKBBK",
+        "KBBBKWWKBKWWKBBBK",
+        "KBBBBKWWKWWKBBBBK",
+        "KBBBBBKWWWKBBBBBK",
+        "KBBBBBBKWKBBBBBBK",
+        "KBBBBBKWWWKBBBBBK",
+        "KBBBBKWWKWWKBBBBK",
+        "KBBBKWWKBKWWKBBBK",
+        "KBBKWWKBBBKWWKBBK",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let exitToyPalette: [Character: NSColor] = [
+        "K": hex("450A0A"),
+        "B": hex("EF4444"),
+        "S": hex("B91C1C"),
+        "W": .white,
+    ]
+
     static func rows(for action: PetRadialAction) -> [String] {
         switch action {
         case .poke: return pokeRows
         case .forceSleep: return sleepRows
         case .resetAuto: return autoRows
+        case .toyBox: return toyBoxRows
+        case .laserPointer: return laserPointerRows
+        case .radialBack: return radialBackRows
+        case .exitToy: return exitToyRows
         case .letAllOut: return letAllOutRows
         case .sleepAllInNest: return sleepRows
         case .resetAllAuto: return autoRows
@@ -211,6 +332,10 @@ enum PetRadialArtwork {
         case .poke: base = pokePalette
         case .forceSleep: base = sleepPalette
         case .resetAuto, .resetAllAuto: base = autoPalette
+        case .toyBox: base = toyBoxPalette
+        case .laserPointer: base = laserPointerPalette
+        case .radialBack: base = radialBackPalette
+        case .exitToy: base = exitToyPalette
         case .letAllOut: base = letAllOutPalette
         case .sleepAllInNest: base = sleepPalette
         case .snowballPlay, .splash: base = snowballPalette

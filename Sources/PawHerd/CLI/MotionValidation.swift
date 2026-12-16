@@ -21,16 +21,17 @@ extension MotionLab {
             for (size, hunger) in sizes {
                 let variant = sprite.variant(hunger)
                 for action in actions {
-                    let count = SpriteMotionArtwork.frameCount(on: action.surface)
+                    let count = action.frameCount
+                    let expectedWidth = action.canvasWidth(for: variant)
                     let cycle = action.surface.isWall ? action.climbCycle(variant) : []
                     for frame in 0..<count {
                         frames += 1
-                        let rows = action.rows(variant, frame: frame)
+                        let rows = action.rows(variant, palette: sprite.palette, frame: frame)
                         func report(_ problem: String) {
                             print("\(id) \(size) \(action.rawValue) frame \(frame + 1): \(problem)")
                             failures += 1
                         }
-                        guard rows.count == variant.height, rows.allSatisfy({ $0.count == variant.width }),
+                        guard rows.count == variant.height, rows.allSatisfy({ $0.count == expectedWidth }),
                               rows.contains(where: { $0.contains { $0 != "." } }) else {
                             report("empty or malformed canvas")
                             continue

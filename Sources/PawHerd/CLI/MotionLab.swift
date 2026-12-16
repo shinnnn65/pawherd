@@ -7,7 +7,7 @@ enum MotionLab {
     static let sizes: [(String, HungerState)] = [("skinny", .skinny), ("normal", .normal), ("chubby", .chubby)]
 
     enum Action: String, CaseIterable {
-        case walk, hang, held
+        case walk, hang, held, sprint, skid
         case leftUp = "climb-left-up"
         case leftDown = "climb-left-down"
         case rightUp = "climb-right-up"
@@ -15,11 +15,29 @@ enum MotionLab {
 
         var surface: BorderSurface {
             switch self {
-            case .walk, .held: return .floor
+            case .walk, .held, .sprint, .skid: return .floor
             case .hang: return .ceiling
             case .leftUp, .leftDown: return .leftWall
             case .rightUp, .rightDown: return .rightWall
             }
+        }
+
+        var usesWeatherPose: Bool { self == .sprint || self == .skid }
+
+        var frameCount: Int {
+            switch self {
+            case .sprint: return PetLaserState.sprintFrameCount
+            case .skid: return PetLaserState.skidFrameCount
+            default: return SpriteMotionArtwork.frameCount(on: surface)
+            }
+        }
+
+        var defaultFrameMS: Int {
+            usesWeatherPose ? 70 : 120
+        }
+
+        func canvasWidth(for variant: SpriteVariant) -> Int {
+            usesWeatherPose ? variant.width + 2 * variant.weatherInset + 2 * (variant.height / 4) : variant.width
         }
 
         var ascending: Bool { self != .leftDown && self != .rightDown }
@@ -30,7 +48,25 @@ enum MotionLab {
             }
         }
 
-        func rows(_ variant: SpriteVariant, frame: Int) -> [String] {
+        func rows(_ variant: SpriteVariant, palette: [Character: NSColor]? = nil, frame: Int) -> [String] {
+            if usesWeatherPose {
+                let weatherFrame: WeatherFrame = self == .sprint ? .sprint(frame) : .skid(frame)
+                let motion = weatherFrame.pose
+                let source = variant.weatherRows(motion, false)
+                let rows: [String]
+                if let palette, let rig = FaceRig(rows: source, palette: palette) {
+                    rows = rig.rows(weatherFrame.expression, mouthPose: nil, gaze: EyeOffset())
+                } else {
+                    rows = source
+                }
+                let padding = variant.height / 4
+                return rows.enumerated().map { index, row in
+                    let lean = Int((motion.lean * CGFloat(rows.count - 1 - index)).rounded())
+                    let left = min(2 * padding, max(0, padding + lean))
+                    return String(repeating: ".", count: left) + row
+                        + String(repeating: ".", count: 2 * padding - left)
+                }
+            }
             if self == .held { return variant.heldRows(near: .floor, frame: frame) }
             return variant.rows(surface: surface, facing: ascending ? 1 : -1, frame: frame)
         }
@@ -47,13 +83,13 @@ enum MotionLab {
             fail("Usage: --preview-action <action> <pet-id> <output.gif> [all|skinny|normal|chubby] [--debug-rig] [--once] [--frame-ms 120,80,...]\nActions: "
                  + Action.allCases.map(\.rawValue).joined(separator: ", "))
         }
-        let count = SpriteMotionArtwork.frameCount(on: action.surface)
+        let count = action.frameCount
         var options = arguments.dropFirst(3)
         var selection = "all"
         if let first = options.first, !first.hasPrefix("--") { selection = options.removeFirst() }
         var debugRig = false
         var repeats = true
-        var delays = Array(repeating: 120, count: count)
+        var delays = Array(repeating: action.defaultFrameMS, count: count)
         while let option = options.popFirst() {
             switch option {
             case "--debug-rig": debugRig = true
@@ -81,7 +117,7 @@ enum MotionLab {
         let variants = selected.map { sprite.variant($0.1) }
         let cycles = debugRig ? variants.map(action.climbCycle) : []
         let px = (debugRig ? 6 : 4) / sprite.pixelDensity
-        let cellWidth = Int(ceil(CGFloat(variants.map(\.width).max()!) * px)) + 48
+        let cellWidth = Int(ceil(CGFloat(variants.map { action.canvasWidth(for: $0) }.max()!) * px)) + 48
         let height = Int(ceil(CGFloat(variants.map(\.height).max()!) * px)) + 48
         let width = cellWidth * variants.count
         guard cycles.allSatisfy({ $0.count == count }) else { fail("Incomplete climb rig") }
@@ -100,8 +136,9 @@ enum MotionLab {
             context.setFillColor(hex("E9EDF2").cgColor)
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             for (index, variant) in variants.enumerated() {
+                let frameRows = action.rows(variant, palette: sprite.palette, frame: frame)
                 let center = CGFloat(index * cellWidth) + CGFloat(cellWidth) / 2
-                let span = CGFloat(variant.width) * px
+                let span = CGFloat(frameRows.first?.count ?? variant.width) * px
                 let x = (center - span / 2).rounded()
                 let y: CGFloat = 24
                 context.setFillColor(hex("64748B").cgColor)
@@ -112,7 +149,7 @@ enum MotionLab {
                     let grip = y + CGFloat(variant.height - variant.ceilingGripRow) * px
                     context.fill(CGRect(x: x - 8, y: grip, width: span + 16, height: 3))
                 }
-                ScreenOverlayView.drawGrid(action.rows(variant, frame: frame), palette: sprite.palette,
+                ScreenOverlayView.drawGrid(frameRows, palette: sprite.palette,
                                            x: x, y: y, px: px, pixelBleed: 0, ctx: context)
                 if debugRig {
                     context.saveGState()

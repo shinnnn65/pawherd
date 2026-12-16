@@ -102,6 +102,9 @@ final class MetalEngine {
         case crown
         case badge(BadgeGene)
         case radialButton(PetRadialAction, hovered: Bool, pressed: Bool)
+        case laserPen(facingLeft: Bool, pointingUp: Bool)
+        case laserDot
+        case laserBeam
         case cabin(step: Int, scene: CabinScene)
         case cabinWeather(kind: ResolvedWeather, frame: Int, isNight: Bool)
         case atmosphere(DesktopAtmosphereSpriteKey, isNight: Bool)

@@ -221,16 +221,27 @@ struct DesktopSceneBatcher {
             }
         }
 
-        // 5. Speech bubbles
+        // 5. Laser toy overlay (beam, dot, pen)
+        if let laser = DesktopLaserRenderSnapshot(world: world, screen: screen) {
+            appendLaser(laser, screenOrigin: screenOrigin, atlas: atlas)
+        }
+
+        // 6. Speech bubbles
         for p in activeScratch where world.radialMenuPet !== p {
             if let text = p.bubble {
                 appendBubble(text, over: p, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
             }
         }
 
-        // 6. Right-click radial menu
+        // 7. Right-click radial menu
         if world.radialMenuOpen, world.radialProgress > 0.02 {
             appendRadialMenu(for: world.radialMenuPet, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
+        }
+
+        // 8. Persistent exit button for active desktop toy
+        if let exitBtn = world.activeToyExitButton(),
+           screen.intersects(exitBtn.rect.insetBy(dx: -48, dy: -48)) {
+            appendActiveToyExitButton(exitBtn, world: world, screen: screen, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
         }
 
         return spriteBatch.frameSignature ^ (uiBatch.frameSignature &* 0x9E37_79B9_7F4A_7C15)
@@ -612,7 +623,8 @@ struct DesktopSceneBatcher {
         let gridSpan = PetRadialArtwork.buttonSize
 
         // 1. Badge
-        let badgeText = p.map { "\($0.def.name) · Lv.\($0.level)" } ?? "小屋操作"
+        let badgeText = p.map { "\($0.def.name) · Lv.\($0.level)" }
+            ?? (world.nestRadialSubmenu == .toyBox ? "玩具箱" : "小屋操作")
         let measuredBadge = measuredText(kind: .radialBadge, text: badgeText, font: Self.badgeFont, color: NSColor.white)
         let badgeStr = measuredBadge.attributed
         let bSz = measuredBadge.size
@@ -743,6 +755,173 @@ struct DesktopSceneBatcher {
                 )
                 uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect, tint: SIMD4<Float>(1, 1, 1, alpha))
             }
+        }
+    }
+
+    private mutating func appendLaser(
+        _ laser: DesktopLaserRenderSnapshot,
+        screenOrigin: CGPoint,
+        atlas: DesktopAtlasProvider
+    ) {
+        if let beamEntry = atlas.spriteLookup(
+            .laserBeam,
+            { DesktopLaserArtwork.beamRows },
+            { DesktopLaserArtwork.beamPalette },
+            false,
+            { .white },
+            false,
+            0,
+            nil
+        ) {
+            let bpx = DesktopLaserArtwork.beamPixel
+            for sample in laser.beamSamples {
+                let dest = CGRect(
+                    x: sample.origin.x - screenOrigin.x - beamEntry.padding * bpx,
+                    y: sample.origin.y - screenOrigin.y - beamEntry.padding * bpx,
+                    width: beamEntry.logicalSize.width * bpx,
+                    height: beamEntry.logicalSize.height * bpx
+                )
+                spriteBatch.appendTexturedQuad(destRect: dest, uvRect: beamEntry.uvRect, tint: SIMD4<Float>(1, 1, 1, sample.opacity))
+            }
+        }
+
+        if let dotEntry = atlas.spriteLookup(
+            .laserDot,
+            { DesktopLaserArtwork.dotRows },
+            { DesktopLaserArtwork.dotPalette },
+            true,
+            { hex("FF3B5C").withAlphaComponent(0.75) },
+            false,
+            0,
+            nil
+        ) {
+            let dpx = DesktopLaserArtwork.dotPixel
+            for trail in laser.trailOrigins {
+                let dest = CGRect(
+                    x: trail.origin.x - screenOrigin.x - dotEntry.padding * dpx,
+                    y: trail.origin.y - screenOrigin.y - dotEntry.padding * dpx,
+                    width: dotEntry.logicalSize.width * dpx,
+                    height: dotEntry.logicalSize.height * dpx
+                )
+                spriteBatch.appendTexturedQuad(destRect: dest, uvRect: dotEntry.uvRect, tint: SIMD4<Float>(1, 1, 1, trail.opacity))
+            }
+            let dest = CGRect(
+                x: laser.dotOrigin.x - screenOrigin.x - dotEntry.padding * dpx,
+                y: laser.dotOrigin.y - screenOrigin.y - dotEntry.padding * dpx,
+                width: dotEntry.logicalSize.width * dpx,
+                height: dotEntry.logicalSize.height * dpx
+            )
+            spriteBatch.appendTexturedQuad(destRect: dest, uvRect: dotEntry.uvRect)
+        }
+
+        if let penEntry = atlas.spriteLookup(
+            .laserPen(facingLeft: laser.penFacingLeft, pointingUp: laser.penPointingUp),
+            { DesktopLaserArtwork.penRows(facingLeft: laser.penFacingLeft, pointingUp: laser.penPointingUp) },
+            { DesktopLaserArtwork.penPalette },
+            true,
+            { .white },
+            true,
+            0,
+            nil
+        ) {
+            let ppx = DesktopLaserArtwork.penPixel
+            let dest = CGRect(
+                x: laser.penOrigin.x - screenOrigin.x - penEntry.padding * ppx,
+                y: laser.penOrigin.y - screenOrigin.y - penEntry.padding * ppx,
+                width: penEntry.logicalSize.width * ppx,
+                height: penEntry.logicalSize.height * ppx
+            )
+            spriteBatch.appendTexturedQuad(destRect: dest, uvRect: penEntry.uvRect)
+        }
+    }
+
+    private mutating func appendActiveToyExitButton(
+        _ btn: PetRadialButton,
+        world: PetWorld,
+        screen: CGRect,
+        screenOrigin: CGPoint,
+        scale: CGFloat,
+        scaleKey: Int,
+        atlas: DesktopAtlasProvider
+    ) {
+        let px = PetRadialArtwork.pixel
+        let gridSpan = PetRadialArtwork.buttonSize
+        let isHovered = world.hoveredExitToyButton
+        let isPressed = world.pressedExitToyButton && isHovered
+        let liftY: CGFloat = isPressed ? -1.5 : (isHovered ? 3.0 : 0)
+        let ox = (btn.center.x - gridSpan / 2).rounded()
+        let oy = (btn.center.y - gridSpan / 2 + liftY).rounded()
+
+        if isHovered && !isPressed {
+            let glowRect = CGRect(
+                x: ox - px * 2 - screenOrigin.x,
+                y: oy - px * 2 - screenOrigin.y,
+                width: gridSpan + px * 4,
+                height: gridSpan + px * 4
+            )
+            spriteBatch.appendRoundedRect(
+                destRect: glowRect,
+                color: Self.radialHoverGlowVector,
+                cornerRadius: 10
+            )
+        }
+
+        if let entry = atlas.spriteLookup(
+            .radialButton(.exitToy, hovered: isHovered, pressed: isPressed),
+            { PetRadialArtwork.rows(for: .exitToy) },
+            { PetRadialArtwork.palette(for: .exitToy, hovered: isHovered, pressed: isPressed) },
+            true,
+            { PetRadialArtwork.outlineColor(hovered: isHovered && !isPressed) },
+            true,
+            0,
+            nil
+        ) {
+            let dest = CGRect(
+                x: ox - screenOrigin.x - entry.padding * px,
+                y: oy - screenOrigin.y - entry.padding * px,
+                width: entry.logicalSize.width * px,
+                height: entry.logicalSize.height * px
+            )
+            spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+        }
+
+        let measuredTip = measuredText(
+            kind: .radialTooltip,
+            text: btn.title,
+            font: Self.tooltipFont,
+            color: Self.radialBadgeStrokeColor
+        )
+        let tipStr = measuredTip.attributed
+        let tSz = measuredTip.size
+        let tw = ceil(tSz.width) + 14
+        let th: CGFloat = 22
+        var tx = min(max(screen.minX + 6, btn.center.x - tw / 2), screen.maxX - tw - 6)
+        var ty = btn.rect.maxY + 6
+        if ty + th > screen.maxY - 6 { ty = btn.rect.minY - th - 6 }
+        ty = min(max(screen.minY + 6, ty), screen.maxY - th - 6)
+        tx = tx.rounded(); ty = ty.rounded()
+        let tipPad: CGFloat = 3
+        let tipBox = CGSize(width: tw + tipPad * 2, height: th + tipPad * 2)
+
+        if let entry = atlas.uiLookup(.radialTooltip(text: btn.title, scale: scaleKey), tipBox, scale, { ctx in
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            let r = CGRect(x: tipPad, y: tipPad, width: tw, height: th)
+            let outer = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: 5, yRadius: 5)
+            NSColor.white.setFill(); outer.fill()
+            let path = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4)
+            NSColor.white.setFill(); path.fill()
+            Self.radialBadgeStrokeColor.setStroke(); path.lineWidth = 2; path.stroke()
+            tipStr.draw(at: CGPoint(x: r.minX + 7, y: r.minY + (r.height - tSz.height) / 2))
+            NSGraphicsContext.restoreGraphicsState()
+        }) {
+            let dest = CGRect(
+                x: tx - screenOrigin.x - tipPad,
+                y: ty - screenOrigin.y - tipPad,
+                width: entry.logicalSize.width,
+                height: entry.logicalSize.height
+            )
+            uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
         }
     }
 }
