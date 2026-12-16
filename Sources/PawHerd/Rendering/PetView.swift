@@ -805,17 +805,14 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
 
     private var nestTag: String? {
         if draggingNearNest {
-            return "🏠 松手送回宠物空间休息（不关软件）"
+            return L10n.nestDropHint
         }
         if let toast = world.nestToast { return toast }
         guard world.hoveredNest else { return nil }
         if world.showsCabinEncounterAlert {
-            return "✨ 发现 \(world.wildEncounterCount) 只新伙伴！点击前往图鉴偶遇"
+            return L10n.nestWildHint(count: world.wildEncounterCount)
         }
-        let sleepers = world.sleepingPets.count
-        let weatherLabel = world.cabinEnv.weather.label
-        return sleepers == 0 ? "🏠 打开宠物空间（全员都在桌面 · \(weatherLabel)）"
-            : "🏠 打开宠物空间（屋内 \(sleepers) 只 · \(weatherLabel)）"
+        return L10n.nestOpenSpaceHint(sleepers: world.sleepingPets.count, weatherLabel: world.cabinEnv.weather.label)
     }
 
     private func tagLayout(_ text: String) -> TextLayout {
@@ -996,7 +993,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
 
     private func radialBadgeLayout(for p: Pet, in screen: CGRect) -> TextLayout {
         let font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .bold)
-        let text = "\(p.def.name) · Lv.\(p.level)"
+        let text = "\(p.def.localizedName) · Lv.\(p.level)"
         let str = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white])
         let sz = str.size()
         let w = ceil(sz.width) + 14
@@ -1011,7 +1008,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
 
     private func radialBadgeLayoutForNest(in screen: CGRect) -> TextLayout {
         let font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .bold)
-        let title = world.nestRadialSubmenu == .toyBox ? "玩具箱" : "小屋操作"
+        let title = world.nestRadialSubmenu == .toyBox ? L10n.radialToyBox : L10n.radialCabinActions
         let str = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.white])
         let size = str.size()
         let width = ceil(size.width) + 14
@@ -1213,7 +1210,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             if cover.emptyTagTimer > 0 {
                 NSGraphicsContext.saveGraphicsState()
                 NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-                let str = NSAttributedString(string: "空的~", attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .bold), .foregroundColor: NSColor.white])
+                let str = NSAttributedString(string: L10n.emptyNestTag, attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .bold), .foregroundColor: NSColor.white])
                 let sSz = str.size()
                 let tagSize = CGSize(width: ceil(sSz.width) + 12, height: 18)
                 let tagOrigin = HideAndSeekArtwork.emptyTagOrigin(for: cover, tagSize: tagSize)

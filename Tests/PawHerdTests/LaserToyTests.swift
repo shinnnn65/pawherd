@@ -198,7 +198,7 @@ final class LaserToyTests: XCTestCase {
         }
         vc.loadView()
         let buttons = vc.view.subviews.flatMap { $0.subviews }.compactMap { $0 as? PixelActionButton }
-        let laserButton = buttons.first { $0.title == "红点激光笔" }
+        let laserButton = buttons.first { $0.title == L10n.radialLaserPointer }
         XCTAssertNotNil(laserButton)
         _ = laserButton?.target?.perform(laserButton?.action, with: laserButton)
         XCTAssertEqual(received, .toggleLaserPointer)

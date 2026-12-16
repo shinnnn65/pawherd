@@ -75,6 +75,10 @@ struct WildEncounter: Codable, Equatable, Identifiable {
     var activeSecondsAtEncounter: Double
     let isCodingAgent: Bool
     let isShiny: Bool
+
+    var localizedAppName: String {
+        L10n.appDisplayName(id: id, fallback: appName)
+    }
 }
 
 /// 偶遇提示与手动出行上限配置（仅影响展示与出行队列，不含自动轮换）。

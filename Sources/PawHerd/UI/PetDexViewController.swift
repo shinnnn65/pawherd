@@ -11,10 +11,10 @@ final class PetDexViewController: NSViewController, NSTextFieldDelegate {
 
         var title: String {
             switch self {
-            case .all: return "全部"
-            case .desktop: return "出行"
-            case .inNest: return "居家"
-            case .encounters: return "偶遇"
+            case .all: return L10n.tr("全部", en: "All", ja: "すべて")
+            case .desktop: return L10n.tr("出行", en: "Roaming", ja: "お出かけ")
+            case .inNest: return L10n.tr("居家", en: "Cabin", ja: "おうち")
+            case .encounters: return L10n.tr("偶遇", en: "Wild", ja: "遭遇")
             }
         }
     }
@@ -180,11 +180,20 @@ final class PetDexViewController: NSViewController, NSTextFieldDelegate {
         detailCard.applyTheme()
     }
 
+    func reloadLanguage() {
+        for (filter, btn) in filterButtons {
+            btn.baseTitle = filter.title
+        }
+        searchBox.reloadLanguage()
+        reloadPets()
+        detailCard.reloadLanguage()
+    }
+
     func reloadPets() {
         _ = view
         orderedPets = world.pets.sorted {
             if $0.level != $1.level { return $0.level > $1.level }
-            return $0.def.name.localizedStandardCompare($1.def.name) == .orderedAscending
+            return $0.def.localizedName.localizedStandardCompare($1.def.localizedName) == .orderedAscending
         }
 
         let desktopCount = orderedPets.filter { !$0.inNest }.count
@@ -206,6 +215,7 @@ final class PetDexViewController: NSViewController, NSTextFieldDelegate {
             } else {
                 filteredWildEntries = wildEntries.filter { entry in
                     entry.encounter.appName.lowercased().contains(query) ||
+                    entry.encounter.localizedAppName.lowercased().contains(query) ||
                     entry.previewPet.personality.archetype.displayName.lowercased().contains(query)
                 }
             }
@@ -240,6 +250,7 @@ final class PetDexViewController: NSViewController, NSTextFieldDelegate {
         } else {
             filteredPets = base.filter { pet in
                 pet.def.name.lowercased().contains(query) ||
+                pet.def.localizedName.lowercased().contains(query) ||
                 pet.personality.archetype.displayName.lowercased().contains(query)
             }
         }
@@ -259,13 +270,23 @@ final class PetDexViewController: NSViewController, NSTextFieldDelegate {
             emptyStateLabel.isHidden = false
             switch activeFilter {
             case .encounters:
-                emptyStateLabel.stringValue = "暂时没有遇到新宠物"
+                emptyStateLabel.stringValue = L10n.tr("暂时没有遇到新宠物", en: "No new wild encounters right now", ja: "まだ新しい出会いはないようです")
             case .desktop:
-                emptyStateLabel.stringValue = query.isEmpty ? "还没有宠物出门溜达，可到「居家」双击卡片让它出门" : "没有找到匹配的出行宠物"
+                emptyStateLabel.stringValue = query.isEmpty
+                    ? L10n.tr("还没有宠物出门溜达，可到「居家」双击卡片让它出门",
+                              en: "No pets are roaming yet. Double-click a pet in Cabin to send it out.",
+                              ja: "お出かけ中のペットはいません。「おうち」でダブルクリックすると外に出ます。")
+                    : L10n.tr("没有找到匹配的出行宠物", en: "No matching roaming pets", ja: "一致するお出かけ中のペットが見つかりません")
             case .inNest:
-                emptyStateLabel.stringValue = query.isEmpty ? "家里暂时没有宠物" : "没有找到匹配的居家宠物"
+                emptyStateLabel.stringValue = query.isEmpty
+                    ? L10n.tr("家里暂时没有宠物", en: "No pets resting in the cabin", ja: "おうちにいるペットはいません")
+                    : L10n.tr("没有找到匹配的居家宠物", en: "No matching cabin pets", ja: "一致するおうちのペットが見つかりません")
             case .all:
-                emptyStateLabel.stringValue = query.isEmpty ? "还没有收录任何宠物" : "没有找到「\(searchQuery)」相关的宠物"
+                emptyStateLabel.stringValue = query.isEmpty
+                    ? L10n.tr("还没有收录任何宠物", en: "No pets adopted yet", ja: "まだ仲間がいません")
+                    : L10n.tr("没有找到「\(searchQuery)」相关的宠物",
+                              en: "No pets matching \"\(searchQuery)\"",
+                              ja: "「\(searchQuery)」に一致するペットが見つかりません")
             }
         } else {
             emptyStateLabel.isHidden = true
@@ -316,7 +337,13 @@ final class PetDexViewController: NSViewController, NSTextFieldDelegate {
 // MARK: - 顶部像素筛选胶囊按钮
 
 private final class PixelFilterPillButton: NSControl {
-    let baseTitle: String
+    var baseTitle: String {
+        didSet {
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+            setAccessibilityLabel(baseTitle)
+        }
+    }
     private var badgeText: String?
     private var isSelectedPill = false
     private var showsAlertDot = false
@@ -421,7 +448,7 @@ private final class PixelSearchBoxView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        textField.placeholderString = "搜索软件或性格…"
+        reloadLanguage()
         textField.isBordered = false
         textField.drawsBackground = false
         textField.focusRingType = .none
@@ -443,6 +470,10 @@ private final class PixelSearchBoxView: NSView {
         let p = AppearanceManager.shared.palette
         textField.textColor = p.textPrimary
         needsDisplay = true
+    }
+
+    func reloadLanguage() {
+        textField.placeholderString = L10n.tr("搜索软件或性格…", en: "Search apps or traits…", ja: "アプリや性格を検索…")
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -580,9 +611,17 @@ private final class PetDexTileView: NSView {
         self.wildEncounter = wildEncounter
         super.init(frame: .zero)
         if let wildEncounter {
-            toolTip = "\(wildEncounter.appName)（野生偶遇中）\n点击查看详情并收养或跳过"
+            toolTip = L10n.tr(
+                "\(wildEncounter.localizedAppName)（野生偶遇中）\n点击查看详情并收养或跳过",
+                en: "\(wildEncounter.localizedAppName) (Wild Encounter)\nClick to inspect, adopt, or skip",
+                ja: "\(wildEncounter.localizedAppName)（野生遭遇中）\nクリックで詳細・お迎え・スキップ"
+            )
         } else {
-            toolTip = "\(pet.def.name) Lv.\(pet.level) · \(pet.personality.archetype.displayName)\n双击切换出行与居家"
+            toolTip = L10n.tr(
+                "\(pet.def.localizedName) Lv.\(pet.level) · \(pet.personality.archetype.displayName)\n双击切换出行与居家",
+                en: "\(pet.def.localizedName) Lv.\(pet.level) · \(pet.personality.archetype.displayName)\nDouble-click to toggle roaming & cabin",
+                ja: "\(pet.def.localizedName) Lv.\(pet.level) · \(pet.personality.archetype.displayName)\nダブルクリックでお出かけ/おうち切替"
+            )
         }
     }
 
@@ -703,7 +742,7 @@ private final class PetDexTileView: NSView {
         ctx.restoreGState()
 
         // 底部信息行：左侧名称 + 右侧 Lv.X / 野生 徽章
-        let lvText = wildEncounter != nil ? "野生" : "Lv.\(pet.level)"
+        let lvText = wildEncounter != nil ? L10n.tr("野生", en: "Wild", ja: "野生") : "Lv.\(pet.level)"
         let lvFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .bold)
         let lvAttr = NSAttributedString(string: lvText, attributes: [
             .font: lvFont,
@@ -724,7 +763,7 @@ private final class PetDexTileView: NSView {
         let nameMaxW = max(32, lvBadgeRect.minX - (boxRect.minX + 10) - 6)
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingTail
-        let nameAttr = NSAttributedString(string: pet.def.name, attributes: [
+        let nameAttr = NSAttributedString(string: wildEncounter?.localizedAppName ?? pet.def.localizedName, attributes: [
             .font: nameFont,
             .foregroundColor: p.textPrimary,
             .paragraphStyle: para,

@@ -24,9 +24,9 @@ final class WeatherPlayTests: XCTestCase {
 
     func testWeatherMenuPlaysDistinctFramesAndReturnsToGround() throws {
         let choices: [(ResolvedWeather, PetRadialAction, String, Int)] = [
-            (.rain, .splash, "踩水花", 75),
-            (.wind, .chaseLeaf, "追落叶", 90),
-            (.sunny, .sunbathe, "晒太阳", 138)
+            (.rain, .splash, L10n.radialSplash, 75),
+            (.wind, .chaseLeaf, L10n.radialChaseLeaf, 90),
+            (.sunny, .sunbathe, L10n.radialSunbathe, 138)
         ]
         for (weather, action, title, duration) in choices {
             let (world, pet) = scene(weather)

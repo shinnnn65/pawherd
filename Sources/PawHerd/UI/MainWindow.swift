@@ -6,10 +6,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         var title: String {
             switch self {
-            case .pets: return "宠物空间"
-            case .dex: return "宠物图鉴"
-            case .games: return "游戏"
-            case .settings: return "设置"
+            case .pets: return L10n.tr("宠物空间", en: "Pet Space", ja: "ペットスペース")
+            case .dex: return L10n.tr("宠物图鉴", en: "Pet Dex", ja: "ペット図鑑")
+            case .games: return L10n.tr("游戏", en: "Games", ja: "ゲーム")
+            case .settings: return L10n.tr("设置", en: "Settings", ja: "設定")
             }
         }
     }
@@ -30,6 +30,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let settings: SettingsViewController
     private var currentPage: Page = .pets
     private var appearanceObserver: NSObjectProtocol?
+    private var languageObserver: NSObjectProtocol?
 
     var onCaptureEncounter: ((WildEncounter) -> Void)?
     var onSkipEncounter: ((WildEncounter) -> Void)?
@@ -81,12 +82,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         ) { [weak self] _ in
             self?.applyTheme()
         }
+        languageObserver = NotificationCenter.default.addObserver(
+            forName: LocalizationManager.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.reloadLanguage()
+        }
         applyTheme()
     }
 
     deinit {
         if let appearanceObserver {
             NotificationCenter.default.removeObserver(appearanceObserver)
+        }
+        if let languageObserver {
+            NotificationCenter.default.removeObserver(languageObserver)
         }
     }
 
@@ -181,6 +192,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if window?.isVisible == true {
             petDex.reloadPets()
         }
+    }
+
+    func reloadLanguage() {
+        petsTab.title = Page.pets.title
+        dexTab.title = Page.dex.title
+        gamesTab.title = Page.games.title
+        settingsTab.title = Page.settings.title
+        petSpace.reloadLanguage()
+        petDex.reloadLanguage()
+        games.reloadLanguage()
+        settings.reloadLanguage()
+        rootView.layoutSubtreeIfNeeded()
     }
 
     func reloadGames() {

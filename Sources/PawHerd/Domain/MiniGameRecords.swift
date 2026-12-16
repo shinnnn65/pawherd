@@ -11,14 +11,22 @@ struct MiniGameDescriptor: Equatable {
     let subtitle: String
     let summary: String
 
-    static let all: [MiniGameDescriptor] = [
-        MiniGameDescriptor(
-            id: .hideAndSeek,
-            title: "窗口捉迷藏",
-            subtitle: "20 秒跨屏搜寻 · 自动进阶难度",
-            summary: "所有桌面伙伴会散开躲到全屏幕的窗口边缘、桌面掩体与屏幕顶部。揭开或最小化窗口会惊出宠物，20 秒内全部点出来即可获胜并提升连胜难度。"
-        ),
-    ]
+    static var all: [MiniGameDescriptor] {
+        [
+            MiniGameDescriptor(
+                id: .hideAndSeek,
+                title: L10n.tr("窗口捉迷藏", en: "Window Hide & Seek", ja: "ウィンドウかくれんぼ"),
+                subtitle: L10n.tr("20 秒跨屏搜寻 · 自动进阶难度",
+                                  en: "20s Multi-Display Search · Auto Difficulty",
+                                  ja: "20秒マルチディスプレイ探索・自動難易度"),
+                summary: L10n.tr(
+                    "所有桌面伙伴会散开躲到全屏幕的窗口边缘、桌面掩体与屏幕顶部。揭开或最小化窗口会惊出宠物，20 秒内全部点出来即可获胜并提升连胜难度。",
+                    en: "Pets scatter and hide behind open windows, desktop cover, and screen tops. Drag or minimize windows to flush them out—click every pet within 20s to win and raise the streak difficulty.",
+                    ja: "仲間たちが画面端やウィンドウの縁、デスクトップの茂みに散らばって隠れます。ウィンドウを動かしたり最小化して見つけ出し、20秒以内に全員クリックすれば勝利！"
+                )
+            ),
+        ]
+    }
 }
 
 /// Configurable difficulty base that auto-escalates with win streaks while supporting manual override.
@@ -41,9 +49,9 @@ enum HideAndSeekDifficulty: String, Codable, CaseIterable, Comparable {
 
     var label: String {
         switch self {
-        case .standard: return "轻松入门"
-        case .tricky: return "进阶藏匿"
-        case .master: return "躲猫猫大师"
+        case .standard: return L10n.tr("轻松入门", en: "Casual", ja: "かんたん")
+        case .tricky: return L10n.tr("进阶藏匿", en: "Tricky", ja: "ふつう")
+        case .master: return L10n.tr("躲猫猫大师", en: "Master", ja: "マスター")
         }
     }
 
@@ -146,21 +154,36 @@ enum HideAndSeekBadge: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .eagleEye: return "火眼金睛"
-        case .windowFlipper: return "掀盖大师"
-        case .clutchClear: return "极限绝杀"
-        case .streakMaster: return "五连胜王"
-        case .multiScreenHunter: return "跨屏猎手"
+        case .eagleEye: return L10n.tr("火眼金睛", en: "Eagle Eye", ja: "千里眼")
+        case .windowFlipper: return L10n.tr("掀盖大师", en: "Window Flipper", ja: "ウィンドウめくり名人")
+        case .clutchClear: return L10n.tr("极限绝杀", en: "Clutch Clear", ja: "ギリギリクリア")
+        case .streakMaster: return L10n.tr("五连胜王", en: "5-Win Streak", ja: "5連勝王")
+        case .multiScreenHunter: return L10n.tr("跨屏猎手", en: "Multi-Display Hunter", ja: "マルチ画面ハンター")
         }
     }
 
     var detail: String {
         switch self {
-        case .eagleEye: return "100% 命中零空点全清"
-        case .windowFlipper: return "通过移动或最小化窗口惊出并抓获宠物"
-        case .clutchClear: return "在最后 1.5 秒内惊险全清"
-        case .streakMaster: return "窗口捉迷藏达成 5 连胜"
-        case .multiScreenHunter: return "在多块屏幕环境下全清一局"
+        case .eagleEye:
+            return L10n.tr("100% 命中零空点全清",
+                           en: "Clear a round with 100% click accuracy",
+                           ja: "ミスクリックなしの100%命中でクリア")
+        case .windowFlipper:
+            return L10n.tr("通过移动或最小化窗口惊出并抓获宠物",
+                           en: "Flush out and catch a pet by moving or minimizing a window",
+                           ja: "ウィンドウを移動・最小化して仲間を驚かせて捕獲")
+        case .clutchClear:
+            return L10n.tr("在最后 1.5 秒内惊险全清",
+                           en: "Clear all pets with less than 1.5s left",
+                           ja: "残り1.5秒以内で全匹キャッチしてクリア")
+        case .streakMaster:
+            return L10n.tr("窗口捉迷藏达成 5 连胜",
+                           en: "Reach a 5-win streak in Window Hide & Seek",
+                           ja: "ウィンドウかくれんぼで5連勝を達成")
+        case .multiScreenHunter:
+            return L10n.tr("在多块屏幕环境下全清一局",
+                           en: "Clear a round across multiple displays",
+                           ja: "マルチディスプレイ環境で1ラウンドクリア")
         }
     }
 }

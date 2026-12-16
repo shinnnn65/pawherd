@@ -32,7 +32,7 @@ if tuple(map(int, version.split('.'))) <= tuple(map(int, previous.split('.'))) o
     sys.exit('Increase VERSION and BUILD_NUMBER together')
 PY
 fi
-for file in README.md README.en.md; do
+for file in README.md README.zh-CN.md README.ja.md; do
   grep -Fq "MIT · $version</p>" "$file"
 done
 grep -Fq "?? \"$version\"" Sources/PawHerd/App/Updater.swift

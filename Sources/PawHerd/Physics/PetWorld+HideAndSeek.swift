@@ -27,7 +27,11 @@ extension PetWorld {
             }
         }
         guard !activePets.isEmpty else {
-            showNestToast("先让几只伙伴出来溜达再玩捉迷藏吧~", duration: 2.6)
+            showNestToast(L10n.tr(
+                "先让几只伙伴出来溜达再玩捉迷藏吧~",
+                en: "Send a few pets out to play Hide & Seek~",
+                ja: "先にお出かけ中のペットを増やしてから遊ぼう~"
+            ), duration: 2.6)
             return
         }
 
@@ -72,7 +76,14 @@ extension PetWorld {
             p.edgeLeap = nil
             p.vx = 0
             p.vy = 0
-            p.say(pickRandom(["藏好啦!", "不许偷看!", "快闭眼!", "找得到我算你赢~", "我闪!"]), 1.5)
+            let startLines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["藏好啦!", "不许偷看!", "快闭眼!", "找得到我算你赢~", "我闪!"]
+                case .en: return ["Hidden!", "No peeking!", "Close your eyes!", "Catch me if you can~", "Poof!"]
+                case .ja: return ["隠れたよ!", "見ちゃダメ!", "目をつぶって!", "見つけられるかな~", "しゅっ!"]
+                }
+            }()
+            p.say(pickRandom(startLines), 1.5)
         }
 
         recordEvent(.hideAndSeekStarted(difficulty: hideSeekDifficulty.rawValue))
@@ -940,7 +951,14 @@ extension PetWorld {
         }
         // Only occasionally hint with a quiet whisper in easier modes
         if hideSeekDifficulty == .standard && Double.random(in: 0..<1) < 0.25 && p.bubble == nil {
-            p.say(pickRandom(["嘘…", "没看见我~"]), 0.9)
+            let whisperLines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["嘘…", "没看见我~"]
+                case .en: return ["Shh…", "You didn't see me~"]
+                case .ja: return ["しーっ…", "見えてないよね~"]
+                }
+            }()
+            p.say(pickRandom(whisperLines), 0.9)
         }
     }
 
@@ -988,7 +1006,14 @@ extension PetWorld {
         p.emit(.sweat, count: 1)
         p.petSquish = 0.24
         p.petSquishVel = 2.0
-        p.say(pickRandom(["被掀盖子啦!!", "掩体没了!", "哇啊暴露了!!"]), 1.6)
+        let flushLines: [String] = {
+            switch L10n.current {
+            case .zhHans: return ["被掀盖子啦!!", "掩体没了!", "哇啊暴露了!!"]
+            case .en: return ["Cover blown!!", "My hiding spot!", "Whoa, busted!!"]
+            case .ja: return ["フタ開けられた!!", "隠れ場所が!", "うわ見つかった!!"]
+            }
+        }()
+        p.say(pickRandom(flushLines), 1.6)
     }
 
     private func relocateFlushedPet(_ p: Pet) {
@@ -1008,7 +1033,14 @@ extension PetWorld {
 
         if let next = candidates.max(by: { $0.weight < $1.weight }) {
             applyCandidate(next, to: p, asRunning: true)
-            p.say(pickRandom(["赶紧换个地方躲!", "溜了溜了~"]), 1.3)
+            let fleeLines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["赶紧换个地方躲!", "溜了溜了~"]
+                case .en: return ["Find a new spot!", "Gotta run~"]
+                case .ja: return ["別の場所に隠れなきゃ!", "逃げろ~"]
+                }
+            }()
+            p.say(pickRandom(fleeLines), 1.3)
         } else {
             let s = screenContaining(CGPoint(x: p.cx, y: p.cy))
             let fallback = HideCandidate(
@@ -1181,7 +1213,14 @@ extension PetWorld {
         } else {
             startFall(p)
         }
-        p.say(pickRandom(["被发现啦!!", "这都能看到?!", "呜被抓住了~", "哇! 眼睛好尖!"]), 1.8)
+        let caughtLines: [String] = {
+            switch L10n.current {
+            case .zhHans: return ["被发现啦!!", "这都能看到?!", "呜被抓住了~", "哇! 眼睛好尖!"]
+            case .en: return ["Found me!!", "How did you spot me?!", "Aww, caught~", "Whoa, eagle eyes!"]
+            case .ja: return ["見つかった!!", "よく見つけたね?!", "うぅ捕まった~", "わっ! 目がよすぎ!"]
+            }
+        }()
+        p.say(pickRandom(caughtLines), 1.8)
         recordEvent(.hideAndSeekCaught(petID: p.def.id, flushed: wasFlushed))
 
         let participants = pets.filter { $0.hideSeek.sessionID == hideSeekSessionID && $0.hideSeek.phase != .none }
@@ -1210,7 +1249,14 @@ extension PetWorld {
                 p.y = max(s.minY, p.y)
                 p.reaction = (.happy, t + 1.4)
                 p.emit(.star, count: 2)
-                p.say(pickRandom(["嘿嘿我赢啦!", "我就是躲猫猫之王~", "根本找不到我!"]), 2.4)
+                let winLines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["嘿嘿我赢啦!", "我就是躲猫猫之王~", "根本找不到我!"]
+                    case .en: return ["Hehe I win!", "Hide & Seek champion~", "Couldn't find me!"]
+                    case .ja: return ["えへへ勝ち!", "かくれんぼ王はボク~", "全然見つからなかったね!"]
+                    }
+                }()
+                p.say(pickRandom(winLines), 2.4)
                 if p.y > s.minY + 4 {
                     startFall(p)
                 }

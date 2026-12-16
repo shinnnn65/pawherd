@@ -40,6 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(appearanceChanged),
             name: AppearanceManager.didChangeNotification, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(languageChanged),
+            name: LocalizationManager.didChangeNotification, object: nil
+        )
         world.onModeChanged = { [weak self] in
             self?.syncRunningStates(initial: false)
             self?.rebuildMenu()
@@ -289,6 +293,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for v in overlayViews { v.renderFrame() }
     }
 
+    @objc func languageChanged() {
+        menuBarPopover?.performClose(nil)
+        menuBarPopover = nil
+        if world.radialMenuOpen { world.closeRadialMenu() }
+        mainWindow?.reloadLanguage()
+        for v in overlayViews { v.renderFrame() }
+    }
+
     @objc func appsChanged() {
         runningAppsSnapshot = AgentRuntime.RunningAppsSnapshot()
         syncRunningStates(initial: false)
@@ -385,7 +397,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if wantDesktop && p.inNest {
                     if world.reachedDesktopPetLimit == nil {
                         world.spawnOnDesktop(p, nearNest: true)
-                        p.say("开工啦! \(p.def.name) 上线~", 3.0)
+                        p.say(L10n.tr(
+                            "开工啦! \(p.def.localizedName) 上线~",
+                            en: "Back online! \(p.def.localizedName) ready~",
+                            ja: "お仕事開始! \(p.def.localizedName) 出動~"
+                        ), 3.0)
                         p.hearts(3)
                         changed = true
                     }
@@ -486,7 +502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             syncPetFromProfile(pet)
             if growth.didLevelUp && !pet.inNest {
-                pet.say("升级啦! Lv.\(pet.level)", 4)
+                pet.say(L10n.tr("升级啦! Lv.\(pet.level)", en: "Level Up! Lv.\(pet.level)", ja: "レベルアップ! Lv.\(pet.level)"), 4)
                 pet.hearts(6)
             }
         }
@@ -563,7 +579,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 world.pets.append(pet)
             } else if growth.didLevelUp && oldLevel >= 1 && !pet.inNest {
-                pet.say("升级啦! Lv.\(pet.level)", 4)
+                pet.say(L10n.tr("升级啦! Lv.\(pet.level)", en: "Level Up! Lv.\(pet.level)", ja: "レベルアップ! Lv.\(pet.level)"), 4)
                 pet.hearts(6)
             }
         }
@@ -591,7 +607,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         world.wildEncounterAlertsEnabled = rosterStore.settings.wildEncounterAlertsEnabled
         if let enc = newlyDiscovered {
             if rosterStore.settings.wildEncounterAlertsEnabled {
-                world.showNestToast("✨ 发现野生 \(enc.appName)！点小木屋前往图鉴", duration: 10.0)
+                world.showNestToast(L10n.tr(
+                    "✨ 发现野生 \(enc.localizedAppName)！点小木屋前往图鉴",
+                    en: "✨ Wild \(enc.localizedAppName) appeared! Click the cabin for Pet Dex",
+                    ja: "✨ 野生の \(enc.localizedAppName) が現れた！小屋から図鑑へ"
+                ), duration: 10.0)
             }
             rebuildMenu()
         } else if rosterStore.wildEncounters.count != prevCount {
@@ -617,10 +637,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if let cap = world.reachedDesktopPetLimit {
             world.sendToNest(pet, immediate: true)
-            world.showNestToast("✨ \(enc.appName) 已入住小木屋，桌面出行上限为 \(cap) 只", duration: 3.6)
+            world.showNestToast(L10n.tr(
+                "✨ \(enc.localizedAppName) 已入住小木屋，桌面出行上限为 \(cap) 只",
+                en: "✨ \(enc.localizedAppName) moved into the cabin (desktop limit: \(cap))",
+                ja: "✨ \(enc.localizedAppName) が小屋に入居しました（お出かけ上限: \(cap) 匹）"
+            ), duration: 3.6)
         } else {
             world.spawnOnDesktop(pet, nearNest: true)
-            pet.say("加入大家庭啦! ♪", 3.4)
+            pet.say(L10n.tr("加入大家庭啦! ♪", en: "Joined the herd! ♪", ja: "仲間に加わったよ! ♪"), 3.4)
             pet.hearts(5)
             pet.emit(.star, count: 4)
         }
@@ -652,22 +676,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeSystemMenu() -> NSMenu {
         let menu = NSMenu(title: "PawHerd")
-        menu.addItem(withTitle: "宠物空间…", action: #selector(showPetSpace), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "游戏战绩…", action: #selector(showGames), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.tr("宠物空间…", en: "Pet Space…", ja: "ペットスペース…"), action: #selector(showPetSpace), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.tr("游戏战绩…", en: "Game Stats…", ja: "ゲーム戦績…"), action: #selector(showGames), keyEquivalent: "").target = self
         menu.addItem(.separator())
 
-        let version = menu.addItem(withTitle: "版本 \(AppVersion.current)", action: nil, keyEquivalent: "")
+        let version = menu.addItem(withTitle: L10n.tr("版本 \(AppVersion.current)", en: "Version \(AppVersion.current)", ja: "バージョン \(AppVersion.current)"), action: nil, keyEquivalent: "")
         version.isEnabled = false
-        menu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.tr("检查更新…", en: "Check for Updates…", ja: "アップデートを確認…"), action: #selector(checkForUpdates), keyEquivalent: "").target = self
         menu.addItem(.separator())
         #if DEBUG
-        let debugItem = NSMenuItem(title: "Debug 调试", action: nil, keyEquivalent: "")
-        let debugMenu = NSMenu(title: "Debug 调试")
+        let debugTitle = L10n.tr("Debug 调试", en: "Debug", ja: "デバッグ")
+        let debugItem = NSMenuItem(title: debugTitle, action: nil, keyEquivalent: "")
+        let debugMenu = NSMenu(title: debugTitle)
         let debugActions: [(String, Selector)] = [
-            ("一键触发随机偶遇", #selector(debugTriggerRandomEncounter)),
-            ("一键偶遇全部预置宠物", #selector(debugTriggerAllEncounters)),
-            ("全员 +1 活跃日（+100 XP）", #selector(debugGrantActiveDayAll)),
-            ("重置图鉴", #selector(debugResetRoster)),
+            (L10n.tr("一键触发随机偶遇", en: "Trigger Random Encounter", ja: "ランダム遭遇を発生"), #selector(debugTriggerRandomEncounter)),
+            (L10n.tr("一键偶遇全部预置宠物", en: "Encounter All Preset Pets", ja: "定義済みペットをすべて遭遇"), #selector(debugTriggerAllEncounters)),
+            (L10n.tr("全员 +1 活跃日（+100 XP）", en: "Grant +1 Active Day (+100 XP) All", ja: "全員 +1 アクティブ日（+100 XP）"), #selector(debugGrantActiveDayAll)),
+            (L10n.tr("重置图鉴", en: "Reset Roster", ja: "図鑑をリセット"), #selector(debugResetRoster)),
         ]
         for (title, action) in debugActions {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -678,9 +703,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(debugItem)
         menu.addItem(.separator())
         #endif
-        menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: L10n.tr("设置…", en: "Settings…", ja: "設定…"), action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 PawHerd", action: #selector(quit), keyEquivalent: "q").target = self
+        menu.addItem(withTitle: L10n.tr("退出 PawHerd", en: "Quit PawHerd", ja: "PawHerd を終了"), action: #selector(quit), keyEquivalent: "q").target = self
         return menu
     }
 
@@ -784,11 +809,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if !p.appRunning { p.setMode(.forceOut) } else { p.setMode(.auto) }
             world.spawnOnDesktop(p, nearNest: true)
-            p.say("出来放风咯~", 2.2)
+            p.say(L10n.tr("出来放风咯~", en: "Out for a stroll~", ja: "お出かけタイム~"), 2.2)
         }
         world.nestExpanded = false
         if let cap = reachedLimit {
-            world.showNestToast("桌面出行已达上限（\(cap) 只），其余伙伴留在小屋", duration: 3.4)
+            world.showNestToast(L10n.tr(
+                "桌面出行已达上限（\(cap) 只），其余伙伴留在小屋",
+                en: "Desktop limit reached (\(cap)), others stay in the cabin",
+                ja: "お出かけ上限（\(cap) 匹）に達しました。残りは小屋でお留守番"
+            ), duration: 3.4)
         }
         rebuildMenu()
     }
@@ -860,7 +889,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func debugTriggerRandomEncounter() {
         if let enc = rosterStore.debugTriggerEncounter() {
             world.wildEncounterCount = rosterStore.wildEncounters.count
-            world.showNestToast("🛠 [Debug] 发现野生 \(enc.appName)！点小木屋前往图鉴", duration: 6.0)
+            world.showNestToast(L10n.tr(
+                "🛠 [Debug] 发现野生 \(enc.localizedAppName)！点小木屋前往图鉴",
+                en: "🛠 [Debug] Wild \(enc.localizedAppName) appeared! Click the cabin for Pet Dex",
+                ja: "🛠 [Debug] 野生の \(enc.localizedAppName) が現れた！小屋から図鑑へ"
+            ), duration: 6.0)
             rebuildMenu()
         }
     }
@@ -869,8 +902,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let encounters = rosterStore.debugTriggerAllPredefinedEncounters()
         world.wildEncounterCount = rosterStore.wildEncounters.count
         let message = encounters.isEmpty
-            ? "🛠 [Debug] 所有尚未收录的系统预置宠物都已在偶遇列表中"
-            : "🛠 [Debug] 已将 \(encounters.count) 只系统预置宠物加入偶遇列表"
+            ? L10n.tr("🛠 [Debug] 所有尚未收录的系统预置宠物都已在偶遇列表中",
+                      en: "🛠 [Debug] All uncollected preset pets are already in Encounters",
+                      ja: "🛠 [Debug] 未収集の定義済みペットはすべて遭遇リストにいます")
+            : L10n.tr("🛠 [Debug] 已将 \(encounters.count) 只系统预置宠物加入偶遇列表",
+                      en: "🛠 [Debug] Added \(encounters.count) preset pets to Encounters",
+                      ja: "🛠 [Debug] \(encounters.count) 匹の定義済みペットを遭遇リストに追加しました")
         world.showNestToast(message, duration: 6.0)
         rebuildMenu()
     }
@@ -880,7 +917,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let res = rosterStore.debugGrantActiveDay(for: p.def.id)
             syncPetFromProfile(p)
             if res.didLevelUp && !p.inNest {
-                p.say("升级啦! Lv.\(p.level)", 3.5)
+                p.say(L10n.tr("升级啦! Lv.\(p.level)", en: "Level Up! Lv.\(p.level)", ja: "レベルアップ! Lv.\(p.level)"), 3.5)
                 p.hearts(6)
             }
         }

@@ -10,10 +10,10 @@ enum ResolvedWeather: String, Equatable {
 
     var label: String {
         switch self {
-        case .sunny: return "晴天"
-        case .rain: return "下雨"
-        case .wind: return "刮风"
-        case .snow: return "下雪"
+        case .sunny: return L10n.tr("晴天", en: "Sunny", ja: "晴れ")
+        case .rain: return L10n.tr("下雨", en: "Rain", ja: "雨")
+        case .wind: return L10n.tr("刮风", en: "Wind", ja: "風")
+        case .snow: return L10n.tr("下雪", en: "Snow", ja: "雪")
         }
     }
 }

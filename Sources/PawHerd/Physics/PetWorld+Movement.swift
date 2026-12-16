@@ -273,9 +273,16 @@ extension PetWorld {
         }
         landWeatherPlay(p)
         if impact < -1050 {
-            p.say("哎哟!", 1.4)
+            p.say(L10n.tr("哎哟!", en: "Ouch!", ja: "いたっ!"), 1.4)
         } else if let base = onPet, p.bubble == nil {
-            p.say(pickRandom(["叠叠乐!", "坐稳了", "借过~"]), 1.8)
+            let stackLines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["叠叠乐!", "坐稳了", "借过~"]
+                case .en: return ["Piggyback!", "Hold steady!", "Comin' through~"]
+                case .ja: return ["組体操!", "しっかり乗った!", "失礼しま~す"]
+                }
+            }()
+            p.say(pickRandom(stackLines), 1.8)
             base.hearts(1)
         }
     }
@@ -368,7 +375,14 @@ extension PetWorld {
                 startFall(p)
                 p.vx = .random(in: -90...90)
                 p.vy = 60
-                p.say(pickRandom(["跳伞~", "手滑啦!"]), 1.5)
+                let jumpLines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["跳伞~", "手滑啦!"]
+                    case .en: return ["Parachute~", "Slipped!"]
+                    case .ja: return ["パラシュート~", "手が滑った!"]
+                    }
+                }()
+                p.say(pickRandom(jumpLines), 1.5)
             }
             return
         case .edgeLeap:

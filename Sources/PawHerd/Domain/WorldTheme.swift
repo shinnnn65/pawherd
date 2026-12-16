@@ -5,7 +5,11 @@ enum WorldTheme: String, CaseIterable, Codable {
 
     var shell: String { self == .classic ? "forestRoom" : "christmasRoom" }
     var landscape: String { self == .classic ? "forest" : "snowForest" }
-    var title: String { self == .classic ? "森林木屋" : "冬日圣诞" }
+    var title: String {
+        self == .classic
+            ? L10n.tr("森林木屋", en: "Forest Cabin", ja: "森のログハウス")
+            : L10n.tr("冬日圣诞", en: "Winter Holiday", ja: "冬のクリスマス")
+    }
     var layout: RoomLayout { self == .classic ? .classic : .christmas }
 }
 

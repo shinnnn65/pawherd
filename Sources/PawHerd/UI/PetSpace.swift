@@ -129,11 +129,19 @@ final class PetSpaceViewController: NSViewController {
         detailCard.applyTheme()
     }
 
+    func reloadLanguage() {
+        windowPopup.reloadLanguage()
+        detailCard.reloadLanguage()
+        reloadPets()
+        roomCanvas.invalidateBackdrop()
+        roomCanvas.needsDisplay = true
+    }
+
     func reloadPets() {
         _ = view
         orderedPets = world.pets.sorted {
             if $0.level != $1.level { return $0.level > $1.level }
-            return $0.def.name.localizedStandardCompare($1.def.name) == .orderedAscending
+            return $0.def.localizedName.localizedStandardCompare($1.def.localizedName) == .orderedAscending
         }
         if let id = selectedPetID, !orderedPets.contains(where: { $0.def.id == id }) {
             selectedPetID = nil

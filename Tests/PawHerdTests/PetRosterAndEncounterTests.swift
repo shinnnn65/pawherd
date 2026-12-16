@@ -316,7 +316,7 @@ final class PetRosterAndEncounterTests: XCTestCase {
         XCTAssertNotNil(controller.renderSnapshot(page: .settings))
 
         func outingSlider(in view: NSView) -> NSSlider? {
-            if let slider = view as? NSSlider, slider.accessibilityLabel() == "桌面同时出行上限" {
+            if let slider = view as? NSSlider, slider.accessibilityLabel() == L10n.settingsOutingCapLabel {
                 return slider
             }
             for subview in view.subviews {
@@ -334,7 +334,7 @@ final class PetRosterAndEncounterTests: XCTestCase {
             XCTAssertEqual(world.maxDesktopPets, limit)
             XCTAssertEqual(store.settings.maxDesktopPets, limit)
         }
-        XCTAssertEqual(slider.accessibilityValueDescription(), "无限")
+        XCTAssertEqual(slider.accessibilityValueDescription(), L10n.outingCapValue(nil))
 
         world.pets = (0..<30).map { Pet(def: Catalog.all[$0 % Catalog.all.count]) }
         controller.syncRosterUI()

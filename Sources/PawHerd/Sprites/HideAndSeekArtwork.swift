@@ -311,17 +311,35 @@ struct HideAndSeekRenderSnapshot {
         case .idle:
             return nil
         case .hiding:
-            hudText = String(format: "捉迷藏 · %@ · 快藏好 %.1fs", world.hideSeekDifficulty.label, max(0, world.hideSeekTimer))
+            hudText = L10n.tr(
+                String(format: "捉迷藏 · %@ · 快藏好 %.1fs", world.hideSeekDifficulty.label, max(0, world.hideSeekTimer)),
+                en: String(format: "Hide & Seek · %@ · Hiding %.1fs", world.hideSeekDifficulty.label, max(0, world.hideSeekTimer)),
+                ja: String(format: "かくれんぼ · %@ · 隠れ中 %.1fs", world.hideSeekDifficulty.label, max(0, world.hideSeekTimer))
+            )
         case .seeking:
-            let comboText = world.hideSeekCombo >= 2 ? " · 连击 x\(world.hideSeekCombo)" : ""
-            hudText = String(format: "寻找 %d/%d · %.1fs · %@%@", found, total, max(0, world.hideSeekTimer), world.hideSeekDifficulty.label, comboText)
+            let comboText = world.hideSeekCombo >= 2
+                ? L10n.tr(" · 连击 x\(world.hideSeekCombo)", en: " · Combo x\(world.hideSeekCombo)", ja: " · コンボ x\(world.hideSeekCombo)")
+                : ""
+            hudText = L10n.tr(
+                String(format: "寻找 %d/%d · %.1fs · %@%@", found, total, max(0, world.hideSeekTimer), world.hideSeekDifficulty.label, comboText),
+                en: String(format: "Find %d/%d · %.1fs · %@%@", found, total, max(0, world.hideSeekTimer), world.hideSeekDifficulty.label, comboText),
+                ja: String(format: "探索 %d/%d · %.1fs · %@%@", found, total, max(0, world.hideSeekTimer), world.hideSeekDifficulty.label, comboText)
+            )
         case .summary:
             if let rec = world.hideSeekLastRecord {
                 hudText = rec.cleared
-                    ? String(format: "全清 %d/%d · %.1fs · 评级 %@", rec.foundPets, rec.totalPets, rec.durationSeconds, rec.grade.rawValue)
-                    : String(format: "时间到 · 找到 %d/%d", rec.foundPets, rec.totalPets)
+                    ? L10n.tr(
+                        String(format: "全清 %d/%d · %.1fs · 评级 %@", rec.foundPets, rec.totalPets, rec.durationSeconds, rec.grade.rawValue),
+                        en: String(format: "Cleared %d/%d · %.1fs · Grade %@", rec.foundPets, rec.totalPets, rec.durationSeconds, rec.grade.rawValue),
+                        ja: String(format: "クリア %d/%d · %.1fs · ランク %@", rec.foundPets, rec.totalPets, rec.durationSeconds, rec.grade.rawValue)
+                    )
+                    : L10n.tr(
+                        String(format: "时间到 · 找到 %d/%d", rec.foundPets, rec.totalPets),
+                        en: String(format: "Time's up · Found %d/%d", rec.foundPets, rec.totalPets),
+                        ja: String(format: "時間切れ · 発見 %d/%d", rec.foundPets, rec.totalPets)
+                    )
             } else {
-                hudText = "捕捉结算"
+                hudText = L10n.tr("捕捉结算", en: "Round Summary", ja: "結果")
             }
         }
 
@@ -331,7 +349,9 @@ struct HideAndSeekRenderSnapshot {
             screen.contains(CGPoint(x: $0.midX, y: $0.midY)) || $0.intersects(screen)
         } ?? screen
 
-        let estimatedW = CGFloat(hudText.count) * 11.2 + 28
+        let estimatedW = ceil((hudText as NSString).size(withAttributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)
+        ]).width) + 34
         hudRect = HideAndSeekArtwork.hudPillRect(in: visibleRect, width: estimatedW)
         covers = world.hideSeekCovers.filter { screen.intersects($0.rect.insetBy(dx: -24, dy: -24)) }
 
@@ -349,29 +369,51 @@ struct HideAndSeekRenderSnapshot {
             if let rec = world.hideSeekLastRecord {
                 let bestTag = rec.isNewBest ? " · NEW BEST!" : ""
                 summaryTitle = rec.cleared
-                    ? "🎉 全部抓到啦! [\(rec.grade.rawValue)级]\(bestTag)"
-                    : "⏰ 时间到! 还有 \(rec.totalPets - rec.foundPets) 只没找到"
-                let mvpName = rec.mvpPetID.flatMap { id in Catalog.all.first { $0.id == id }?.name }
+                    ? L10n.tr(
+                        "🎉 全部抓到啦! [\(rec.grade.rawValue)级]\(bestTag)",
+                        en: "🎉 Found them all! [Grade \(rec.grade.rawValue)]\(bestTag)",
+                        ja: "🎉 全員見つけた! [ランク\(rec.grade.rawValue)]\(bestTag)"
+                    )
+                    : L10n.tr(
+                        "⏰ 时间到! 还有 \(rec.totalPets - rec.foundPets) 只没找到",
+                        en: "⏰ Time's up! \(rec.totalPets - rec.foundPets) still hiding",
+                        ja: "⏰ 時間切れ! あと \(rec.totalPets - rec.foundPets) 匹見つからず"
+                    )
+                let mvpName = rec.mvpPetID.flatMap { id in
+                    world.pets.first { $0.def.id == id }?.def.localizedName
+                        ?? Catalog.all.first { $0.id == id }?.localizedName
+                        ?? L10n.appDisplayName(id: id, fallback: id)
+                }
                 let mvpText = mvpName.map { " · MVP: \($0)" } ?? ""
-                summaryDetail = String(
-                    format: "用时 %.1fs · 命中 %.0f%% · 连击 x%d · 掀窗 %d%@",
-                    rec.durationSeconds,
-                    rec.accuracy * 100,
-                    rec.maxCombo,
-                    rec.windowFlushCatches,
-                    mvpText
+                summaryDetail = L10n.tr(
+                    String(format: "用时 %.1fs · 命中 %.0f%% · 连击 x%d · 掀窗 %d%@",
+                           rec.durationSeconds, rec.accuracy * 100, rec.maxCombo, rec.windowFlushCatches, mvpText),
+                    en: String(format: "Time %.1fs · Acc %.0f%% · Combo x%d · Flushed %d%@",
+                               rec.durationSeconds, rec.accuracy * 100, rec.maxCombo, rec.windowFlushCatches, mvpText),
+                    ja: String(format: "タイム %.1fs · 命中 %.0f%% · コンボ x%d · めくり %d%@",
+                               rec.durationSeconds, rec.accuracy * 100, rec.maxCombo, rec.windowFlushCatches, mvpText)
                 )
             } else {
-                summaryTitle = "窗口捉迷藏结算"
+                summaryTitle = L10n.tr("窗口捉迷藏结算", en: "Hide & Seek Summary", ja: "ウィンドウかくれんぼ結果")
                 summaryDetail = ""
             }
             if !world.hideSeekNewBadges.isEmpty {
-                summaryBadgeLine = "🏅 新成就: " + world.hideSeekNewBadges.map(\.title).joined(separator: "、")
+                let sep = L10n.tr("、", en: ", ", ja: "・")
+                summaryBadgeLine = L10n.tr("🏅 新成就: ", en: "🏅 New Badge: ", ja: "🏅 新実績: ")
+                    + world.hideSeekNewBadges.map(\.title).joined(separator: sep)
             } else if let streak = world.miniGameRecords?.hideAndSeek.currentStreak, streak > 0 {
                 let nextDiff = world.miniGameRecords?.hideAndSeek.nextAutoDifficulty.label ?? world.hideSeekDifficulty.label
-                summaryBadgeLine = "连胜 \(streak) · 下一局: \(nextDiff) · Enter 再玩 / Esc 退出"
+                summaryBadgeLine = L10n.tr(
+                    "连胜 \(streak) · 下一局: \(nextDiff) · Enter 再玩 / Esc 退出",
+                    en: "Streak \(streak) · Next: \(nextDiff) · Enter: Retry / Esc: Exit",
+                    ja: "\(streak)連勝 · 次回: \(nextDiff) · Enter 再戦 / Esc 終了"
+                )
             } else {
-                summaryBadgeLine = "Enter 再来一局 · Esc 退出"
+                summaryBadgeLine = L10n.tr(
+                    "Enter 再来一局 · Esc 退出",
+                    en: "Enter: Play Again · Esc: Exit",
+                    ja: "Enter もう一度 · Esc 終了"
+                )
             }
         } else {
             summaryScreen = nil

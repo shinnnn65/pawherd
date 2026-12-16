@@ -10,10 +10,10 @@ enum AppAppearance: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .system: return "跟随系统"
-        case .light: return "白天模式"
-        case .dark: return "夜间模式"
-        case .custom: return "自定义时段"
+        case .system: return L10n.tr("跟随系统", en: "System", ja: "システム")
+        case .light: return L10n.tr("白天模式", en: "Daylight", ja: "デイライト")
+        case .dark: return L10n.tr("夜间模式", en: "Night", ja: "ナイト")
+        case .custom: return L10n.tr("自定义时段", en: "Custom Time", ja: "カスタム時間")
         }
     }
 
@@ -84,15 +84,21 @@ enum DesktopWeatherWindowMode: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .avoidWindows: return "避让窗口"
-        case .coverWindows: return "覆盖窗口"
+        case .avoidWindows: return L10n.tr("避让窗口", en: "Avoid Windows", ja: "ウィンドウ回避")
+        case .coverWindows: return L10n.tr("覆盖窗口", en: "Over Windows", ja: "ウィンドウの上")
         }
     }
 
     var hint: String {
         switch self {
-        case .avoidWindows: return "不路过窗口 · 房屋与窗顶可积累"
-        case .coverWindows: return "飘过窗口 · 仅房屋那一层积累"
+        case .avoidWindows:
+            return L10n.tr("不路过窗口 · 房屋与窗顶可积累",
+                           en: "Stay clear of windows · Accumulate on cabin & window tops",
+                           ja: "ウィンドウを避ける・小屋と窓の上端に積もる")
+        case .coverWindows:
+            return L10n.tr("飘过窗口 · 仅房屋那一层积累",
+                           en: "Drift over windows · Accumulate at cabin level only",
+                           ja: "ウィンドウの上を通過・小屋の段にのみ積もる")
         }
     }
 }
@@ -106,11 +112,11 @@ enum AppWeather: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .auto: return "自动天气"
-        case .sunny: return "晴天"
-        case .rain: return "下雨"
-        case .wind: return "刮风"
-        case .snow: return "下雪"
+        case .auto: return L10n.tr("自动天气", en: "Auto", ja: "自動天気")
+        case .sunny: return L10n.tr("晴天", en: "Sunny", ja: "晴れ")
+        case .rain: return L10n.tr("下雨", en: "Rain", ja: "雨")
+        case .wind: return L10n.tr("刮风", en: "Wind", ja: "風")
+        case .snow: return L10n.tr("下雪", en: "Snow", ja: "雪")
         }
     }
 
@@ -754,7 +760,11 @@ final class PixelPanelView: NSView {
 
 final class PixelTabButton: NSControl {
     var title: String {
-        didSet { needsDisplay = true }
+        didSet {
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+            setAccessibilityLabel(title)
+        }
     }
     var isSelected: Bool = false {
         didSet { needsDisplay = true }
@@ -1123,13 +1133,13 @@ final class AppearanceSettingsControlView: NSView {
     private var appearanceButtons: [AppAppearance: PixelIconButton] = [:]
     private var weatherButtons: [AppWeather: PixelIconButton] = [:]
     private var windowModeButtons: [DesktopWeatherWindowMode: PixelActionButton] = [:]
-    private let titleLabel = NSTextField(labelWithString: "空间与界面配色")
-    private let liveLabel = NSTextField(labelWithString: "随实时时间")
-    private let weatherLabel = NSTextField(labelWithString: "窗外天气")
+    private let titleLabel = NSTextField(labelWithString: L10n.tr("空间与界面配色", en: "Space & UI Theme", ja: "空間とUI配色"))
+    private let liveLabel = NSTextField(labelWithString: L10n.tr("随实时时间", en: "Live Time", ja: "現在時刻に連動"))
+    private let weatherLabel = NSTextField(labelWithString: L10n.tr("窗外天气", en: "Window Weather", ja: "窓の外の天気"))
     private let weatherStatusLabel = NSTextField(labelWithString: "")
-    private let desktopAtmosphereLabel = NSTextField(labelWithString: "桌面天气氛围")
+    private let desktopAtmosphereLabel = NSTextField(labelWithString: L10n.tr("桌面天气氛围", en: "Desktop Weather", ja: "デスクトップ天気演出"))
     private let desktopAtmosphereToggle = PixelToggleSwitch()
-    private let windowModeLabel = NSTextField(labelWithString: "天气与窗口")
+    private let windowModeLabel = NSTextField(labelWithString: L10n.tr("天气与窗口", en: "Weather & Windows", ja: "天気とウィンドウ"))
     private let windowModeStatusLabel = NSTextField(labelWithString: "")
     private let windowModeContainer = NSStackView()
     private let customContainer = NSStackView()
@@ -1352,7 +1362,11 @@ final class AppearanceSettingsControlView: NSView {
         }
         let activeWeather = RoomTimeLighting.current(isDark: mgr.isDark).weather
         if currentWeather == .auto {
-            weatherStatusLabel.stringValue = "自动 · 当前\(activeWeather.kind.label)"
+            weatherStatusLabel.stringValue = L10n.tr(
+                "自动 · 当前\(activeWeather.kind.label)",
+                en: "Auto · \(activeWeather.kind.label)",
+                ja: "自動 · 現在\(activeWeather.kind.label)"
+            )
             weatherStatusLabel.isHidden = false
         } else {
             weatherStatusLabel.stringValue = currentWeather.title
@@ -1377,18 +1391,39 @@ final class AppearanceSettingsControlView: NSView {
         let hh = totalQ / 4
         let mm = (totalQ % 4) * 15
         let phase: String = {
-            if h < 4.5 || h >= 21.0 { return "深夜" }
-            if h < 5.5 { return "凌晨" }
-            if h < 7.0 { return "黎明" }
-            if h < 9.0 { return "清晨" }
-            if h < 11.5 { return "上午" }
-            if h < 13.5 { return "正午" }
-            if h < 16.5 { return "午后" }
-            if h < 18.5 { return "黄昏" }
-            if h < 19.75 { return "暮色" }
-            return "夜晚"
+            if h < 4.5 || h >= 21.0 { return L10n.tr("深夜", en: "Late Night", ja: "深夜") }
+            if h < 5.5 { return L10n.tr("凌晨", en: "Wee Hours", ja: "未明") }
+            if h < 7.0 { return L10n.tr("黎明", en: "Dawn", ja: "夜明け") }
+            if h < 9.0 { return L10n.tr("清晨", en: "Early Morning", ja: "早朝") }
+            if h < 11.5 { return L10n.tr("上午", en: "Morning", ja: "午前") }
+            if h < 13.5 { return L10n.tr("正午", en: "Noon", ja: "正午") }
+            if h < 16.5 { return L10n.tr("午后", en: "Afternoon", ja: "午後") }
+            if h < 18.5 { return L10n.tr("黄昏", en: "Dusk", ja: "夕方") }
+            if h < 19.75 { return L10n.tr("暮色", en: "Twilight", ja: "黄昏") }
+            return L10n.tr("夜晚", en: "Evening", ja: "夜")
         }()
         customTimeLabel.stringValue = String(format: "%02d:%02d %@", hh, mm, phase)
+    }
+
+    func reloadLanguage() {
+        titleLabel.stringValue = L10n.tr("空间与界面配色", en: "Space & UI Theme", ja: "空間とUI配色")
+        liveLabel.stringValue = L10n.tr("随实时时间", en: "Live Time", ja: "現在時刻に連動")
+        weatherLabel.stringValue = L10n.tr("窗外天气", en: "Window Weather", ja: "窓の外の天気")
+        desktopAtmosphereLabel.stringValue = L10n.tr("桌面天气氛围", en: "Desktop Weather", ja: "デスクトップ天気演出")
+        windowModeLabel.stringValue = L10n.tr("天气与窗口", en: "Weather & Windows", ja: "天気とウィンドウ")
+        for (mode, btn) in appearanceButtons {
+            btn.toolTip = mode.title
+            btn.setAccessibilityLabel(mode.title)
+        }
+        for (w, btn) in weatherButtons {
+            btn.toolTip = w.title
+            btn.setAccessibilityLabel(w.title)
+        }
+        for (mode, btn) in windowModeButtons {
+            btn.title = mode.title
+            btn.toolTip = mode.hint
+        }
+        reload()
     }
 
     func applyTheme() {

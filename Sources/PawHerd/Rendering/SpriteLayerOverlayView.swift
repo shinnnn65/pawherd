@@ -28,8 +28,8 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case radialBadge(String)
         case radialTooltip(String)
         case hideHud(String)
-        case hideEmptyTag
-        case hideSummary(String, String, String, Int, Int, Int)
+        case hideEmptyTag(String)
+        case hideSummary(String, String, String, String, Int, Int, Int)
     }
 
     private struct CachedTextImage {
@@ -669,17 +669,15 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
 
     private func resolveNestTag() -> String? {
         if let dragPet = world.dragPet, world.nestDropRect.contains(CGPoint(x: dragPet.cx, y: dragPet.cy)) {
-            return "🏠 松手送回宠物空间休息（不关软件）"
+            return L10n.nestDropHint
         }
         if let toast = world.nestToast { return toast }
         guard world.hoveredNest else { return nil }
         if world.showsCabinEncounterAlert {
-            return "✨ 发现 \(world.wildEncounterCount) 只新伙伴！点击前往图鉴偶遇"
+            return L10n.nestWildHint(count: world.wildEncounterCount)
         }
         let sleepers = world.pets.reduce(0) { $0 + ($1.inNest ? 1 : 0) }
-        let weatherLabel = world.cabinEnv.weather.label
-        return sleepers == 0 ? "🏠 打开宠物空间（全员都在桌面 · \(weatherLabel)）"
-            : "🏠 打开宠物空间（屋内 \(sleepers) 只 · \(weatherLabel)）"
+        return L10n.nestOpenSpaceHint(sleepers: sleepers, weatherLabel: world.cabinEnv.weather.label)
     }
 
     private func appendNestTag(_ text: String, scale: CGFloat) {
@@ -785,8 +783,8 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         let gridSpan = PetRadialArtwork.buttonSize
 
         // 1. Badge
-        let badgeText = p.map { "\($0.def.name) · Lv.\($0.level)" }
-            ?? (world.nestRadialSubmenu == .toyBox ? "玩具箱" : "小屋操作")
+        let badgeText = p.map { "\($0.def.localizedName) · Lv.\($0.level)" }
+            ?? (world.nestRadialSubmenu == .toyBox ? L10n.radialToyBox : L10n.radialCabinActions)
         let badgePad: CGFloat = 3
         let badgeCached: CachedTextImage?
         if let existing = textImages[.radialBadge(badgeText)] {
@@ -1095,14 +1093,15 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
 
             if cover.emptyTagTimer > 0 {
                 let pad: CGFloat = 2
+                let emptyText = L10n.emptyNestTag
                 let cached: CachedTextImage?
-                if let existing = textImages[.hideEmptyTag] {
+                if let existing = textImages[.hideEmptyTag(emptyText)] {
                     cached = existing
                 } else {
-                    let str = NSAttributedString(string: "空的~", attributes: [.font: Self.tagFont, .foregroundColor: NSColor.white])
+                    let str = NSAttributedString(string: emptyText, attributes: [.font: Self.tagFont, .foregroundColor: NSColor.white])
                     let sSz = str.size()
                     let box = CGSize(width: ceil(sSz.width) + 12 + pad * 2, height: 18 + pad * 2)
-                    cached = textImage(key: .hideEmptyTag, logicalSize: box, scale: scale) { ctx in
+                    cached = textImage(key: .hideEmptyTag(emptyText), logicalSize: box, scale: scale) { ctx in
                         NSGraphicsContext.saveGraphicsState()
                         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
                         let r = CGRect(x: pad, y: pad, width: box.width - pad * 2, height: 18)
@@ -1163,7 +1162,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             let hoverCode = world.hoveredHideSummaryAction == .playAgain ? 1 : (world.hoveredHideSummaryAction == .exit ? 2 : 0)
             let pressCode = world.pressedHideSummaryAction == .playAgain ? 1 : (world.pressedHideSummaryAction == .exit ? 2 : 0)
             let badgeLine = snap.summaryBadgeLine ?? ""
-            let key = TextImageKey.hideSummary(snap.summaryTitle, snap.summaryDetail, badgeLine, hoverCode, pressCode, Int(card.width))
+            let key = TextImageKey.hideSummary(snap.summaryTitle, snap.summaryDetail, badgeLine, L10n.current.rawValue, hoverCode, pressCode, Int(card.width))
             let cardPad: CGFloat = 4
             let cardBox = CGSize(width: card.width + cardPad * 2, height: card.height + cardPad * 2)
             let cardImg: CachedTextImage?
@@ -1244,8 +1243,8 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             str.draw(at: CGPoint(x: local.midX - sSz.width / 2, y: local.midY - sSz.height / 2))
         }
 
-        drawBtn(playRect, label: "再来一局", baseColor: hex("7C3AED"), strokeColor: hex("DDD6FE"), hovered: hoverCode == 1, pressed: pressCode == 1)
-        drawBtn(exitRect, label: "退出", baseColor: hex("334155"), strokeColor: hex("94A3B8"), hovered: hoverCode == 2, pressed: pressCode == 2)
+        drawBtn(playRect, label: L10n.playAgain, baseColor: hex("7C3AED"), strokeColor: hex("DDD6FE"), hovered: hoverCode == 1, pressed: pressCode == 1)
+        drawBtn(exitRect, label: L10n.exitAction, baseColor: hex("334155"), strokeColor: hex("94A3B8"), hovered: hoverCode == 2, pressed: pressCode == 2)
         NSGraphicsContext.restoreGraphicsState()
     }
 }

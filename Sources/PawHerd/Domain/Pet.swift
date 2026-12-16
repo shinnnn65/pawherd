@@ -298,9 +298,9 @@ final class Pet {
 
     var hungerLabel: String {
         switch hunger {
-        case .chubby: return "圆润饱满"
-        case .normal: return "体型标准"
-        case .skinny: return "饿瘦了🥺"
+        case .chubby: return L10n.tr("圆润饱满", en: "Plump", ja: "まるまる")
+        case .normal: return L10n.tr("体型标准", en: "Balanced", ja: "ふつう")
+        case .skinny: return L10n.tr("饿瘦了🥺", en: "Hungry 🥺", ja: "ぺこぺこ🥺")
         }
     }
 

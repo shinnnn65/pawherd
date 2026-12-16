@@ -79,7 +79,7 @@ private final class PetDockSlotView: NSView {
     init(pet: Pet) {
         self.pet = pet
         super.init(frame: .zero)
-        toolTip = "\(pet.def.name) Lv.\(pet.level)"
+        toolTip = "\(pet.def.localizedName) Lv.\(pet.level)"
     }
 
     @available(*, unavailable)
@@ -180,9 +180,9 @@ final class PetDetailCardView: NSView {
     private let portraitBox = PixelPortraitTileView()
     private let nameLabel = NSTextField(labelWithString: "")
     private let statsLabel = NSTextField(labelWithString: "")
-    private let presenceButton = PixelActionButton(title: "出来溜达", style: .secondary)
-    private let launchButton = PixelActionButton(title: "启动软件", style: .primary)
-    private let autoButton = PixelActionButton(title: "自动跟随", style: .mint)
+    private let presenceButton = PixelActionButton(title: L10n.tr("出来溜达", en: "Send Out", ja: "お出かけ"), style: .secondary)
+    private let launchButton = PixelActionButton(title: L10n.tr("启动软件", en: "Launch App", ja: "アプリを開く"), style: .primary)
+    private let autoButton = PixelActionButton(title: L10n.radialAutoFollow, style: .mint)
 
     private var currentPet: Pet?
     private var currentWildEncounter: WildEncounter?
@@ -248,6 +248,15 @@ final class PetDetailCardView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
+    func reloadLanguage() {
+        autoButton.title = L10n.radialAutoFollow
+        if let wild = currentWildEncounter {
+            update(wildEncounter: wild, previewPet: portraitBox.pet)
+        } else {
+            update(pet: currentPet)
+        }
+    }
+
     func update(pet: Pet?) {
         currentWildEncounter = nil
         currentPet = pet
@@ -255,8 +264,12 @@ final class PetDetailCardView: NSView {
         portraitBox.needsDisplay = true
 
         guard let pet else {
-            nameLabel.stringValue = "暂无宠物"
-            statsLabel.stringValue = "安装并打开常用软件，即可慢慢遇到新的桌面伙伴"
+            nameLabel.stringValue = L10n.tr("暂无宠物", en: "No Pets Yet", ja: "まだペットがいません")
+            statsLabel.stringValue = L10n.tr(
+                "安装并打开常用软件，即可慢慢遇到新的桌面伙伴",
+                en: "Use your everyday apps to gradually encounter new desktop companions",
+                ja: "普段使っているアプリを開くうちに、新しい仲間と出会えます"
+            )
             presenceButton.isHidden = true
             launchButton.isHidden = true
             autoButton.isHidden = true
@@ -267,27 +280,35 @@ final class PetDetailCardView: NSView {
         launchButton.isHidden = false
         autoButton.isHidden = (pet.mode == .auto)
 
-        nameLabel.stringValue = "\(pet.def.name)  Lv.\(pet.level) · \(pet.personality.archetype.displayName)"
+        nameLabel.stringValue = "\(pet.def.localizedName)  Lv.\(pet.level) · \(pet.personality.archetype.displayName)"
         var parts: [String] = []
         if pet.activeDays > 0 || pet.growthXP > 0 {
             let nextNeed = PetGrowthProfile.xpRequired(forLevel: min(99, pet.level + 1)) - pet.growthXP
-            let xpHint = pet.level >= 99 ? "已满级" : "距下级还差 \(max(0, nextNeed)) XP"
-            parts.append("活跃 \(pet.activeDays) 天 (\(xpHint))")
+            let xpHint = pet.level >= 99
+                ? L10n.tr("已满级", en: "Max Level", ja: "最大レベル")
+                : L10n.tr("距下级还差 \(max(0, nextNeed)) XP", en: "\(max(0, nextNeed)) XP to next", ja: "次まであと \(max(0, nextNeed)) XP")
+            parts.append(L10n.tr("活跃 \(pet.activeDays) 天 (\(xpHint))", en: "\(pet.activeDays) active days (\(xpHint))", ja: "アクティブ \(pet.activeDays) 日 (\(xpHint))"))
         }
         if pet.def.isCodingAgent {
-            if pet.stats.activeSeconds >= 60 { parts.append("\(fmtDuration(pet.stats.activeSeconds)) 活跃") }
+            if pet.stats.activeSeconds >= 60 {
+                parts.append(L10n.tr("\(fmtDuration(pet.stats.activeSeconds)) 活跃", en: "\(fmtDuration(pet.stats.activeSeconds)) active", ja: "稼働 \(fmtDuration(pet.stats.activeSeconds))"))
+            }
             parts.append("\(fmtTokens(pet.stats.tokens)) tokens")
-            parts.append("\(pet.stats.sessions) 会话")
+            parts.append(L10n.tr("\(pet.stats.sessions) 会话", en: "\(pet.stats.sessions) sessions", ja: "\(pet.stats.sessions) セッション"))
         } else {
-            parts.append("\(fmtDuration(pet.stats.activeSeconds)) 活跃")
-            parts.append("\(pet.stats.activationCount) 次使用")
+            parts.append(L10n.tr("\(fmtDuration(pet.stats.activeSeconds)) 活跃", en: "\(fmtDuration(pet.stats.activeSeconds)) active", ja: "稼働 \(fmtDuration(pet.stats.activeSeconds))"))
+            parts.append(L10n.tr("\(pet.stats.activationCount) 次使用", en: "\(pet.stats.activationCount) launches", ja: "\(pet.stats.activationCount) 回起動"))
         }
         parts.append(pet.hungerLabel)
         statsLabel.stringValue = parts.joined(separator: " · ")
 
         let canLetOut = pet.inNest || pet.state == .returningToNest
-        presenceButton.title = canLetOut ? "出来溜达" : "回窝睡觉"
-        launchButton.title = pet.appRunning ? "切到软件" : "启动软件"
+        presenceButton.title = canLetOut
+            ? L10n.tr("出来溜达", en: "Send Out", ja: "お出かけ")
+            : L10n.tr("回窝睡觉", en: "Send Home", ja: "おうちへ")
+        launchButton.title = pet.appRunning
+            ? L10n.tr("切到软件", en: "Switch to App", ja: "アプリへ切替")
+            : L10n.tr("启动软件", en: "Launch App", ja: "アプリを起動")
     }
 
     func update(wildEncounter: WildEncounter?, previewPet: Pet?) {
@@ -297,8 +318,12 @@ final class PetDetailCardView: NSView {
         portraitBox.needsDisplay = true
 
         guard let wild = wildEncounter, let previewPet else {
-            nameLabel.stringValue = "暂时没有新的偶遇"
-            statsLabel.stringValue = "继续日常使用软件或开启新的终端会话，新伙伴就会悄悄出现"
+            nameLabel.stringValue = L10n.tr("暂时没有新的偶遇", en: "No New Encounters", ja: "新しい出会いはありません")
+            statsLabel.stringValue = L10n.tr(
+                "继续日常使用软件或开启新的终端会话，新伙伴就会悄悄出现",
+                en: "Keep using your apps or start coding sessions—new companions will appear soon",
+                ja: "普段どおりアプリやエージェントを使うと、新しい仲間が現れます"
+            )
             presenceButton.isHidden = true
             launchButton.isHidden = true
             autoButton.isHidden = true
@@ -307,16 +332,24 @@ final class PetDetailCardView: NSView {
 
         autoButton.isHidden = true
         presenceButton.isHidden = false
-        presenceButton.title = "跳过"
+        presenceButton.title = L10n.tr("跳过", en: "Skip", ja: "スキップ")
         launchButton.isHidden = false
-        launchButton.title = "收养"
+        launchButton.title = L10n.tr("收养", en: "Adopt", ja: "お迎え")
 
-        let shinyTag = wild.isShiny ? " ★ 闪光" : ""
-        nameLabel.stringValue = "\(wild.appName)\(shinyTag) · \(previewPet.personality.archetype.displayName)"
+        let shinyTag = wild.isShiny ? L10n.tr(" ★ 闪光", en: " ★ Shiny", ja: " ★ 色違い") : ""
+        nameLabel.stringValue = "\(wild.localizedAppName)\(shinyTag) · \(previewPet.personality.archetype.displayName)"
         if wild.isCodingAgent {
-            statsLabel.stringValue = "Coding Agent · 野生偶遇中 · 点击「收养」以 Lv.1 加入图鉴"
+            statsLabel.stringValue = L10n.tr(
+                "Coding Agent · 野生偶遇中 · 点击「收养」以 Lv.1 加入图鉴",
+                en: "Coding Agent · Wild Encounter · Click Adopt to join at Lv.1",
+                ja: "Coding Agent · 野生遭遇中 · 「お迎え」で Lv.1 から図鑑へ"
+            )
         } else {
-            statsLabel.stringValue = "已活跃 \(fmtDuration(wild.activeSecondsAtEncounter)) · 点击「收养」以 Lv.1 加入图鉴"
+            statsLabel.stringValue = L10n.tr(
+                "已活跃 \(fmtDuration(wild.activeSecondsAtEncounter)) · 点击「收养」以 Lv.1 加入图鉴",
+                en: "Active \(fmtDuration(wild.activeSecondsAtEncounter)) · Click Adopt to join at Lv.1",
+                ja: "稼働 \(fmtDuration(wild.activeSecondsAtEncounter)) · 「お迎え」で Lv.1 から図鑑へ"
+            )
         }
     }
 
@@ -396,7 +429,7 @@ final class WindowAppearancePopupView: NSView {
     var onClose: (() -> Void)?
 
     private let panel = PixelPanelView()
-    private let headingLabel = NSTextField(labelWithString: "外观")
+    private let headingLabel = NSTextField(labelWithString: L10n.tr("外观", en: "Appearance", ja: "外観"))
     private let closeButton = PixelActionButton(title: "×", style: .secondary)
     private let appearanceControl = AppearanceSettingsControlView(compact: true)
 
@@ -412,7 +445,7 @@ final class WindowAppearancePopupView: NSView {
         closeButton.minWidth = 28
         closeButton.target = self
         closeButton.action = #selector(tapClose)
-        closeButton.toolTip = "关闭"
+        closeButton.toolTip = L10n.tr("关闭", en: "Close", ja: "閉じる")
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -453,6 +486,12 @@ final class WindowAppearancePopupView: NSView {
 
     func reload() {
         appearanceControl.reload()
+    }
+
+    func reloadLanguage() {
+        headingLabel.stringValue = L10n.tr("外观", en: "Appearance", ja: "外観")
+        closeButton.toolTip = L10n.tr("关闭", en: "Close", ja: "閉じる")
+        appearanceControl.reloadLanguage()
     }
 
     func applyTheme() {

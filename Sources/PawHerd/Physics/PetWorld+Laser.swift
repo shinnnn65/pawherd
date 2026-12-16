@@ -349,13 +349,27 @@ extension PetWorld {
             }
             p.emit(.exclamation, count: 1)
             if Double.random(in: 0..<1) < 0.55 {
-                sayLaserQuip(p, ["红点! 别跑!", "抓到你了!", "冲鸭!!", "哪里来的小光点?!" ])
+                let lines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["红点! 别跑!", "抓到你了!", "冲鸭!!", "哪里来的小光点?!"]
+                    case .en: return ["Red dot! Wait up!", "Gotcha!", "Charge!!", "Where'd that dot come from?!"]
+                    case .ja: return ["赤い点! 待て!", "捕まえた!", "突撃!!", "どこから来た光?!"]
+                    }
+                }()
+                sayLaserQuip(p, lines)
             }
         } else {
             p.laser.chaseSpeed = 0
             if !p.laser.interestQuipDone && Double.random(in: 0..<1) < 0.50 {
                 p.laser.interestQuipDone = true
-                sayLaserQuip(p, ["幼稚…", "省点电~", "你自己玩吧", "无聊~"], duration: 1.8)
+                let lines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["幼稚…", "省点电~", "你自己玩吧", "无聊~"]
+                    case .en: return ["Childish…", "Saving battery~", "Play by yourself", "Boring~"]
+                    case .ja: return ["子どもっぽい…", "省エネモード~", "ひとりであそんで", "つまんない~"]
+                    }
+                }()
+                sayLaserQuip(p, lines, duration: 1.8)
             }
         }
     }
@@ -390,7 +404,14 @@ extension PetWorld {
         if p.surface == .floor && p.windowGrip == nil && p.grounded && Double.random(in: 0..<1) < 0.35 {
             jump(p, 155)
         }
-        sayLaserQuip(p, ["咦, 扫到我了?!", "又来撩我~", "好吧再冲一把!", "别走啊红点!"])
+        let reigniteLines: [String] = {
+            switch L10n.current {
+            case .zhHans: return ["咦, 扫到我了?!", "又来撩我~", "好吧再冲一把!", "别走啊红点!"]
+            case .en: return ["Ooh, right past me?!", "Teasing me again~", "Alright, one more dash!", "Don't run, dot!"]
+            case .ja: return ["あっ、かすった?!", "また誘うの~", "よし、もう一回!", "逃げないで赤い点!"]
+            }
+        }()
+        sayLaserQuip(p, reigniteLines)
     }
 
     private func considerReengagingLaser(for p: Pet) {
@@ -402,7 +423,14 @@ extension PetWorld {
         p.laser.gaveUp = false
         p.laser.enthusiasm = .random(in: 0.42...0.58)
         p.emit(.exclamation, count: 1)
-        sayLaserQuip(p, ["咦, 又飘过来了?!", "再追最后一下…", "好吧我再去看看"])
+        let reengageLines: [String] = {
+            switch L10n.current {
+            case .zhHans: return ["咦, 又飘过来了?!", "再追最后一下…", "好吧我再去看看"]
+            case .en: return ["Wait, it drifted back?!", "One last chase…", "Fine, I'll check it out"]
+            case .ja: return ["あれ、また来た?!", "最後にもう一回だけ…", "しかたない、見に行くか"]
+            }
+        }()
+        sayLaserQuip(p, reengageLines)
     }
 
     private func updateLaserEnthusiasm(for p: Pet, dt: Double, active: [Pet]) {
@@ -416,9 +444,23 @@ extension PetWorld {
             p.laser.tiredQuipDone = true
             let activeChasers = active.filter { $0.laser.interested }.count
             if p.laser.isPersistentChaser && activeChasers <= 1 && laserElapsed > 18 {
-                sayLaserQuip(p, ["怎么只剩我一个在追…", "慢点跑, 喘口气~", "其他伙伴都摆烂了吗"])
+                let soloLines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["怎么只剩我一个在追…", "慢点跑, 喘口气~", "其他伙伴都摆烂了吗"]
+                    case .en: return ["Am I the only one left chasing…", "Slow down, breather~", "Did everyone else quit?"]
+                    case .ja: return ["ボクしか追ってない…", "ちょっと休憩~", "みんなサボり?"]
+                    }
+                }()
+                sayLaserQuip(p, soloLines)
             } else {
-                sayLaserQuip(p, ["跑不动了…", "呼哧呼哧…", "这红点到底吃什么长大的", "歇两秒再追…"])
+                let tiredLines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["跑不动了…", "呼哧呼哧…", "这红点到底吃什么长大的", "歇两秒再追…"]
+                    case .en: return ["Can't run anymore…", "Huff… puff…", "What does that dot run on?!", "Catching my breath…"]
+                    case .ja: return ["もう走れない…", "ぜぇぜぇ…", "この赤い点スタミナ無限?!", "ちょっと一休み…"]
+                    }
+                }()
+                sayLaserQuip(p, tiredLines)
             }
         }
 
@@ -428,7 +470,14 @@ extension PetWorld {
             p.laser.chaseSpeed = 0
             p.laser.interestRerollTimer = 18.0
             p.laser.reigniteCooldown = max(p.laser.reigniteCooldown, 1.5)
-            sayLaserQuip(p, ["不追了, 累趴…", "骗人的红点!", "摆烂了, 自己玩吧", "抓不到的啦~"], duration: 2.0, priority: true)
+            let giveUpLines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["不追了, 累趴…", "骗人的红点!", "摆烂了, 自己玩吧", "抓不到的啦~"]
+                case .en: return ["I give up, wiped out…", "Rigged dot!", "Done for now~", "Impossible to catch~"]
+                case .ja: return ["もうギブアップ…", "インチキな赤い点!", "もう寝る、バイバイ", "捕まるわけないよ~"]
+                }
+            }()
+            sayLaserQuip(p, giveUpLines, duration: 2.0, priority: true)
             if p.surface == .floor && p.windowGrip == nil && Double.random(in: 0..<1) < 0.35 {
                 p.state = .sleep
                 p.activity = .nap
@@ -524,7 +573,14 @@ extension PetWorld {
             } else {
                 if p.windowGrip != nil, startLaserEdgeLeap(for: p, window: targetWindow, preferOppositeSide: p.laser.route == .flankClimb) {
                     p.laser.chaseSpeed = 0
-                    sayLaserQuip(p, ["空中换窗!", "飞檐走壁~"])
+                    let hopLines: [String] = {
+                        switch L10n.current {
+                        case .zhHans: return ["空中换窗!", "飞檐走壁~"]
+                        case .en: return ["Window hop!", "Parkour~"]
+                        case .ja: return ["ウィンドウ乗り換え!", "忍者ジャンプ~"]
+                        }
+                    }()
+                    sayLaserQuip(p, hopLines)
                     return
                 }
                 p.laser.chaseSpeed = 0
@@ -564,7 +620,14 @@ extension PetWorld {
                     if laserDotPos.y > p.top + 28 && p.laser.enthusiasm > 0.4 && p.laser.reachHopCooldown <= 0 {
                         p.laser.reachHopCooldown = .random(in: 1.8...3.0)
                         jump(p, 240)
-                        sayLaserQuip(p, ["太高了够不着!", "飞到天上去了?!"])
+                        let highLines: [String] = {
+                            switch L10n.current {
+                            case .zhHans: return ["太高了够不着!", "飞到天上去了?!"]
+                            case .en: return ["Too high to reach!", "Did it fly away?!"]
+                            case .ja: return ["高くて届かない!", "空に飛んでった?!"]
+                            }
+                        }()
+                        sayLaserQuip(p, highLines)
                     }
                 }
                 return
@@ -637,7 +700,14 @@ extension PetWorld {
                 p.laser.chaseSpeed = 125 * p.laser.speedScale * energyMul
                 if !p.laser.climbQuipDone {
                     p.laser.climbQuipDone = true
-                    sayLaserQuip(p, ["爬上去抓你!", "走窗户捷径~", "看我飞檐走壁!"])
+                    let climbLines: [String] = {
+                        switch L10n.current {
+                        case .zhHans: return ["爬上去抓你!", "走窗户捷径~", "看我飞檐走壁!"]
+                        case .en: return ["Climbing up to getcha!", "Window shortcut~", "Wall-climb mode!"]
+                        case .ja: return ["登って捕まえる!", "ウィンドウ近道~", "壁登りアタック!"]
+                        }
+                    }()
+                    sayLaserQuip(p, climbLines)
                 }
                 return true
             }
@@ -655,7 +725,14 @@ extension PetWorld {
         if p.laser.enthusiasm > 0.36 && p.laser.reachHopCooldown <= 0 {
             if startLaserEdgeLeap(for: p, window: window, preferOppositeSide: p.laser.route == .flankClimb) {
                 p.laser.chaseSpeed = 0
-                sayLaserQuip(p, ["看我飞扑!", "起飞抓红点!", "嘿咻—跳!"])
+                let leapLines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["看我飞扑!", "起飞抓红点!", "嘿咻—跳!"]
+                    case .en: return ["Pounce!", "Liftoff for the dot!", "Super jump!"]
+                    case .ja: return ["とびかかるよ!", "赤い点へジャンプ!", "そーれっ!"]
+                    }
+                }()
+                sayLaserQuip(p, leapLines)
                 return true
             }
         }
@@ -693,9 +770,23 @@ extension PetWorld {
                 p.laser.reachHopCooldown = .random(in: 1.5...2.7)
                 if !startLaserEdgeLeap(for: p, window: window, preferOppositeSide: p.laser.route == .flankClimb) {
                     jump(p, 240)
-                    sayLaserQuip(p, ["差一点就够到了!", "快下来呀红点~", "这窗口好高…"])
+                    let almostLines: [String] = {
+                        switch L10n.current {
+                        case .zhHans: return ["差一点就够到了!", "快下来呀红点~", "这窗口好高…"]
+                        case .en: return ["So close!", "Come down, dot~", "Tall window…"]
+                        case .ja: return ["あと少しだったのに!", "降りてきて赤い点~", "高いウィンドウだ…"]
+                        }
+                    }()
+                    sayLaserQuip(p, almostLines)
                 } else {
-                    sayLaserQuip(p, ["看我飞扑!", "起飞抓红点!"])
+                    let leapLines: [String] = {
+                        switch L10n.current {
+                        case .zhHans: return ["看我飞扑!", "起飞抓红点!"]
+                        case .en: return ["Pounce!", "Liftoff!"]
+                        case .ja: return ["とびかかるよ!", "ジャンプ!"]
+                        }
+                    }()
+                    sayLaserQuip(p, leapLines)
                 }
             }
         }
@@ -718,7 +809,14 @@ extension PetWorld {
                 jump(p, 185)
             }
         }
-        sayLaserQuip(p, ["抓到了!!", "按住啦!!", "诶? 怎么空空的?!", "好耶! 踩住小光点了!"])
+        let catchLines: [String] = {
+            switch L10n.current {
+            case .zhHans: return ["抓到了!!", "按住啦!!", "诶? 怎么空空的?!", "好耶! 踩住小光点了!"]
+            case .en: return ["Caught it!!", "Pinned it!!", "Huh? Nothing under my paws?!", "Yes! Stepped on the dot!"]
+            case .ja: return ["捕まえた!!", "押さえた!!", "あれ? なにもない?!", "やった! 光を踏んだよ!"]
+            }
+        }()
+        sayLaserQuip(p, catchLines)
         recordEvent(.laserCaught(petID: p.def.id))
     }
 
@@ -731,7 +829,14 @@ extension PetWorld {
         p.activity = .idle
         p.emit(.sweat, count: 1)
         if Double.random(in: 0..<1) < 0.45 {
-            sayLaserQuip(p, ["急刹车!", "脚底打滑啦!", "诶诶刹不住~"])
+            let skidLines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["急刹车!", "脚底打滑啦!", "诶诶刹不住~"]
+                case .en: return ["Hard brake!", "Slipping!", "Whoa, can't stop~"]
+                case .ja: return ["急ブレーキ!", "足が滑る!", "と、止まらない~"]
+                }
+            }()
+            sayLaserQuip(p, skidLines)
         }
     }
 
@@ -767,7 +872,14 @@ extension PetWorld {
         p.petSquishVel = 2.2
         p.reaction = (.dizzy, t + 0.70)
         p.emit(.star, count: 3)
-        sayLaserQuip(p, ["哎哟!", "撞墙啦!", "刹不住!"], duration: 1.5, priority: true)
+        let bonkLines: [String] = {
+            switch L10n.current {
+            case .zhHans: return ["哎哟!", "撞墙啦!", "刹不住!"]
+            case .en: return ["Ouch!", "Wall bonk!", "No brakes!"]
+            case .ja: return ["いたっ!", "壁にゴツン!", "止まれない!"]
+            }
+        }()
+        sayLaserQuip(p, bonkLines, duration: 1.5, priority: true)
         startFall(p)
         p.vx = pushDir * 80
         p.vy = 145
@@ -799,8 +911,22 @@ extension PetWorld {
                 guard approaching && bCrowded else { continue }
 
                 let pushDir: CGFloat = a.cx <= b.cx ? -1 : 1
-                applyLaserPileup(a, pushDir: pushDir, message: pickRandom(["追尾啦!", "刹不住!", "撞成一团!"]))
-                applyLaserPileup(b, pushDir: -pushDir, message: pickRandom(["哎呀!", "压扁了!", "头好晕~"]))
+                let aLines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["追尾啦!", "刹不住!", "撞成一团!"]
+                    case .en: return ["Fender bender!", "Can't brake!", "Pileup!"]
+                    case .ja: return ["追突した!", "ブレーキ効かない!", "ぐちゃっ!"]
+                    }
+                }()
+                let bLines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["哎呀!", "压扁了!", "头好晕~"]
+                    case .en: return ["Yikes!", "Squished!", "So dizzy~"]
+                    case .ja: return ["うわっ!", "つぶれた!", "目が回る~"]
+                    }
+                }()
+                applyLaserPileup(a, pushDir: pushDir, message: pickRandom(aLines))
+                applyLaserPileup(b, pushDir: -pushDir, message: pickRandom(bLines))
                 recordEvent(.laserPileup(petIDs: [a.def.id, b.def.id]))
                 break
             }

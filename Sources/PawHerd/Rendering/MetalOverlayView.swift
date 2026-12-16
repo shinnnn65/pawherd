@@ -548,17 +548,15 @@ struct DesktopSceneBatcher {
 
     private func resolveNestTag(world: PetWorld) -> String? {
         if let dragPet = world.dragPet, world.nestDropRect.contains(CGPoint(x: dragPet.cx, y: dragPet.cy)) {
-            return "🏠 松手送回宠物空间休息（不关软件）"
+            return L10n.nestDropHint
         }
         if let toast = world.nestToast { return toast }
         guard world.hoveredNest else { return nil }
         if world.showsCabinEncounterAlert {
-            return "✨ 发现 \(world.wildEncounterCount) 只新伙伴！点击前往图鉴偶遇"
+            return L10n.nestWildHint(count: world.wildEncounterCount)
         }
         let sleepers = world.pets.reduce(0) { $0 + ($1.inNest ? 1 : 0) }
-        let weatherLabel = world.cabinEnv.weather.label
-        return sleepers == 0 ? "🏠 打开宠物空间（全员都在桌面 · \(weatherLabel)）"
-            : "🏠 打开宠物空间（屋内 \(sleepers) 只 · \(weatherLabel)）"
+        return L10n.nestOpenSpaceHint(sleepers: sleepers, weatherLabel: world.cabinEnv.weather.label)
     }
 
     private mutating func appendNestTag(
@@ -660,8 +658,8 @@ struct DesktopSceneBatcher {
         let gridSpan = PetRadialArtwork.buttonSize
 
         // 1. Badge
-        let badgeText = p.map { "\($0.def.name) · Lv.\($0.level)" }
-            ?? (world.nestRadialSubmenu == .toyBox ? "玩具箱" : "小屋操作")
+        let badgeText = p.map { "\($0.def.localizedName) · Lv.\($0.level)" }
+            ?? (world.nestRadialSubmenu == .toyBox ? L10n.radialToyBox : L10n.radialCabinActions)
         let measuredBadge = measuredText(kind: .radialBadge, text: badgeText, font: Self.badgeFont, color: NSColor.white)
         let badgeStr = measuredBadge.attributed
         let bSz = measuredBadge.size
@@ -1006,10 +1004,11 @@ struct DesktopSceneBatcher {
 
             if cover.emptyTagTimer > 0 {
                 let pad: CGFloat = 2
-                let str = NSAttributedString(string: "空的~", attributes: [.font: Self.tagFont, .foregroundColor: NSColor.white])
+                let emptyText = L10n.emptyNestTag
+                let str = NSAttributedString(string: emptyText, attributes: [.font: Self.tagFont, .foregroundColor: NSColor.white])
                 let sSz = str.size()
                 let box = CGSize(width: ceil(sSz.width) + 12 + pad * 2, height: 18 + pad * 2)
-                if let entry = atlas.uiLookup(.hideEmptyTag(scale: scaleKey), box, scale, { ctx in
+                if let entry = atlas.uiLookup(.hideEmptyTag(text: emptyText, scale: scaleKey), box, scale, { ctx in
                     NSGraphicsContext.saveGraphicsState()
                     NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
                     let r = CGRect(x: pad, y: pad, width: box.width - pad * 2, height: 18)
@@ -1075,6 +1074,7 @@ struct DesktopSceneBatcher {
                 title: snap.summaryTitle,
                 detail: snap.summaryDetail,
                 badge: badgeLine,
+                lang: L10n.current.rawValue,
                 hovered: hoverCode,
                 pressed: pressCode,
                 width: Int(card.width),

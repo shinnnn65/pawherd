@@ -12,13 +12,13 @@ enum PetArchetype: String, Codable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .geek: return "卷王极客"
-        case .extrovert: return "社交话痨"
-        case .explorer: return "冲浪探险家"
-        case .artist: return "像素艺术家"
-        case .scholar: return "效率学霸"
-        case .chillDJ: return "佛系乐手"
-        case .butler: return "摸鱼管家"
+        case .geek: return L10n.tr("卷王极客", en: "Hustle Geek", ja: "ガチ勢ギーク")
+        case .extrovert: return L10n.tr("社交话痨", en: "Social Butterfly", ja: "おしゃべり上手")
+        case .explorer: return L10n.tr("冲浪探险家", en: "Web Explorer", ja: "ネット探検家")
+        case .artist: return L10n.tr("像素艺术家", en: "Pixel Artist", ja: "ピクセル画家")
+        case .scholar: return L10n.tr("效率学霸", en: "Focus Scholar", ja: "効率マスター")
+        case .chillDJ: return L10n.tr("佛系乐手", en: "Chill DJ", ja: "まったりDJ")
+        case .butler: return L10n.tr("摸鱼管家", en: "Desk Butler", ja: "デスク執事")
         }
     }
 
@@ -107,19 +107,47 @@ enum PetArchetype: String, Codable, CaseIterable {
     func defaultQuips(appName: String) -> [String] {
         switch self {
         case .geek:
-            return ["先跑个测试!", "别动我配置", "咖啡续命中☕", "今天零 Bug!"]
+            switch L10n.current {
+            case .zhHans: return ["先跑个测试!", "别动我配置", "咖啡续命中☕", "今天零 Bug!"]
+            case .en: return ["Run tests first!", "Don't touch my config", "Refilling coffee ☕", "Zero bugs today!"]
+            case .ja: return ["まずテストを回そう!", "設定さわらないで", "コーヒー補給中☕", "今日はバグゼロ!"]
+            }
         case .extrovert:
-            return ["有人 @ 你了!", "来群里唠两句~", "别已读不回呀", "滴滴! 新消息"]
+            switch L10n.current {
+            case .zhHans: return ["有人 @ 你了!", "来群里唠两句~", "别已读不回呀", "滴滴! 新消息"]
+            case .en: return ["Someone @'d you!", "Come chat for a sec~", "Don't leave 'em on read", "Ping! New message"]
+            case .ja: return ["メンション来てます!", "ちょっとおしゃべりしよ~", "既読スルーはダメ!", "ピコン! 新着メッセージ"]
+            }
         case .explorer:
-            return ["又开了 50 个标签页!", "内存告急~", "去那边看看!", "冲浪时间到"]
+            switch L10n.current {
+            case .zhHans: return ["又开了 50 个标签页!", "内存告急~", "去那边看看!", "冲浪时间到"]
+            case .en: return ["50 more tabs open!", "RAM is crying~", "Let's check over there!", "Surf time!"]
+            case .ja: return ["またタブ50個開いた!", "メモリがピンチ~", "あっちも見てみよう!", "ネットサーフィンの時間"]
+            }
         case .artist:
-            return ["差 1px 强迫症犯了", "配色真舒服~", "灵感来啦!", "导出 PNG 咯"]
+            switch L10n.current {
+            case .zhHans: return ["差 1px 强迫症犯了", "配色真舒服~", "灵感来啦!", "导出 PNG 咯"]
+            case .en: return ["Off by 1px—unbearable!", "Cozy palette~", "Inspiration struck!", "Exporting PNG!"]
+            case .ja: return ["1pxズレてて気になる!", "いい配色だね~", "アイデア閃いた!", "PNG書き出し中"]
+            }
         case .scholar:
-            return ["TODO 划掉一项!", "笔记归档完毕", "先列个大纲~", "专注模式开启"]
+            switch L10n.current {
+            case .zhHans: return ["TODO 划掉一项!", "笔记归档完毕", "先列个大纲~", "专注模式开启"]
+            case .en: return ["Checked off a TODO!", "Notes all filed away", "Outline first~", "Focus mode on"]
+            case .ja: return ["TODOひとつ完了!", "ノート整理おわり", "まず構成を考えよう~", "集中モードON"]
+            }
         case .chillDJ:
-            return ["切一首 Lo-Fi~", "摸鱼充电中♪", "节奏正好!", "戴上耳机歇会儿"]
+            switch L10n.current {
+            case .zhHans: return ["切一首 Lo-Fi~", "摸鱼充电中♪", "节奏正好!", "戴上耳机歇会儿"]
+            case .en: return ["Next track: Lo-Fi~", "Recharging ♪", "Right on beat!", "Headphones on, chill"]
+            case .ja: return ["Lo-Fiに切り替え~", "まったり充電中♪", "いいリズム!", "ヘッドホンでひと休み"]
+            }
         case .butler:
-            return ["\(appName) 随时待命~", "文件帮你收好啦", "要不要休息 5 分钟?", "桌面很整洁!"]
+            switch L10n.current {
+            case .zhHans: return ["\(appName) 随时待命~", "文件帮你收好啦", "要不要休息 5 分钟?", "桌面很整洁!"]
+            case .en: return ["\(appName) at your service~", "Files tidied up!", "Take a 5-min break?", "Desktop looks spotless!"]
+            case .ja: return ["\(appName) いつでも待機中~", "ファイル片付けたよ", "5分休憩しません?", "デスクトップすっきり!"]
+            }
         }
     }
 

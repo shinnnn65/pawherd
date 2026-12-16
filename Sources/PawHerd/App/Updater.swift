@@ -4,7 +4,7 @@ import ServiceManagement
 
 enum AppVersion {
     static var current: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.7"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.8"
     }
 
     /// 语义化版本比对（支持 0.1.0-alpha.1 < 0.1.0-alpha.2 < 0.1.0-beta.1 < 0.1.0）
@@ -202,10 +202,14 @@ final class AutoUpdater {
             guard let latest = try? await Self.fetchLatest(stableOnly: silent) else {
                 guard !silent else { return }
                 let alert = NSAlert()
-                alert.messageText = "暂时无法在线获取版本列表"
-                alert.informativeText = "GitHub 接口和备用更新渠道均不可用，请稍后重试或打开发布页。"
-                alert.addButton(withTitle: "打开 Releases 页面")
-                alert.addButton(withTitle: "取消")
+                alert.messageText = L10n.tr("暂时无法在线获取版本列表", en: "Unable to check for updates", ja: "アップデートを確認できませんでした")
+                alert.informativeText = L10n.tr(
+                    "GitHub 接口和备用更新渠道均不可用，请稍后重试或打开发布页。",
+                    en: "Neither GitHub Releases nor the fallback update feed is reachable right now. Please try again later or open the Releases page.",
+                    ja: "GitHub API と代替アップデートチャンネルの両方に接続できませんでした。後ほど再試行するか、リリースページを開いてください。"
+                )
+                alert.addButton(withTitle: L10n.tr("打开 Releases 页面", en: "Open Releases", ja: "リリースページを開く"))
+                alert.addButton(withTitle: L10n.tr("取消", en: "Cancel", ja: "キャンセル"))
                 if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(Self.releasesPageURL) }
                 return
             }
@@ -214,8 +218,12 @@ final class AutoUpdater {
             guard AppVersion.isNewer(latest.tag_name, than: current) else {
                 guard !silent else { return }
                 let alert = NSAlert()
-                alert.messageText = "当前已是最新版本（\(current)）🐾"
-                alert.addButton(withTitle: "好")
+                alert.messageText = L10n.tr(
+                    "当前已是最新版本（\(current)）🐾",
+                    en: "You're up to date (\(current)) 🐾",
+                    ja: "最新バージョンです（\(current)）🐾"
+                )
+                alert.addButton(withTitle: L10n.tr("好", en: "OK", ja: "OK"))
                 alert.runModal()
                 return
             }
@@ -226,19 +234,26 @@ final class AutoUpdater {
 
     private func promptUpdate(_ release: ReleaseInfo, current: String) {
         let alert = NSAlert()
-        let tagLabel = release.prerelease ? "\(release.tag_name)（预发布版）" : release.tag_name
-        alert.messageText = "发现新版本 \(tagLabel)"
+        let tagLabel = release.prerelease
+            ? L10n.tr("\(release.tag_name)（预发布版）", en: "\(release.tag_name) (Pre-release)", ja: "\(release.tag_name)（プレリリース）")
+            : release.tag_name
+        alert.messageText = L10n.tr("发现新版本 \(tagLabel)", en: "Update Available: \(tagLabel)", ja: "新しいバージョン \(tagLabel) が利用可能です")
         let notes = (release.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        alert.informativeText = "当前版本：\(current)\n\n" + (notes.isEmpty ? "包含体验优化与问题修复。" : String(notes.prefix(400)))
+        let defaultNotes = L10n.tr("包含体验优化与问题修复。", en: "Includes improvements and bug fixes.", ja: "機能改善と不具合修正が含まれます。")
+        alert.informativeText = L10n.tr(
+            "当前版本：\(current)\n\n",
+            en: "Current version: \(current)\n\n",
+            ja: "現在のバージョン：\(current)\n\n"
+        ) + (notes.isEmpty ? defaultNotes : String(notes.prefix(400)))
 
         let zipAsset = release.assets.first { $0.name == "PawHerd-macos.zip" && $0.digest?.hasPrefix("sha256:") == true }
         if zipAsset != nil {
-            alert.addButton(withTitle: "一键下载并重启更新")
-            alert.addButton(withTitle: "前往下载页 (.dmg)")
-            alert.addButton(withTitle: "稍后")
+            alert.addButton(withTitle: L10n.tr("一键下载并重启更新", en: "Download & Restart", ja: "ダウンロードして再起動"))
+            alert.addButton(withTitle: L10n.tr("前往下载页 (.dmg)", en: "Download Page (.dmg)", ja: "ダウンロードページ (.dmg)"))
+            alert.addButton(withTitle: L10n.tr("稍后", en: "Later", ja: "後で"))
         } else {
-            alert.addButton(withTitle: "前往 Releases 下载")
-            alert.addButton(withTitle: "稍后")
+            alert.addButton(withTitle: L10n.tr("前往 Releases 下载", en: "Open Releases", ja: "リリースページを開く"))
+            alert.addButton(withTitle: L10n.tr("稍后", en: "Later", ja: "後で"))
         }
 
         let res = alert.runModal()
@@ -281,10 +296,14 @@ final class AutoUpdater {
                 DispatchQueue.main.async {
                     self.isInstalling = false
                     let a = NSAlert()
-                    a.messageText = "更新包下载、校验或安装失败"
-                    a.informativeText = "请前往 GitHub Releases 页面手动下载安装。"
-                    a.addButton(withTitle: "打开下载页")
-                    a.addButton(withTitle: "关闭")
+                    a.messageText = L10n.tr("更新包下载、校验或安装失败", en: "Update failed", ja: "アップデートのダウンロード・検証・インストールに失敗しました")
+                    a.informativeText = L10n.tr(
+                        "请前往 GitHub Releases 页面手动下载安装。",
+                        en: "Please download and install the update manually from GitHub Releases.",
+                        ja: "GitHub Releases ページから手動でダウンロードしてインストールしてください。"
+                    )
+                    a.addButton(withTitle: L10n.tr("打开下载页", en: "Open Releases", ja: "ダウンロードページを開く"))
+                    a.addButton(withTitle: L10n.tr("关闭", en: "Close", ja: "閉じる"))
                     if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(Self.releasesPageURL) }
                 }
                 return

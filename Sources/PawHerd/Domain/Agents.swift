@@ -31,13 +31,24 @@ struct AgentDef {
 
     var isCodingAgent: Bool { kind == .codingAgent }
 
+    var localizedName: String {
+        L10n.appDisplayName(id: id, fallback: name)
+    }
+
+    var localizedQuips: [String] {
+        if isCodingAgent {
+            return L10n.agentQuips(id: id, fallback: quips)
+        }
+        return defaultPersonality.quips
+    }
+
     var defaultPersonality: PetPersonality {
         PetPersonality.resolve(
             id: id,
-            appName: name,
+            appName: localizedName,
             category: category,
             bundleIDs: bundleIDs,
-            customQuips: isCodingAgent ? quips : nil
+            customQuips: isCodingAgent ? L10n.agentQuips(id: id, fallback: quips) : nil
         )
     }
 
@@ -183,8 +194,21 @@ func fmtTokens(_ n: Int) -> String {
 
 func fmtDuration(_ seconds: TimeInterval) -> String {
     let s = max(0, seconds)
-    if s < 60 { return s >= 1 ? "\(Int(s))秒" : "0分" }
-    if s < 3600 { return "\(Int(s / 60))分" }
+    if s < 60 {
+        let sec = Int(s)
+        switch L10n.current {
+        case .zhHans: return s >= 1 ? "\(sec)秒" : "0分"
+        case .en: return s >= 1 ? "\(sec)s" : "0m"
+        case .ja: return s >= 1 ? "\(sec)秒" : "0分"
+        }
+    }
+    if s < 3600 {
+        let min = Int(s / 60)
+        switch L10n.current {
+        case .zhHans, .ja: return "\(min)分"
+        case .en: return "\(min)m"
+        }
+    }
     if s < 360_000 { return String(format: "%.1fh", s / 3600) }
     return "\(Int(s / 3600))h"
 }

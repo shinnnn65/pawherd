@@ -360,19 +360,97 @@ final class PetWorld {
     var nestDropRect: CGRect { CGRect(x: nestPos.x, y: nestPos.y, width: nestW, height: nestH + 12).insetBy(dx: -20, dy: -16) }
 
     let gravity: CGFloat = 1400
-    let greetings = ["嗨!", "又是你!", "让一让~", "贴贴", "你 token 吃饱没?", "卷不动了"]
-    let workLines = ["敲代码中…", "⌨️⌨️⌨️", "思考中…", "改 bug 中", "全力输出!"]
-    let hungryLines = ["好饿…", "喂点 token 吧🥺", "饿扁了…", "好久没翻我牌子了"]
-    let pettingLines = ["呼噜呼噜~", "好舒服!", "再摸一会儿~", "被揉扁啦♡", "电量+10%"]
-    let angryLines = ["别摸啦! 要秃了!", "哼! 自己玩去!", "没空, 改 bug 呢!", "手拿开!"]
-    let tickleLines = ["哈哈哈好痒!", "停停停!", "别挠啦哈哈!"]
-    let sleepyPetLines = ["好舒服…睡着了…", "摸困了…zZz", "电量休眠中…"]
-    let shyLines = ["突、突然摸头干嘛…", "笨蛋…", "才没有开心呢!"]
-    let pokeHappyLines = ["嘿咻!", "干嘛呀~", "找我写代码?", "蹦跶!"]
-    let pokeStartleLines = ["哇! 吓我一跳!", "谁捅我?!", "吓死宝宝了!"]
-    let pokeSpinLines = ["看我托马斯回旋!", "接招!", "转圈圈~"]
-    let pokeFaintLines = ["HP -1…", "我死了…除非给 token", "被点穴了…"]
-    let pokeAngryLines = ["别戳啦! 要戳穿了!", "再戳收费了!", "哼! 别捅我!"]
+    var greetings: [String] {
+        switch L10n.current {
+        case .zhHans: return ["嗨!", "又是你!", "让一让~", "贴贴", "你 token 吃饱没?", "卷不动了"]
+        case .en: return ["Hi!", "Oh, hey!", "Coming through~", "Boop!", "Got any tokens?", "Brain fried…"]
+        case .ja: return ["やあ!", "また会ったね!", "通るよ~", "すりすり", "トークン足りてる?", "もう限界…"]
+        }
+    }
+    var workLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["敲代码中…", "⌨️⌨️⌨️", "思考中…", "改 bug 中", "全力输出!"]
+        case .en: return ["Coding…", "⌨️⌨️⌨️", "Thinking…", "Squashing bugs", "Full speed!"]
+        case .ja: return ["コーディング中…", "⌨️⌨️⌨️", "思考中…", "バグ修正中", "フル稼働!"]
+        }
+    }
+    var hungryLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["好饿…", "喂点 token 吧🥺", "饿扁了…", "好久没翻我牌子了"]
+        case .en: return ["So hungry…", "Feed me tokens 🥺", "Starving…", "Long time no see"]
+        case .ja: return ["お腹すいた…", "トークンちょうだい🥺", "ぺこぺこ…", "しばらく放置されてる"]
+        }
+    }
+    var pettingLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["呼噜呼噜~", "好舒服!", "再摸一会儿~", "被揉扁啦♡", "电量+10%"]
+        case .en: return ["Purr purr~", "So cozy!", "A bit more~", "Squished ♡", "Battery +10%"]
+        case .ja: return ["ごろごろ~", "気持ちいい!", "もっとなでて~", "もちもち♡", "バッテリー+10%"]
+        }
+    }
+    var angryLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["别摸啦! 要秃了!", "哼! 自己玩去!", "没空, 改 bug 呢!", "手拿开!"]
+        case .en: return ["Stop! I'll go bald!", "Hmph! Play by yourself!", "Busy fixing bugs!", "Hands off!"]
+        case .ja: return ["なですぎ! ハゲる!", "ふん! ひとりであそんで!", "今バグ直し中!", "手どけて!"]
+        }
+    }
+    var tickleLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["哈哈哈好痒!", "停停停!", "别挠啦哈哈!"]
+        case .en: return ["Haha that tickles!", "Stop stop stop!", "No more tickles!"]
+        case .ja: return ["あははくすぐったい!", "ストップ!", "やめてってばw"]
+        }
+    }
+    var sleepyPetLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["好舒服…睡着了…", "摸困了…zZz", "电量休眠中…"]
+        case .en: return ["So comfy… zZz", "Got sleepy… zZz", "Low-power nap…"]
+        case .ja: return ["気持ちよくて…寝そう…", "眠くなってきた…zZz", "省電力モード…"]
+        }
+    }
+    var shyLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["突、突然摸头干嘛…", "笨蛋…", "才没有开心呢!"]
+        case .en: return ["W-why the sudden pats…", "Dummy…", "I'm NOT happy or anything!"]
+        case .ja: return ["きゅ、急になでないで…", "ばか…", "べ、別に嬉しくないし!"]
+        }
+    }
+    var pokeHappyLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["嘿咻!", "干嘛呀~", "找我写代码?", "蹦跶!"]
+        case .en: return ["Hop!", "What's up~", "Need some code?", "Boing!"]
+        case .ja: return ["よっと!", "なあに~", "コード書く?", "ぴょん!"]
+        }
+    }
+    var pokeStartleLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["哇! 吓我一跳!", "谁捅我?!", "吓死宝宝了!"]
+        case .en: return ["Whoa! You startled me!", "Who poked me?!", "My heart jumped!"]
+        case .ja: return ["わっ! びっくりした!", "誰がつついた?!", "心臓とまるかと思った!"]
+        }
+    }
+    var pokeSpinLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["看我托马斯回旋!", "接招!", "转圈圈~"]
+        case .en: return ["Watch my spin!", "Take this!", "Spinning around~"]
+        case .ja: return ["華麗なスピン!", "くらえ!", "ぐるぐる~"]
+        }
+    }
+    var pokeFaintLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["HP -1…", "我死了…除非给 token", "被点穴了…"]
+        case .en: return ["HP -1…", "KO'd… send tokens", "Critical hit…"]
+        case .ja: return ["HP -1…", "やられた…トークンで蘇生して", "ツボ押された…"]
+        }
+    }
+    var pokeAngryLines: [String] {
+        switch L10n.current {
+        case .zhHans: return ["别戳啦! 要戳穿了!", "再戳收费了!", "哼! 别捅我!"]
+        case .en: return ["Quit poking!", "One more poke and I charge!", "Hmph! Hands off!"]
+        case .ja: return ["つつきすぎ! 穴あく!", "次は有料だよ!", "ふん! さわらないで!"]
+        }
+    }
 
     var sleepingPets: [Pet] {
         pets.filter { $0.inNest }.sorted {
@@ -738,7 +816,7 @@ final class PetWorld {
         p.vx = 0
         p.vy = 0
         p.state = .returningToNest
-        p.say("下班回窝咯~", 2.2)
+        p.say(L10n.tr("下班回窝咯~", en: "Clocking out, heading home~", ja: "おつかれさま、おうち帰る~"), 2.2)
     }
 
     func cancelNestReturn(_ p: Pet) {
@@ -801,7 +879,11 @@ final class PetWorld {
     func letOutToPlay(_ p: Pet, from origin: CGPoint) -> Bool {
         if p.inNest, let limit = reachedDesktopPetLimit {
             nestExpanded = false
-            showNestToast("桌面出行已达上限（\(limit) 只），请先安排宠物回家", duration: 3.4)
+            showNestToast(L10n.tr(
+                "桌面出行已达上限（\(limit) 只），请先安排宠物回家",
+                en: "Desktop limit reached (\(limit)). Send one home first.",
+                ja: "お出かけ上限（\(limit) 匹）です。先に誰かをおうちに戻してね"
+            ), duration: 3.4)
             return false
         }
         p.setMode(p.appRunning ? .auto : .forceOut)
@@ -816,7 +898,7 @@ final class PetWorld {
         p.vy = 400
         p.state = .fall
         p.hearts(3)
-        p.say("出来放风咯~（未启动软件）", 2.8)
+        p.say(L10n.tr("出来放风咯~（未启动软件）", en: "Out for fresh air~ (app closed)", ja: "おさんぽタイム~（アプリ未起動）"), 2.8)
         nestExpanded = false
         onModeChanged?()
         return true
@@ -828,13 +910,17 @@ final class PetWorld {
         p.wakeGraceUntil = Date().addingTimeInterval(35)
         AgentRuntime.launch(p.def)
         guard p.inNest else {
-            p.say("正在启动 \(p.def.name)~", 3.0)
+            p.say(L10n.tr("正在启动 \(p.def.localizedName)~", en: "Launching \(p.def.localizedName)~", ja: "\(p.def.localizedName) を起動中~"), 3.0)
             onModeChanged?()
             return
         }
         if let limit = reachedDesktopPetLimit {
             nestExpanded = false
-            showNestToast("正在启动 \(p.def.name)，桌面出行已达上限（\(limit) 只）", duration: 3.4)
+            showNestToast(L10n.tr(
+                "正在启动 \(p.def.localizedName)，桌面出行已达上限（\(limit) 只）",
+                en: "Launching \(p.def.localizedName) (desktop limit: \(limit))",
+                ja: "\(p.def.localizedName) を起動中（お出かけ上限: \(limit) 匹）"
+            ), duration: 3.4)
             onModeChanged?()
             return
         }
@@ -851,7 +937,7 @@ final class PetWorld {
         p.vy = 430
         p.state = .fall
         p.hearts(5)
-        p.say("醒啦！正在启动 \(p.def.name)~", 3.5)
+        p.say(L10n.tr("醒啦！正在启动 \(p.def.localizedName)~", en: "Awake! Launching \(p.def.localizedName)~", ja: "起きたよ！\(p.def.localizedName) を起動中~"), 3.5)
         nestExpanded = false
         onModeChanged?()
     }
@@ -862,7 +948,7 @@ final class PetWorld {
         p.wakeGraceUntil = .distantPast
         sendToNest(p, immediate: immediate)
         if !immediate {
-            p.say("那我先回窝补觉啦~💤", 2.0)
+            p.say(L10n.tr("那我先回窝补觉啦~💤", en: "Heading back for a nap~ 💤", ja: "おうちでひと眠りするね~💤"), 2.0)
         }
         onModeChanged?()
     }
@@ -1159,7 +1245,16 @@ final class PetWorld {
             if rising.hasSupport && rising.pet == nil && p.stackLoad == 0 {
                 p.climbTargetY = rising.y
                 p.state = .climbWindow
-                if p.bubble == nil && chance(0.45, dt: 1) { p.say(pickRandom(["爬上去!", "等等我~", "嘿咻!"]), 1.4) }
+                if p.bubble == nil && chance(0.45, dt: 1) {
+                    let lines: [String] = {
+                        switch L10n.current {
+                        case .zhHans: return ["爬上去!", "等等我~", "嘿咻!"]
+                        case .en: return ["Climbing up!", "Wait for me~", "Heave-ho!"]
+                        case .ja: return ["よじ登る!", "待って~", "よいしょ!"]
+                        }
+                    }()
+                    p.say(pickRandom(lines), 1.4)
+                }
                 return
             }
             // 2) 若窗口往下移动或横向抽走，触发丝滑重力下坠！
@@ -1167,7 +1262,14 @@ final class PetWorld {
             if below.y < p.y - 2 {
                 startFall(p)
                 if p.bubble == nil && below.y < p.y - 30 && chance(0.35, dt: 1) {
-                    p.say(pickRandom(["诶诶诶?!", "窗口跑了!", "哇~"]), 1.3)
+                    let lines: [String] = {
+                        switch L10n.current {
+                        case .zhHans: return ["诶诶诶?!", "窗口跑了!", "哇~"]
+                        case .en: return ["Whoa?!", "The window moved!", "Waa~"]
+                        case .ja: return ["えっ?!", "ウィンドウ逃げた!", "わあ~"]
+                        }
+                    }()
+                    p.say(pickRandom(lines), 1.3)
                 }
                 return
             }
@@ -1239,9 +1341,9 @@ final class PetWorld {
                     p.say(pickRandom(hungryLines), 3.0)
                 } else if abs(p.cx - (nestPos.x + nestW / 2)) < 90 && abs(p.y - nestPos.y) < 25
                             && pets.contains(where: { $0.inNest }) && chance(0.08, dt: dt) {
-                    p.say("羡慕窝里睡觉的…", 2.5)
+                    p.say(L10n.tr("羡慕窝里睡觉的…", en: "Jealous of the ones napping inside…", ja: "小屋で寝てる子がうらやましい…"), 2.5)
                 } else if chance(0.02, dt: dt) {
-                    p.say(pickRandom(p.def.quips), 3.0)
+                    p.say(pickRandom(p.def.localizedQuips), 3.0)
                 }
             }
         default:

@@ -140,7 +140,16 @@ extension PetWorld {
                 p.weather.climbSlipCooldown = .random(in: 9...15)
                 startFall(p)
                 p.emit(.sweat, count: 1)
-                if p.bubbleTimer <= 0 { p.say(pickRandom(["手滑啦!", "雨天真难爬…", "差点掉下去!"]), 1.6) }
+                if p.bubbleTimer <= 0 {
+                    let lines: [String] = {
+                        switch L10n.current {
+                        case .zhHans: return ["手滑啦!", "雨天真难爬…", "差点掉下去!"]
+                        case .en: return ["Slipped!", "Rain makes walls slick…", "Whoa, almost fell!"]
+                        case .ja: return ["手が滑った!", "雨の日は登りにくい…", "落ちかけた!"]
+                        }
+                    }()
+                    p.say(pickRandom(lines), 1.6)
+                }
                 return
             }
             if !isClimbing, p.surface == .floor, p.weather.groundSlipCooldown == 0,
@@ -149,7 +158,16 @@ extension PetWorld {
                 p.weather.groundSlipTimer = .random(in: 0.45...0.7)
                 p.weather.groundSlipVelocity = p.facing * .random(in: 64...92)
                 p.emit(.sweat, count: 1)
-                if p.bubbleTimer <= 0 { p.say(pickRandom(["脚下好滑!", "哎呀，打滑了!", "走慢点…"]), 1.6) }
+                if p.bubbleTimer <= 0 {
+                    let lines: [String] = {
+                        switch L10n.current {
+                        case .zhHans: return ["脚下好滑!", "哎呀，打滑了!", "走慢点…"]
+                        case .en: return ["Slippery ground!", "Whoops, skid!", "Slowing down…"]
+                        case .ja: return ["足元つるつる!", "わっ、滑った!", "ゆっくり歩こ…"]
+                        }
+                    }()
+                    p.say(pickRandom(lines), 1.6)
+                }
             }
         }
 
@@ -162,7 +180,16 @@ extension PetWorld {
            p.weather.windQuipCooldown == 0,
            chance(0.08, dt: CGFloat(dt)) {
             p.weather.windQuipCooldown = .random(in: 10...16)
-            if p.bubbleTimer <= 0 { p.say(pickRandom(["顶风走不动…", "风别推我啦!", "呼，逆风好累~"]), 1.8) }
+            if p.bubbleTimer <= 0 {
+                let lines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["顶风走不动…", "风别推我啦!", "呼，逆风好累~"]
+                    case .en: return ["Too windy to walk…", "Stop pushing, wind!", "Headwind is tough~"]
+                    case .ja: return ["向かい風で進めない…", "風さん押さないで!", "ふぅ、向かい風きつい~"]
+                    }
+                }()
+                p.say(pickRandom(lines), 1.8)
+            }
         }
 
         if cabinEnv.weather == .wind,
@@ -177,7 +204,16 @@ extension PetWorld {
             p.vy = .random(in: 105...155)
             p.weather.floatTimer = .random(in: 0.75...1.05)
             p.emit(.sweat, count: 1)
-            if p.bubbleTimer <= 0 { p.say(pickRandom(["哇，风好大!", "被吹下来了~", "抓不住啦!"]), 1.8) }
+            if p.bubbleTimer <= 0 {
+                let lines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["哇，风好大!", "被吹下来了~", "抓不住啦!"]
+                    case .en: return ["Whoa, huge gust!", "Blown right off~", "Can't hold on!"]
+                    case .ja: return ["うわっ、強風!", "吹き飛ばされた~", "つかまれない!"]
+                    }
+                }()
+                p.say(pickRandom(lines), 1.8)
+            }
         }
     }
 
@@ -334,7 +370,9 @@ extension PetWorld {
         let active = pets.filter { !$0.inNest }
         let eligible = snowballEligiblePets(from: active)
         guard eligible.contains(where: { $0 === thrower }) else {
-            if thrower.bubbleTimer <= 0 { thrower.say("先站稳再玩雪球~", 1.5) }
+            if thrower.bubbleTimer <= 0 {
+                thrower.say(L10n.tr("先站稳再玩雪球~", en: "Steady first before snowballs~", ja: "ちゃんと立ってから雪合戦~"), 1.5)
+            }
             return
         }
 
@@ -481,7 +519,16 @@ extension PetWorld {
             session.phase = .charging
             session.successfulCounters += 1
             snowballPlaySession = session
-            if target.bubbleTimer <= 0 { target.say(pickRandom(["接招!", "轮到我啦!", "看我的!"]), 1.5) }
+            if target.bubbleTimer <= 0 {
+                let lines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["接招!", "轮到我啦!", "看我的!"]
+                    case .en: return ["Take that!", "My turn!", "Watch out!"]
+                    case .ja: return ["くらえ!", "ボクの番!", "いくよー!"]
+                    }
+                }()
+                target.say(pickRandom(lines), 1.5)
+            }
             beginSnowballCharge(
                 from: target,
                 targetID: nextTarget.def.id,
@@ -508,7 +555,14 @@ extension PetWorld {
         else {
             if let winner = active.first(where: { session.participantIDs.contains($0.def.id) }),
                winner.bubbleTimer <= 0 {
-                winner.say(pickRandom(["我赢啦!", "雪球冠军是我~", "呼，守住啦!"]), 1.6)
+                let lines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["我赢啦!", "雪球冠军是我~", "呼，守住啦!"]
+                    case .en: return ["I win!", "Snowball champ~", "Phew, held the fort!"]
+                    case .ja: return ["勝った!", "雪合戦チャンピオン~", "ふぅ、守りきった!"]
+                    }
+                }()
+                winner.say(pickRandom(lines), 1.6)
             }
             finishSnowballSession(session)
             return
@@ -582,7 +636,14 @@ extension PetWorld {
         pet.activityDuration = 1.65
         pet.stateTimer = 1.65
         if pet.bubbleTimer <= 0 {
-            pet.say(pickRandom(["太冰啦，我先跑了!", "不玩啦，溜了~", "雪球冠军让给你!"]), 1.8)
+            let lines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["太冰啦，我先跑了!", "不玩啦，溜了~", "雪球冠军让给你!"]
+                case .en: return ["Too icy, I'm out!", "Done playing, bye~", "You take the crown!"]
+                case .ja: return ["冷たすぎ、逃げよ!", "もうやめた、バイバイ~", "優勝はゆずるよ!"]
+                }
+            }()
+            pet.say(pickRandom(lines), 1.8)
         }
     }
 
@@ -651,7 +712,14 @@ extension PetWorld {
             targetPetID: targetPetID
         ))
         if thrower.bubbleTimer <= 0 {
-            thrower.say(pickRandom(["雪球来啦!", "接招~", "看雪球!"]), 1.5)
+            let lines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["雪球来啦!", "接招~", "看雪球!"]
+                case .en: return ["Snowball incoming!", "Catch~", "Incoming!"]
+                case .ja: return ["雪玉いくよ!", "受けとれ~", "それっ!"]
+                }
+            }()
+            thrower.say(pickRandom(lines), 1.5)
         }
     }
 
@@ -687,10 +755,17 @@ extension PetWorld {
                 snowballPlaySession = session
             }
             if target.weather.snowballQuipCooldown == 0, target.bubbleTimer <= 0 {
-                target.say(pickRandom(["被雪球打中啦!", "哎呀，好冰!", "这雪球真凉!"]), 1.7)
+                let lines: [String] = {
+                    switch L10n.current {
+                    case .zhHans: return ["被雪球打中啦!", "哎呀，好冰!", "这雪球真凉!"]
+                    case .en: return ["Hit by a snowball!", "Brisk! So cold!", "Chilly direct hit!"]
+                    case .ja: return ["雪玉あたった!", "ひゃっ、冷たい!", "つめたいっ!"]
+                    }
+                }()
+                target.say(pickRandom(lines), 1.7)
                 target.weather.snowballQuipCooldown = 3
             }
-            if owner.bubbleTimer <= 0 { owner.say("命中!", 1.3) }
+            if owner.bubbleTimer <= 0 { owner.say(L10n.tr("命中!", en: "Direct hit!", ja: "命中!"), 1.3) }
         }
     }
 

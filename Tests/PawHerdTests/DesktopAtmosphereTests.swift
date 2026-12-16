@@ -210,10 +210,10 @@ final class DesktopAtmosphereTests: XCTestCase {
         )
 
         let actions = world.radialActions(for: thrower)
-        XCTAssertTrue(actions.contains { $0.action == .snowballPlay && $0.title == "打雪仗" })
+        XCTAssertTrue(actions.contains { $0.action == .snowballPlay && $0.title == L10n.radialSnowball })
         XCTAssertFalse(actions.contains { $0.action == .poke })
         XCTAssertEqual(actions.last?.action, .forceSleep)
-        XCTAssertFalse(actions.contains { $0.title.hasPrefix("启动") })
+        XCTAssertFalse(actions.contains { $0.title.hasPrefix(L10n.tr("启动", en: "Launch", ja: "アプリを起動")) })
 
         world.triggerManualSnowballPlay(for: thrower)
         XCTAssertGreaterThan(thrower.weather.snowballChargeTimer, 0)
@@ -221,7 +221,7 @@ final class DesktopAtmosphereTests: XCTestCase {
         let chargeTimer = thrower.weather.snowballChargeTimer
         world.triggerManualSnowballPlay(for: thrower)
         XCTAssertEqual(thrower.weather.snowballChargeTimer, chargeTimer)
-        XCTAssertNotEqual(thrower.bubble, "雪球还在准备~")
+        XCTAssertNotEqual(thrower.bubble, L10n.snowballPreparingBubble)
 
         world.cabinEnv.desktopAtmosphereEnabled = false
         XCTAssertFalse(world.radialActions(for: thrower).contains { $0.action == .snowballPlay })

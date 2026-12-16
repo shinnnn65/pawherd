@@ -28,17 +28,17 @@ extension PetWorld {
     func radialActions(for p: Pet) -> [(action: PetRadialAction, title: String)] {
         var items: [(PetRadialAction, String)] = []
         if p.mode != .auto {
-            items.append((.resetAuto, "自动跟随"))
+            items.append((.resetAuto, L10n.radialAutoFollow))
         }
         if cabinEnv.desktopAtmosphereEnabled {
             switch cabinEnv.weather {
-            case .rain: items.append((.splash, "踩水花"))
-            case .wind: items.append((.chaseLeaf, "追落叶"))
-            case .sunny: items.append((.sunbathe, "晒太阳"))
-            case .snow: items.append((.snowballPlay, "打雪仗"))
+            case .rain: items.append((.splash, L10n.radialSplash))
+            case .wind: items.append((.chaseLeaf, L10n.radialChaseLeaf))
+            case .sunny: items.append((.sunbathe, L10n.radialSunbathe))
+            case .snow: items.append((.snowballPlay, L10n.radialSnowball))
             }
         }
-        items.append((.forceSleep, "回窝睡觉"))
+        items.append((.forceSleep, L10n.radialSleepInNest))
         return items
     }
 
@@ -99,16 +99,16 @@ extension PetWorld {
         switch nestRadialSubmenu {
         case .root:
             items = [
-                (.toyBox, "玩具箱"),
-                (.letAllOut, "全员出来溜达"),
-                (.sleepAllInNest, "全员回屋睡觉"),
-                (.resetAllAuto, "全员恢复自动跟随"),
+                (.toyBox, L10n.radialToyBox),
+                (.letAllOut, L10n.radialLetAllOut),
+                (.sleepAllInNest, L10n.radialSleepAll),
+                (.resetAllAuto, L10n.radialResetAllAuto),
             ]
         case .toyBox:
             items = [
-                (.radialBack, "返回"),
-                (.laserPointer, isLaserActive ? "退出红点激光笔" : "红点激光笔"),
-                (.hideAndSeek, isHideAndSeekActive ? "退出捉迷藏" : "窗口捉迷藏"),
+                (.radialBack, L10n.radialBack),
+                (.laserPointer, isLaserActive ? L10n.radialExitLaser : L10n.radialLaserPointer),
+                (.hideAndSeek, isHideAndSeekActive ? L10n.radialExitHideAndSeek : L10n.radialHideAndSeek),
             ]
         }
         let anchor = CGPoint(x: nestPos.x + nestW / 2, y: nestPos.y + nestH)
@@ -152,7 +152,7 @@ extension PetWorld {
         let cx = min(max(screen.minX + pad, nestPos.x + nestW / 2), screen.maxX - pad)
         let cy = min(max(screen.minY + pad, nestPos.y + nestH + 34), screen.maxY - pad - 28)
         let rect = CGRect(x: cx - halfBtn, y: cy - halfBtn, width: halfBtn * 2, height: halfBtn * 2)
-        let title = isHideAndSeekActive ? "退出捉迷藏" : "退出激光笔"
+        let title = isHideAndSeekActive ? L10n.exitHideAndSeekButton : L10n.exitLaserButton
         return PetRadialButton(action: .exitToy, title: title, center: CGPoint(x: cx, y: cy), rect: rect)
     }
 
@@ -696,7 +696,14 @@ extension PetWorld {
             dragMoved = true
             startFall(p)
             p.state = .drag
-            p.say(pickRandom(["放我下来!", "哇~ 跨屏飞行!", "去哪儿?"]), 1.5)
+            let dragLines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["放我下来!", "哇~ 跨屏飞行!", "去哪儿?"]
+                case .en: return ["Put me down!", "Wheee~ cross-screen flight!", "Where to?"]
+                case .ja: return ["降ろして!", "わ~ ディスプレイ横断!", "どこ行くの?"]
+                }
+            }()
+            p.say(pickRandom(dragLines), 1.5)
         }
         guard dragMoved else { return }
         updateDragPose(p, center: CGPoint(x: pt.x - dragOffset.x, y: pt.y - dragOffset.y))
@@ -768,7 +775,11 @@ extension PetWorld {
         // 若把桌面上的宠物拖到右下角小窝上松手 -> 强制塞回窝里睡觉（不关软件）！
         if nestDropRect.contains(center) {
             forceBackToNest(p, immediate: true)
-            nestToast = "\(p.def.name) 已回窝补觉💤"
+            nestToast = L10n.tr(
+                "\(p.def.localizedName) 已回窝补觉💤",
+                en: "\(p.def.localizedName) is back for a nap 💤",
+                ja: "\(p.def.localizedName) は小屋でお昼寝中💤"
+            )
             nestToastTimer = 2.2
             return
         }

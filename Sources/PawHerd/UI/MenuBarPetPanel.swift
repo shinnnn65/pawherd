@@ -76,53 +76,65 @@ final class MenuBarPetPanelViewController: NSViewController {
 
         switch currentPage {
         case .main:
-            let heading = NSTextField(labelWithString: "伙伴互动")
+            let heading = NSTextField(labelWithString: L10n.tr("伙伴互动", en: "Companions", ja: "パートナー操作"))
             heading.font = .systemFont(ofSize: 16, weight: .bold)
             heading.textColor = AppearanceManager.shared.palette.textPrimary
             stack.addArrangedSubview(heading)
 
-            let subtitle = NSTextField(labelWithString: "安排桌面伙伴的出行与休息")
+            let subtitle = NSTextField(wrappingLabelWithString: L10n.tr(
+                "安排桌面伙伴的出行与休息",
+                en: "Manage who roams on your desktop or rests inside",
+                ja: "お出かけとお休みの管理"
+            ))
             subtitle.font = .systemFont(ofSize: 11.5)
             subtitle.textColor = AppearanceManager.shared.palette.textSecondary
+            subtitle.maximumNumberOfLines = 2
+            subtitle.widthAnchor.constraint(lessThanOrEqualToConstant: 254).isActive = true
             stack.addArrangedSubview(subtitle)
 
             if isLaserActive {
-                addAction("退出红点激光笔", action: .toggleLaserPointer, style: .primary, to: stack)
+                addAction(L10n.radialExitLaser, action: .toggleLaserPointer, style: .primary, to: stack)
             }
             if isHideAndSeekActive {
-                addAction("退出窗口捉迷藏", action: .toggleHideAndSeek, style: .primary, to: stack)
+                addAction(L10n.tr("退出窗口捉迷藏", en: "Exit Hide & Seek", ja: "かくれんぼ終了"), action: .toggleHideAndSeek, style: .primary, to: stack)
             }
-            addAction("宠物图鉴…", action: .showPetDex, style: .mint, to: stack)
-            addNavigationButton("玩具箱…", style: .primary, selector: #selector(openToyBoxPage), to: stack)
-            addAction("游戏战绩…", action: .showGames, style: .secondary, to: stack)
+            addAction(L10n.tr("宠物图鉴…", en: "Pet Dex…", ja: "ペット図鑑…"), action: .showPetDex, style: .mint, to: stack)
+            addNavigationButton(L10n.tr("玩具箱…", en: "Toybox…", ja: "おもちゃ箱…"), style: .primary, selector: #selector(openToyBoxPage), to: stack)
+            addAction(L10n.tr("游戏战绩…", en: "Game Stats…", ja: "ゲーム戦績…"), action: .showGames, style: .secondary, to: stack)
             addSeparator(to: stack)
-            addAction("全员出来溜达", action: .letAllOut, style: .primary, to: stack)
-            addAction("全员回屋睡觉", action: .sleepAllInNest, style: .secondary, to: stack)
+            addAction(L10n.radialLetAllOut, action: .letAllOut, style: .primary, to: stack)
+            addAction(L10n.radialSleepAll, action: .sleepAllInNest, style: .secondary, to: stack)
             if hasResetAutoAction {
-                addAction("全员恢复自动跟随", action: .resetAllAuto, style: .mint, to: stack)
+                addAction(L10n.radialResetAllAuto, action: .resetAllAuto, style: .mint, to: stack)
             }
             addSeparator(to: stack)
-            addAction("桌面宠物重新集合", action: .respawnAll, style: .secondary, to: stack)
+            addAction(L10n.tr("桌面宠物重新集合", en: "Gather Desktop Pets", ja: "デスクトップに再集合"), action: .respawnAll, style: .secondary, to: stack)
 
         case .toyBox:
-            let heading = NSTextField(labelWithString: "互动游戏")
+            let heading = NSTextField(labelWithString: L10n.tr("互动游戏", en: "Desktop Toys", ja: "デスクトップトイ"))
             heading.font = .systemFont(ofSize: 16, weight: .bold)
             heading.textColor = AppearanceManager.shared.palette.textPrimary
             stack.addArrangedSubview(heading)
 
-            let subtitle = NSTextField(labelWithString: "选择桌面互动玩具（小木屋上方可一键退出）")
+            let subtitle = NSTextField(wrappingLabelWithString: L10n.tr(
+                "选择桌面互动玩具（小木屋上方可一键退出）",
+                en: "Pick a toy (use the button above the cabin to exit anytime)",
+                ja: "おもちゃを選択（小屋の上のボタンでいつでも終了できます）"
+            ))
             subtitle.font = .systemFont(ofSize: 11.5)
             subtitle.textColor = AppearanceManager.shared.palette.textSecondary
+            subtitle.maximumNumberOfLines = 2
+            subtitle.widthAnchor.constraint(lessThanOrEqualToConstant: 254).isActive = true
             stack.addArrangedSubview(subtitle)
 
-            addNavigationButton("← 返回伙伴互动", style: .secondary, selector: #selector(openMainPage), to: stack)
+            addNavigationButton(L10n.tr("← 返回伙伴互动", en: "← Back to Companions", ja: "← 戻る"), style: .secondary, selector: #selector(openMainPage), to: stack)
             addSeparator(to: stack)
-            addAction(isLaserActive ? "退出红点激光笔" : "红点激光笔",
+            addAction(isLaserActive ? L10n.radialExitLaser : L10n.radialLaserPointer,
                       action: .toggleLaserPointer, style: .primary, to: stack)
-            addAction(isHideAndSeekActive ? "退出窗口捉迷藏" : "窗口捉迷藏",
+            addAction(isHideAndSeekActive ? L10n.tr("退出窗口捉迷藏", en: "Exit Hide & Seek", ja: "かくれんぼ終了") : L10n.radialHideAndSeek,
                       action: .toggleHideAndSeek, style: .mint, to: stack)
             addSeparator(to: stack)
-            addAction("游戏战绩与排行…", action: .showGames, style: .secondary, to: stack)
+            addAction(L10n.tr("游戏战绩与排行…", en: "Stats & Leaderboards…", ja: "戦績とランキング…"), action: .showGames, style: .secondary, to: stack)
         }
 
         view.layoutSubtreeIfNeeded()

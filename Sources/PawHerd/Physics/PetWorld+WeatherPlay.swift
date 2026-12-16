@@ -8,7 +8,7 @@ extension PetWorld {
               dragPet !== p, !p.isBeingPetted, !p.isFainting,
               p.weather.snowballChargeTimer == 0, !isSnowballSessionParticipant(p)
         else {
-            p.say("等我站稳啦～", 1.2)
+            p.say(L10n.tr("等我站稳啦～", en: "Let me steady myself~", ja: "ちゃんと立ってからにして~"), 1.2)
             return
         }
 

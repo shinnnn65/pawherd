@@ -16,15 +16,15 @@ enum AppCategory: String, Codable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .coding: return "编程开发"
-        case .social: return "社交沟通"
-        case .media: return "影音娱乐"
-        case .design: return "设计创作"
-        case .productivity: return "效率办公"
-        case .browser: return "浏览器"
-        case .game: return "游戏"
-        case .utility: return "实用工具"
-        case .other: return "其他"
+        case .coding: return L10n.tr("编程开发", en: "Coding", ja: "開発")
+        case .social: return L10n.tr("社交沟通", en: "Social", ja: "SNS・チャット")
+        case .media: return L10n.tr("影音娱乐", en: "Media", ja: "メディア")
+        case .design: return L10n.tr("设计创作", en: "Design", ja: "デザイン")
+        case .productivity: return L10n.tr("效率办公", en: "Productivity", ja: "仕事効率化")
+        case .browser: return L10n.tr("浏览器", en: "Browser", ja: "ブラウザ")
+        case .game: return L10n.tr("游戏", en: "Games", ja: "ゲーム")
+        case .utility: return L10n.tr("实用工具", en: "Utilities", ja: "ユーティリティ")
+        case .other: return L10n.tr("其他", en: "Other", ja: "その他")
         }
     }
 

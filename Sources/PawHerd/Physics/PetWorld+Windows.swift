@@ -458,9 +458,9 @@ extension PetWorld {
         setActivity(p, .walk)
         guard target.grip == nil else { return }
         switch target.edge.surface {
-        case .ceiling: p.say("抓住啦!", 1.5)
-        case .leftWall: p.say("爬墙咯~", 1.5)
-        case .rightWall: p.say("飞檐走壁!", 1.5)
+        case .ceiling: p.say(L10n.tr("抓住啦!", en: "Grabbed on!", ja: "つかまった!"), 1.5)
+        case .leftWall: p.say(L10n.tr("爬墙咯~", en: "Wall climbing~", ja: "壁登り~"), 1.5)
+        case .rightWall: p.say(L10n.tr("飞檐走壁!", en: "Parkour!", ja: "壁走り!"), 1.5)
         case .floor: break
         }
     }

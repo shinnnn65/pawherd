@@ -414,9 +414,23 @@ final class PetRoomCanvasView: NSView {
         if actor.mode == .sleep {
             actor.mode = .idle
             actor.timer = Double.random(in: 2.5...4.5)
-            actor.bubble = ["嗯…醒啦!", "再睡五分钟~", "找我玩吗?"].randomElement()
+            let wakeLines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["嗯…醒啦!", "再睡五分钟~", "找我玩吗?"]
+                case .en: return ["Mmm… I'm up!", "Five more minutes~", "Play with me?"]
+                case .ja: return ["ん…起きたよ!", "あと5分だけ~", "あそんでくれる?"]
+                }
+            }()
+            actor.bubble = wakeLines.randomElement()
         } else {
-            actor.bubble = ["贴贴!", "干嘛呀~", "屋里好暖和~", "喂点 token 嘛"].randomElement()
+            let cozyLines: [String] = {
+                switch L10n.current {
+                case .zhHans: return ["贴贴!", "干嘛呀~", "屋里好暖和~", "喂点 token 嘛"]
+                case .en: return ["Snuggle!", "What's up~", "So warm inside~", "Spare a token?"]
+                case .ja: return ["すりすり!", "なあに~", "おうちぽかぽか~", "トークンちょうだい"]
+                }
+            }()
+            actor.bubble = cozyLines.randomElement()
         }
         actor.bubbleTimer = 2.2
         for _ in 0..<3 {
@@ -808,7 +822,7 @@ final class PetRoomCanvasView: NSView {
             if let speech = actor.bubble {
                 bubble = positionBubble(speech, centerX: x + width * 0.28, bottomY: body.maxY + 4, speech: true)
             } else if id == hoveredPetID {
-                let label = "\(actor.pet.def.name) Lv.\(actor.pet.level) \(sleeping ? "💤" : "")"
+                let label = "\(actor.pet.def.localizedName) Lv.\(actor.pet.level) \(sleeping ? "💤" : "")"
                 bubble = positionBubble(label, centerX: x, bottomY: body.maxY + 6, speech: false)
             } else {
                 bubble = nil
@@ -842,7 +856,7 @@ final class PetRoomCanvasView: NSView {
             let quad = windowQuadInView()
             let midX = (quad.tl.x + quad.tr.x) / 2
             let topY = max(quad.tl.y, quad.tr.y) + 6
-            let bubble = positionBubble("外观设置", centerX: midX, bottomY: min(bounds.height - 28, topY), speech: false)
+            let bubble = positionBubble(L10n.tr("外观设置", en: "Appearance", ja: "外観設定"), centerX: midX, bottomY: min(bounds.height - 28, topY), speech: false)
             appendMetalRoomBubble(bubble.key, in: bubble.rect, palette: p, scale: scale, scaleKey: scaleKey, engine: engine)
         }
         if let message = emptyRoomMessage {
@@ -1070,7 +1084,7 @@ final class PetRoomCanvasView: NSView {
         if let speech = actor.bubble {
             bubble = positionBubble(speech, centerX: x + width * 0.28, bottomY: body.maxY + 4, speech: true)
         } else if id == hoveredPetID {
-            let label = "\(actor.pet.def.name) Lv.\(actor.pet.level) \(sleeping ? "💤" : "")"
+            let label = "\(actor.pet.def.localizedName) Lv.\(actor.pet.level) \(sleeping ? "💤" : "")"
             bubble = positionBubble(label, centerX: x, bottomY: body.maxY + 6, speech: false)
         } else {
             bubble = nil
@@ -1152,7 +1166,11 @@ final class PetRoomCanvasView: NSView {
 
     private var emptyRoomMessage: String? {
         guard actors.isEmpty else { return nil }
-        return world.pets.isEmpty ? "还没有发现本地 Coding Agent 宠物" : "全员都去桌面打工啦 · 点击下方头像可随时召唤回屋"
+        return world.pets.isEmpty
+            ? L10n.tr("还没有发现本地 Coding Agent 宠物", en: "No pets discovered yet", ja: "まだペットが見つかっていません")
+            : L10n.tr("全员都去桌面打工啦 · 点击下方头像可随时召唤回屋",
+                      en: "Everyone is roaming on desktop · Click a pet below to call home",
+                      ja: "みんなデスクトップでお仕事中・下のカードからいつでも呼び戻せます")
     }
 
     private func refreshEffects() {
@@ -1224,7 +1242,7 @@ final class PetRoomCanvasView: NSView {
             ctx.restoreGState()
             let midX = (q.tl.x + q.tr.x) / 2
             let topY = max(q.tl.y, q.tr.y) + 6
-            let bubble = positionBubble("外观设置", centerX: midX, bottomY: min(h - 28, topY), speech: false)
+            let bubble = positionBubble(L10n.tr("外观设置", en: "Appearance", ja: "外観設定"), centerX: midX, bottomY: min(h - 28, topY), speech: false)
             drawRoomBubble(bubble.key, in: bubble.rect, palette: p, ctx: ctx)
         }
 

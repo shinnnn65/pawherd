@@ -117,8 +117,8 @@ final class MetalEngine {
         case radialBadge(text: String, scale: Int)
         case radialTooltip(text: String, scale: Int)
         case hideHud(text: String, scale: Int)
-        case hideEmptyTag(scale: Int)
-        case hideSummaryCard(title: String, detail: String, badge: String, hovered: Int, pressed: Int, width: Int, scale: Int)
+        case hideEmptyTag(text: String, scale: Int)
+        case hideSummaryCard(title: String, detail: String, badge: String, lang: String, hovered: Int, pressed: Int, width: Int, scale: Int)
         case roomBubble(text: String, isSpeech: Bool, isDark: Bool, scale: Int)
         case roomZzz(isDark: Bool, scale: Int)
     }

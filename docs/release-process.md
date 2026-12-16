@@ -23,7 +23,7 @@
 3. **开源脱敏与隐私边界自查**（必须满足 [AGENTS.md](../AGENTS.md) 硬性约束）：
    ```zsh
    # 检查源码、测试、脚本与文档中是否误含当前机器的用户目录
-   rg -n '(/Users/|/home/)[A-Za-z0-9._-]+' Sources/ Tests/ scripts/ docs/ CHANGE.md README.md README.en.md
+   rg -n '(/Users/|/home/)[A-Za-z0-9._-]+' Sources/ Tests/ scripts/ docs/ CHANGE.md README.md README.zh-CN.md README.ja.md
    ```
 4. **变更日志就绪**：确认 `CHANGE.md` 已按倒序补充本次版本的清晰条目。
 5. **README 预览与当前构建一致**。使用 `--preview docs/assets/preview.png` 离屏生成桌面图，展示一只普通应用宠物和一只 Coding Agent 宠物。
@@ -39,7 +39,7 @@
    - `BUILD_NUMBER="<integer>"`（递增整数，对应 `CFBundleVersion`）
 2. [`Sources/PawHerd/App/Updater.swift`](../Sources/PawHerd/App/Updater.swift)：
    - `AppVersion.current` 的兜底版本号字符串
-3. [`README.md`](../README.md) & [`README.en.md`](../README.en.md)：
+3. [`README.md`](../README.md)、[`README.zh-CN.md`](../README.zh-CN.md) & [`README.ja.md`](../README.ja.md)：
    - 顶部源码版本号，下载入口指向 GitHub Releases 列表
 4. [`CHANGE.md`](../CHANGE.md)：
    - 顶部新增 `[<version>] - YYYY-MM-DD` 发布说明
