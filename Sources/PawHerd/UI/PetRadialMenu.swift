@@ -4,6 +4,9 @@ enum PetRadialAction: Equatable {
     case poke
     case forceSleep
     case resetAuto
+    case letAllOut
+    case sleepAllInNest
+    case resetAllAuto
     case snowballPlay, splash, chaseLeaf, sunbathe
 }
 
@@ -109,6 +112,34 @@ enum PetRadialArtwork {
         "S": hex("34D399"),
     ]
 
+    /// 全员出来溜达：薄荷绿按钮 + 开门与向外箭头
+    static let letAllOutRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "KBBBBBKKKBBBBBBBK",
+        "KBBBBBKWWKBBBBBBK",
+        "KBBBBBKWWKBBBBBBK",
+        "KBBBBBKWWKBBBBBBK",
+        "KBBBBBKKKWKBBBBBK",
+        "KBBBBBBBBWWKBBBBK",
+        "KBBBBBWWWWWWKBBBK",
+        "KBBBBBBBBWWKBBBBK",
+        "KBBBBBKKKWKBBBBBK",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let letAllOutPalette: [Character: NSColor] = [
+        "K": hex("0B2E22"),
+        "B": hex("6EE7B7"),
+        "S": hex("34D399"),
+        "W": hex("F0FDF4"),
+    ]
+
     /// 雪球互动：冰蓝像素雪球与白色高光
     static let snowballRows: [String] = [
         "....KKKKKKKKK....",
@@ -164,6 +195,9 @@ enum PetRadialArtwork {
         case .poke: return pokeRows
         case .forceSleep: return sleepRows
         case .resetAuto: return autoRows
+        case .letAllOut: return letAllOutRows
+        case .sleepAllInNest: return sleepRows
+        case .resetAllAuto: return autoRows
         case .snowballPlay: return snowballRows
         case .splash: return splashRows
         case .chaseLeaf: return leafRows
@@ -176,7 +210,9 @@ enum PetRadialArtwork {
         switch action {
         case .poke: base = pokePalette
         case .forceSleep: base = sleepPalette
-        case .resetAuto: base = autoPalette
+        case .resetAuto, .resetAllAuto: base = autoPalette
+        case .letAllOut: base = letAllOutPalette
+        case .sleepAllInNest: base = sleepPalette
         case .snowballPlay, .splash: base = snowballPalette
         case .chaseLeaf: base = ["K": hex("543715"), "B": hex("DB8437"), "S": hex("99531A"), "W": hex("FFF2A3")]
         case .sunbathe: base = ["K": hex("714214"), "B": hex("FFBC3C"), "S": hex("E68C20"), "W": .white]

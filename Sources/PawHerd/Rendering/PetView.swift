@@ -338,10 +338,11 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         for pet in active where world.radialMenuPet !== pet {
             if let text = pet.bubble { items.append(bubbleItem(text, over: pet)) }
         }
-        if let pet = world.radialMenuPet, world.radialProgress > 0.02 {
-            items.append(DrawItem(bounds: radialMenuBounds(for: pet), artwork: .menu) { [weak self] ctx in
+        if world.radialMenuOpen, world.radialProgress > 0.02 {
+            let menuPet = world.radialMenuPet
+            items.append(DrawItem(bounds: radialMenuBounds(for: menuPet), artwork: .menu) { [weak self] ctx in
                 guard let self else { return }
-                self.drawRadialMenu(for: pet, ctx: ctx)
+                self.drawRadialMenu(for: menuPet, ctx: ctx)
             })
         }
         return items
@@ -860,10 +861,14 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
 
     // MARK: - 右键像素环形操作菜单绘制（无虚线、平时仅图标、悬停弹出短提示）
 
-    private func radialMenuBounds(for pet: Pet) -> CGRect {
-        let screen = world.screenContaining(CGPoint(x: pet.cx, y: pet.cy))
-        var bounds = radialBadgeLayout(for: pet, in: screen).rect.insetBy(dx: -3, dy: -3)
-        for button in world.radialButtons(for: pet) {
+    private func radialMenuBounds(for pet: Pet?) -> CGRect {
+        let center = pet.map { CGPoint(x: $0.cx, y: $0.cy) }
+            ?? CGPoint(x: world.nestPos.x + world.nestW / 2, y: world.nestPos.y + world.nestH / 2)
+        let screen = world.screenContaining(center)
+        let badge = pet.map { radialBadgeLayout(for: $0, in: screen) } ?? radialBadgeLayoutForNest(in: screen)
+        let buttons = pet.map { world.radialButtons(for: $0) } ?? world.nestRadialButtons()
+        var bounds = badge.rect.insetBy(dx: -3, dy: -3)
+        for button in buttons {
             bounds = bounds.union(button.rect.insetBy(dx: -6, dy: -6))
             if world.hoveredRadialAction == button.action {
                 bounds = bounds.union(radialTooltipLayout(button.title, for: button, in: screen).rect
@@ -873,19 +878,22 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         return bounds
     }
 
-    private func drawRadialMenu(for p: Pet, ctx: CGContext) {
+    private func drawRadialMenu(for p: Pet?, ctx: CGContext) {
         let alpha = min(1, world.radialProgress * 1.35)
-        let buttons = world.radialButtons(for: p)
-        let screen = world.screenContaining(CGPoint(x: p.cx, y: p.cy))
+        let center = p.map { CGPoint(x: $0.cx, y: $0.cy) }
+            ?? CGPoint(x: world.nestPos.x + world.nestW / 2, y: world.nestPos.y + world.nestH / 2)
+        let buttons = p.map { world.radialButtons(for: $0) } ?? world.nestRadialButtons()
+        let screen = world.screenContaining(center)
         let px = PetRadialArtwork.pixel
         let gridSpan = PetRadialArtwork.buttonSize
 
         ctx.saveGState()
         ctx.setAlpha(alpha)
 
-        // 1. 宠物头顶紧凑像素风铭牌（倒挂时放到底部）
+        // 1. 目标附近的紧凑像素风铭牌
         ctx.setShouldAntialias(true)
-        drawRadialBadge(radialBadgeLayout(for: p, in: screen))
+        let badge = p.map { radialBadgeLayout(for: $0, in: screen) } ?? radialBadgeLayoutForNest(in: screen)
+        drawRadialBadge(badge)
 
         // 2. 像素贴纸操作按钮（无虚线、无常驻底字）
         var hoveredButton: PetRadialButton?
@@ -956,6 +964,18 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         var ry = onCeiling ? (p.y - h - 6) : (p.top + (p.stage >= 3 ? 14 : 6))
         ry = min(max(screen.minY + 6, ry), screen.maxY - h - 6)
         return (str, CGRect(x: rx.rounded(), y: ry.rounded(), width: w, height: h))
+    }
+
+    private func radialBadgeLayoutForNest(in screen: CGRect) -> TextLayout {
+        let font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .bold)
+        let str = NSAttributedString(string: "小屋操作", attributes: [.font: font, .foregroundColor: NSColor.white])
+        let size = str.size()
+        let width = ceil(size.width) + 14
+        let height: CGFloat = 20
+        let centerX = world.nestPos.x + world.nestW / 2
+        let x = min(max(screen.minX + 6, centerX - width / 2), screen.maxX - width - 6)
+        let y = min(max(screen.minY + 6, world.nestPos.y + world.nestH + 6), screen.maxY - height - 6)
+        return (str, CGRect(x: x.rounded(), y: y.rounded(), width: width, height: height))
     }
 
     private func drawRadialBadge(_ layout: TextLayout) {

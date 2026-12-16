@@ -42,6 +42,11 @@ enum PreviewCommands {
             return true
         }
 
+        if let i = arguments.firstIndex(of: "--preview-nest-menu"), i + 1 < arguments.count {
+            runPreviewNestMenu(outputDirPath: arguments[i + 1])
+            return true
+        }
+
         if let i = arguments.firstIndex(of: "--preview"), i + 1 < arguments.count {
             runPreviewDesktop(outputPath: arguments[i + 1])
             return true
@@ -288,6 +293,51 @@ enum PreviewCommands {
         NSGraphicsContext.restoreGraphicsState()
         v.cacheDisplay(in: v.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: outputPath))
+    }
+
+    private static func runPreviewNestMenu(outputDirPath: String) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let size = CGSize(width: 560, height: 360)
+        let frame = CGRect(origin: .zero, size: size)
+        let world = PetWorld()
+        world.updateScreens([frame])
+        world.nestPos = CGPoint(x: size.width - world.nestW - 38, y: 12)
+        world.radialMenuNest = true
+        world.radialProgress = 1
+
+        let view = ScreenOverlayView(frame: frame, world: world, screenOrigin: .zero)
+        let outputDirectory = URL(fileURLWithPath: outputDirPath, isDirectory: true)
+        try? FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+
+        func savePreview(named name: String) {
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: Int(size.width),
+                pixelsHigh: Int(size.height),
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            )!
+            NSGraphicsContext.saveGraphicsState()
+            let context = NSGraphicsContext(bitmapImageRep: rep)!
+            NSGraphicsContext.current = context
+            hex("161922").setFill()
+            NSBezierPath(rect: CGRect(origin: .zero, size: size)).fill()
+            view.draw(view.bounds)
+            NSGraphicsContext.restoreGraphicsState()
+            try? rep.representation(using: .png, properties: [:])?.write(to: outputDirectory.appendingPathComponent(name))
+        }
+
+        savePreview(named: "cabin-radial-menu.png")
+        if let button = world.nestRadialButtons().first(where: { $0.action == .letAllOut }) {
+            world.updateHover(globalMouse: button.center)
+            savePreview(named: "cabin-radial-menu-hover.png")
+        }
     }
 
     private static func runPreviewGenes(outputPath: String) {

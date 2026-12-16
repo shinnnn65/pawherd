@@ -46,6 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         world.onNestArrival = { [weak self] in self?.rebuildMenu() }
         world.onOpenPetSpace = { [weak self] in self?.showMainWindow(.pets) }
         world.onOpenPetDexEncounters = { [weak self] in self?.showPetDexEncounters() }
+        world.onLetAllOut = { [weak self] in self?.letAllOut() }
+        world.onSleepAllInNest = { [weak self] in self?.sleepAllInNest() }
+        world.onResetAllAuto = { [weak self] in self?.resetAllAuto() }
         world.wildEncounterCount = rosterStore.wildEncounters.count
         world.wildEncounterAlertsEnabled = rosterStore.settings.wildEncounterAlertsEnabled
         world.maxDesktopPets = rosterStore.settings.maxDesktopPets
@@ -647,7 +650,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if event.type == .keyDown {
             guard event.keyCode == 53 else { return false }
             let hadPopover = menuBarPopover?.isShown == true
-            let hadRadialMenu = world.radialMenuPet != nil
+            let hadRadialMenu = world.radialMenuOpen
             menuBarPopover?.performClose(nil)
             menuBarPopover = nil
             if hadRadialMenu { world.closeRadialMenu() }
@@ -655,7 +658,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let location = NSEvent.mouseLocation
-        if world.radialMenuPet != nil, !world.isPointInRadialMenu(location) {
+        if world.radialMenuOpen, !world.isPointInRadialMenu(location) {
             world.closeRadialMenu()
         }
 

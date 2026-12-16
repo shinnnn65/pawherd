@@ -18,7 +18,8 @@
 | **鼠标悬停 / 拖拽** | 宠物 / 小窝 / 环形菜单 | PawHerd 在前台时，悬停桌面宠物显示张开的手掌，按住与拖拽时显示握住的手，松开时按落点更新；小窝与菜单按钮悬停时显示指向手势。PawHerd 在后台时保留系统光标 | `PetWorld+Input.swift` / `DesktopCursorOverlay` |
 | **鼠标轻抚（无按键）** | 宠物 | 累计摩擦距离 `>= 26pt`（折返额外 `+14`）触发摸头揉扁 + 5 种随机情绪反馈 | `PetWorld.updatePetting` |
 | **右键单击** | 宠物 | 展开无虚线像素贴纸环形菜单（2–4 按钮，边缘自适应，hover 显示短气泡，点外部/Esc 收起）；开启桌面天气氛围后按天气提供「踩水花」「追落叶」「晒太阳」或「打雪仗」，不提供「启动软件」 | `PetRadialMenu.swift` / `PetWorld.radialButtons` |
-| **单击 / 拖动** | 右下角小窝 | 单击将主窗口带到前台并打开宠物空间，有偶遇提示时打开图鉴的偶遇页。横向拖动可微调位置。 | `PetWorld.handleMouseDown/Up` / `MainWindowController.bringToFront` |
+| **右键单击** | 右下角小窝 | 展开与宠物一致的像素贴纸环形菜单，提供「全员出来溜达」「全员回屋睡觉」「全员恢复自动跟随」；悬停显示短气泡，点外部/Esc 收起 | `PetRadialMenu.swift` / `PetWorld.nestRadialButtons` |
+| **单击 / 拖动** | 右下角小窝 | 单击将主窗口带到前台并打开宠物空间，有偶遇提示时打开图鉴的偶遇页。拖动时可在多屏桌面自由移动，松开后受重力落到目标屏幕底边；指针位于显示器间隙时根据小窝与各屏幕的重叠面积选择目标屏，支持左右、上下及不同尺寸的屏幕布局。 | `PetWorld.handleMouseDown/Up` / `MainWindowController.bringToFront` |
 | **窗口移动（被动）** | 站立于窗口顶边的宠物 | 窗口上移顶到宠物时向上爬升（`climbWindow`）；窗口下移或抽走时重力下落 | `PetWorld.update` |
 | **多宠偶遇（被动）** | 地面行走宠物 | 相遇打招呼转身，或 `42%` 概率跳到对方头上叠叠乐（底层触发压扁 `compression`） | `PetWorld.checkMeet` |
 | **桌面天气（被动）** | 开启桌面天气氛围后，按天气和积累进度 | 雨天行走打滑、攀爬减速与偶发脱手；积雪后互投雪球或单宠抛球追逐；大风时迎风减速、顺风受推，强阵风偶发吹落攀爬宠物并缓降 | `PetWorld+Weather.swift` / `PetWorld+Movement.swift` |

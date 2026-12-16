@@ -283,8 +283,8 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         }
 
         // 6. Right-click radial menu
-        if let menuPet = world.radialMenuPet, world.radialProgress > 0.02 {
-            appendRadialMenu(for: menuPet, scale: scale)
+        if world.radialMenuOpen, world.radialProgress > 0.02 {
+            appendRadialMenu(for: world.radialMenuPet, scale: scale)
         }
     }
 
@@ -701,15 +701,17 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         ))
     }
 
-    private func appendRadialMenu(for p: Pet, scale: CGFloat) {
+    private func appendRadialMenu(for p: Pet?, scale: CGFloat) {
         let alpha = Float(min(1, world.radialProgress * 1.35))
-        let screen = world.screenContaining(CGPoint(x: p.cx, y: p.cy))
-        let buttons = world.radialButtons(for: p)
+        let center = p.map { CGPoint(x: $0.cx, y: $0.cy) }
+            ?? CGPoint(x: world.nestPos.x + world.nestW / 2, y: world.nestPos.y + world.nestH / 2)
+        let screen = world.screenContaining(center)
+        let buttons = p.map { world.radialButtons(for: $0) } ?? world.nestRadialButtons()
         let px = PetRadialArtwork.pixel
         let gridSpan = PetRadialArtwork.buttonSize
 
         // 1. Badge
-        let badgeText = "\(p.def.name) · Lv.\(p.level)"
+        let badgeText = p.map { "\($0.def.name) · Lv.\($0.level)" } ?? "小屋操作"
         let badgePad: CGFloat = 3
         let badgeCached: CachedTextImage?
         if let existing = textImages[.radialBadge(badgeText)] {
@@ -736,9 +738,16 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         if let badgeCached {
             let bw = badgeCached.logicalSize.width - badgePad * 2
             let bh = badgeCached.logicalSize.height - badgePad * 2
-            let onCeiling = p.surface == .ceiling || p.top > screen.maxY - 96
-            var brx = min(max(screen.minX + 6, p.cx - bw / 2), screen.maxX - bw - 6)
-            var bry = onCeiling ? (p.y - bh - 6) : (p.top + (p.stage >= 3 ? 14 : 6))
+            let badgeCenterX = center.x
+            let badgeY: CGFloat
+            if let p {
+                let onCeiling = p.surface == .ceiling || p.top > screen.maxY - 96
+                badgeY = onCeiling ? (p.y - bh - 6) : (p.top + (p.stage >= 3 ? 14 : 6))
+            } else {
+                badgeY = world.nestPos.y + world.nestH + 6
+            }
+            var brx = min(max(screen.minX + 6, badgeCenterX - bw / 2), screen.maxX - bw - 6)
+            var bry = badgeY
             bry = min(max(screen.minY + 6, bry), screen.maxY - bh - 6)
             brx = brx.rounded(); bry = bry.rounded()
             let dest = CGRect(

@@ -229,8 +229,8 @@ struct DesktopSceneBatcher {
         }
 
         // 6. Right-click radial menu
-        if let menuPet = world.radialMenuPet, world.radialProgress > 0.02 {
-            appendRadialMenu(for: menuPet, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
+        if world.radialMenuOpen, world.radialProgress > 0.02 {
+            appendRadialMenu(for: world.radialMenuPet, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
         }
 
         return spriteBatch.frameSignature ^ (uiBatch.frameSignature &* 0x9E37_79B9_7F4A_7C15)
@@ -596,7 +596,7 @@ struct DesktopSceneBatcher {
     }
 
     private mutating func appendRadialMenu(
-        for p: Pet,
+        for p: Pet?,
         world: PetWorld,
         screenOrigin: CGPoint,
         scale: CGFloat,
@@ -604,21 +604,29 @@ struct DesktopSceneBatcher {
         atlas: DesktopAtlasProvider
     ) {
         let alpha = Float(min(1, world.radialProgress * 1.35))
-        let screen = world.screenContaining(CGPoint(x: p.cx, y: p.cy))
-        let buttons = world.radialButtons(for: p)
+        let center = p.map { CGPoint(x: $0.cx, y: $0.cy) }
+            ?? CGPoint(x: world.nestPos.x + world.nestW / 2, y: world.nestPos.y + world.nestH / 2)
+        let screen = world.screenContaining(center)
+        let buttons = p.map { world.radialButtons(for: $0) } ?? world.nestRadialButtons()
         let px = PetRadialArtwork.pixel
         let gridSpan = PetRadialArtwork.buttonSize
 
         // 1. Badge
-        let badgeText = "\(p.def.name) · Lv.\(p.level)"
+        let badgeText = p.map { "\($0.def.name) · Lv.\($0.level)" } ?? "小屋操作"
         let measuredBadge = measuredText(kind: .radialBadge, text: badgeText, font: Self.badgeFont, color: NSColor.white)
         let badgeStr = measuredBadge.attributed
         let bSz = measuredBadge.size
         let bw = ceil(bSz.width) + 14
         let bh: CGFloat = 20
-        let onCeiling = p.surface == .ceiling || p.top > screen.maxY - 96
-        var brx = min(max(screen.minX + 6, p.cx - bw / 2), screen.maxX - bw - 6)
-        var bry = onCeiling ? (p.y - bh - 6) : (p.top + (p.stage >= 3 ? 14 : 6))
+        let badgeY: CGFloat
+        if let p {
+            let onCeiling = p.surface == .ceiling || p.top > screen.maxY - 96
+            badgeY = onCeiling ? (p.y - bh - 6) : (p.top + (p.stage >= 3 ? 14 : 6))
+        } else {
+            badgeY = world.nestPos.y + world.nestH + 6
+        }
+        var brx = min(max(screen.minX + 6, center.x - bw / 2), screen.maxX - bw - 6)
+        var bry = badgeY
         bry = min(max(screen.minY + 6, bry), screen.maxY - bh - 6)
         brx = brx.rounded(); bry = bry.rounded()
         let badgePad: CGFloat = 3

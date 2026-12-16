@@ -94,6 +94,33 @@ extension PetWorld {
         }
     }
 
+    func nestRadialButtons() -> [PetRadialButton] {
+        let items: [(PetRadialAction, String)] = [
+            (.letAllOut, "全员出来溜达"),
+            (.sleepAllInNest, "全员回屋睡觉"),
+            (.resetAllAuto, "全员恢复自动跟随"),
+        ]
+        let anchor = CGPoint(x: nestPos.x + nestW / 2, y: nestPos.y + nestH)
+        let screen = screenContaining(anchor)
+        let halfBtn = PetRadialArtwork.buttonSize / 2 + PetRadialArtwork.pixel
+        let targetRadius = max(nestW, nestH) * 0.5 + 48
+        let tNorm = min(1, max(0, radialProgress))
+        let radius = targetRadius * (1 - pow(1 - tNorm, 3))
+        let span = CGFloat(128) * .pi / 180
+
+        return items.enumerated().map { idx, item in
+            let ratio = CGFloat(idx) / CGFloat(items.count - 1)
+            let angle = .pi / 2 + (0.5 - ratio) * span
+            var cx = anchor.x + cos(angle) * radius
+            var cy = anchor.y + sin(angle) * radius
+            let pad = halfBtn + 6
+            cx = min(max(screen.minX + pad, cx), screen.maxX - pad)
+            cy = min(max(screen.minY + pad, cy), screen.maxY - pad)
+            let rect = CGRect(x: cx - halfBtn, y: cy - halfBtn, width: halfBtn * 2, height: halfBtn * 2)
+            return PetRadialButton(action: item.0, title: item.1, center: CGPoint(x: cx, y: cy), rect: rect)
+        }
+    }
+
     func openRadialMenu(for p: Pet) {
         nestExpanded = false
         if radialMenuPet === p {
@@ -101,6 +128,20 @@ extension PetWorld {
             return
         }
         radialMenuPet = p
+        radialMenuNest = false
+        radialProgress = 0.08
+        hoveredRadialAction = nil
+        pressedRadialAction = nil
+    }
+
+    func openNestRadialMenu() {
+        if radialMenuNest {
+            closeRadialMenu()
+            return
+        }
+        nestExpanded = false
+        radialMenuPet = nil
+        radialMenuNest = true
         radialProgress = 0.08
         hoveredRadialAction = nil
         pressedRadialAction = nil
@@ -108,20 +149,27 @@ extension PetWorld {
 
     func closeRadialMenu() {
         radialMenuPet = nil
+        radialMenuNest = false
         radialProgress = 0
         hoveredRadialAction = nil
         pressedRadialAction = nil
     }
 
     func isPointInRadialMenu(_ pt: CGPoint) -> Bool {
-        guard let p = radialMenuPet else { return false }
-        if p.rect.insetBy(dx: -8, dy: -8).contains(pt) { return true }
-        return radialButtons(for: p).contains { $0.rect.insetBy(dx: -4, dy: -4).contains(pt) }
+        if let p = radialMenuPet {
+            if p.rect.insetBy(dx: -8, dy: -8).contains(pt) { return true }
+            return radialButtons(for: p).contains { $0.rect.insetBy(dx: -4, dy: -4).contains(pt) }
+        }
+        guard radialMenuNest else { return false }
+        return nestHitRect.insetBy(dx: -8, dy: -8).contains(pt)
+            || nestRadialButtons().contains { $0.rect.insetBy(dx: -4, dy: -4).contains(pt) }
     }
 
     func handleRightMouseDown(globalPt pt: CGPoint) {
         updateHover(globalMouse: pt)
-        if let p = hoveredPet {
+        if hoveredNest {
+            openNestRadialMenu()
+        } else if let p = hoveredPet {
             openRadialMenu(for: p)
         } else {
             closeRadialMenu()
@@ -141,6 +189,22 @@ extension PetWorld {
             triggerWeatherPlay(action, for: p)
         case .snowballPlay:
             triggerManualSnowballPlay(for: p)
+        case .letAllOut, .sleepAllInNest, .resetAllAuto:
+            break
+        }
+    }
+
+    func performNestRadialAction(_ action: PetRadialAction) {
+        closeRadialMenu()
+        switch action {
+        case .letAllOut:
+            onLetAllOut?()
+        case .sleepAllInNest:
+            onSleepAllInNest?()
+        case .resetAllAuto:
+            onResetAllAuto?()
+        case .poke, .forceSleep, .resetAuto, .snowballPlay, .splash, .chaseLeaf, .sunbathe:
+            break
         }
     }
 
@@ -157,6 +221,11 @@ extension PetWorld {
 
         if let menuPet = radialMenuPet, radialProgress > 0.2 {
             if let btn = radialButtons(for: menuPet).first(where: { $0.rect.insetBy(dx: -3, dy: -3).contains(pt) }) {
+                hoveredRadialAction = btn.action
+                return
+            }
+        } else if radialMenuNest, radialProgress > 0.2 {
+            if let btn = nestRadialButtons().first(where: { $0.rect.insetBy(dx: -3, dy: -3).contains(pt) }) {
                 hoveredRadialAction = btn.action
                 return
             }
@@ -191,7 +260,7 @@ extension PetWorld {
     }
 
     func updatePetting(globalMouse pt: CGPoint) {
-        guard !isDragging, radialMenuPet == nil, !nestExpanded,
+        guard !isDragging, !radialMenuOpen, !nestExpanded,
               let prev = lastMousePos,
               let p = hoveredPet, p.grounded, p.petCooldown <= 0 else { return }
         let dx = pt.x - prev.x
@@ -444,11 +513,11 @@ extension PetWorld {
         updateHover(globalMouse: pt)
 
         // 0. 点击像素环形操作按钮
-        if radialMenuPet != nil, let action = hoveredRadialAction {
+        if radialMenuOpen, let action = hoveredRadialAction {
             pressedRadialAction = action
             return
         }
-        if radialMenuPet != nil {
+        if radialMenuOpen {
             closeRadialMenu()
         }
 
@@ -498,13 +567,16 @@ extension PetWorld {
         }
         if draggingNest {
             if !dragMoved && hypot(pt.x - downPoint.x, pt.y - downPoint.y) > 5 {
+                if nestFalling {
+                    nestDragOffset = CGPoint(x: pt.x - nestPos.x, y: pt.y - nestPos.y)
+                    nestFallTargetY = nil
+                    nestFallVelocity = 0
+                }
                 dragMoved = true
                 nestUserMoved = true
             }
             if dragMoved {
-                let s = screenContaining(pt)
-                nestPos.x = min(max(s.minX + 12, pt.x - nestDragOffset.x), s.maxX - nestW - 12)
-                nestPos.y = s.minY + 2
+                nestPos = CGPoint(x: pt.x - nestDragOffset.x, y: pt.y - nestDragOffset.y)
             }
             return
         }
@@ -530,13 +602,20 @@ extension PetWorld {
             updateHover(globalMouse: pt)
             if let menuPet = radialMenuPet, hoveredRadialAction == pressed {
                 performRadialAction(pressed, on: menuPet)
+            } else if radialMenuNest, hoveredRadialAction == pressed {
+                performNestRadialAction(pressed)
             }
             return
         }
 
         if draggingNest {
             draggingNest = false
-            if !dragMoved {
+            if dragMoved {
+                let proposedOrigin = CGPoint(x: pt.x - nestDragOffset.x, y: pt.y - nestDragOffset.y)
+                let draggedFrame = CGRect(origin: proposedOrigin, size: CGSize(width: nestW, height: nestH))
+                let screen = screenForNestDrop(cursor: pt, nestFrame: draggedFrame)
+                beginNestFall(from: proposedOrigin, on: screen)
+            } else {
                 if showsCabinEncounterAlert {
                     onOpenPetDexEncounters?()
                 } else {

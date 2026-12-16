@@ -123,6 +123,7 @@ final class PetWorld {
     var hoveredStackPet: Pet?
     var hoveredStackAction: StackAction = .none
     var radialMenuPet: Pet?
+    var radialMenuNest = false
     var radialProgress: CGFloat = 0
     var hoveredRadialAction: PetRadialAction?
     var pressedRadialAction: PetRadialAction?
@@ -130,6 +131,10 @@ final class PetWorld {
     var onNestArrival: (() -> Void)?
     var onOpenPetSpace: (() -> Void)?
     var onOpenPetDexEncounters: (() -> Void)?
+    var onLetAllOut: (() -> Void)?
+    var onSleepAllInNest: (() -> Void)?
+    var onResetAllAuto: (() -> Void)?
+    var radialMenuOpen: Bool { radialMenuPet != nil || radialMenuNest }
     var wildEncounterCount: Int = 0
     var wildEncounterAlertsEnabled: Bool = true
     var maxDesktopPets: Int? = EncounterSettings.defaultMaxDesktopPets
@@ -153,6 +158,9 @@ final class PetWorld {
     var nestUserMoved = false
     var draggingNest = false
     var nestDragOffset = CGPoint.zero
+    var nestFallTargetY: CGFloat?
+    var nestFallVelocity: CGFloat = 0
+    var nestFalling: Bool { nestFallTargetY != nil }
     var nestExpanded = false
     var expandProgress: CGFloat = 0
     var nestToast: String?
@@ -341,12 +349,12 @@ final class PetWorld {
     var desktopAnimationTier: DesktopAnimationTier {
         let radialAnimating = radialProgress > 0.001 && radialProgress < 0.999
         let expandAnimating = expandProgress > 0.001 && expandProgress < 0.999
-        if isDragging || radialAnimating || expandAnimating {
+        if isDragging || nestFalling || radialAnimating || expandAnimating {
             return .high
         }
 
         var hasAnyDesktopPet = false
-        var hasMediumMotion = radialMenuPet != nil || nestExpanded || hoveredNest || draggingNest || nestToast != nil
+        var hasMediumMotion = radialMenuOpen || nestExpanded || hoveredNest || draggingNest || nestToast != nil
 
         for p in pets where !p.inNest {
             hasAnyDesktopPet = true
@@ -386,9 +394,10 @@ final class PetWorld {
             || expandProgress > 0
             || radialProgress > 0
             || nestExpanded
-            || radialMenuPet != nil
+            || radialMenuOpen
             || hoveredNest
             || draggingNest
+            || nestFalling
             || nestToast != nil
     }
 
@@ -526,11 +535,12 @@ final class PetWorld {
         cachedWindowFrames = nil
         lastWindowQuery = -.infinity
         if !nestUserMoved, let primary = visibleScreens.first {
-            nestPos = CGPoint(x: primary.maxX - nestW - 28, y: primary.minY + 2)
+            placeNestAtBottom(proposedX: primary.maxX - nestW - 28, on: primary)
         } else {
-            let s = screenContaining(nestPos)
-            nestPos.x = min(max(s.minX + 12, nestPos.x), s.maxX - nestW - 12)
-            nestPos.y = s.minY + 2
+            let frame = CGRect(origin: nestPos, size: CGSize(width: nestW, height: nestH))
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            let screen = screenForNestDrop(cursor: center, nestFrame: frame)
+            placeNestAtBottom(proposedX: nestPos.x, on: screen)
         }
         // 防止显示器拔插后宠物悬在屏幕外
         for p in activePets where p.state != .drag {
@@ -550,6 +560,66 @@ final class PetWorld {
         return visibleScreens.min(by: { distToRect(pt, $0) < distToRect(pt, $1) })
             ?? visibleScreens.first
             ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    }
+
+    func screenForNestDrop(cursor: CGPoint, nestFrame: CGRect) -> CGRect {
+        if let screen = visibleScreens.first(where: { $0.contains(cursor) }) {
+            return screen
+        }
+
+        let overlaps = visibleScreens.map { screen -> (screen: CGRect, area: CGFloat) in
+            let intersection = screen.intersection(nestFrame)
+            return (screen, intersection.isNull ? 0 : max(0, intersection.width) * max(0, intersection.height))
+        }
+        if let greatestOverlap = overlaps.map(\.area).max(), greatestOverlap > 0 {
+            let candidates = overlaps.filter { $0.area == greatestOverlap }
+            return candidates.min { distToRect(cursor, $0.screen) < distToRect(cursor, $1.screen) }?.screen
+                ?? screenContaining(cursor)
+        }
+
+        return screenContaining(cursor)
+    }
+
+    func placeNestAtBottom(proposedX: CGFloat, on screen: CGRect) {
+        nestFallTargetY = nil
+        nestFallVelocity = 0
+        nestPos = CGPoint(x: clampedNestX(proposedX, on: screen), y: screen.minY + 2)
+    }
+
+    func beginNestFall(from origin: CGPoint, on screen: CGRect) {
+        let floorY = screen.minY + 2
+        nestPos.x = clampedNestX(origin.x, on: screen)
+        nestFallVelocity = 0
+        if origin.y > floorY {
+            nestPos.y = origin.y
+            nestFallTargetY = floorY
+        } else {
+            nestPos.y = floorY
+            nestFallTargetY = nil
+        }
+    }
+
+    private func clampedNestX(_ proposedX: CGFloat, on screen: CGRect) -> CGFloat {
+        let minX = screen.minX + 12
+        let maxX = screen.maxX - nestW - 12
+        guard maxX >= minX else { return screen.midX - nestW / 2 }
+        return min(max(proposedX, minX), maxX)
+    }
+
+    private func updateNestFall(dt: Double) {
+        guard !draggingNest, let targetY = nestFallTargetY else { return }
+        let step = CGFloat(min(max(dt, 0), 1.0 / 30.0))
+        guard step > 0 else { return }
+
+        nestFallVelocity = min(1_600, nestFallVelocity + gravity * step)
+        let nextY = nestPos.y - nestFallVelocity * step
+        if nextY <= targetY {
+            nestPos.y = targetY
+            nestFallTargetY = nil
+            nestFallVelocity = 0
+        } else {
+            nestPos.y = nextY
+        }
     }
 
     private func distToRect(_ pt: CGPoint, _ r: CGRect) -> CGFloat {
@@ -749,6 +819,7 @@ final class PetWorld {
 
     func tick(_ dt: Double) {
         t += dt
+        updateNestFall(dt: dt)
         updateAtmosphereVisualTransition()
         updateWeatherCycle()
         updateWeatherAccumulations(dt: dt)
@@ -777,7 +848,7 @@ final class PetWorld {
         if let menuPet = radialMenuPet, menuPet.inNest || menuPet.state == .returningToNest {
             closeRadialMenu()
         }
-        let targetRadial: CGFloat = radialMenuPet != nil ? 1 : 0
+        let targetRadial: CGFloat = radialMenuOpen ? 1 : 0
         radialProgress += (targetRadial - radialProgress) * min(1, CGFloat(dt) * 18)
         if abs(radialProgress - targetRadial) < 0.004 { radialProgress = targetRadial }
 
