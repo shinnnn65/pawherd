@@ -204,6 +204,9 @@ struct DesktopSceneBatcher {
         // 3. Active desktop pets (depth-sorted) + level 3+ crowns
         world.fillSortedActivePets(into: &activeScratch)
         for p in activeScratch {
+            if world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID && p.hideSeek.isConcealed {
+                continue
+            }
             let region = p.rect.insetBy(dx: -12, dy: -max(10, p.h * 0.14 + 10)).integral
             guard screen.intersects(region) else { continue }
             appendPet(p, world: world, screenOrigin: screenOrigin, scale: scale, atlas: atlas)
@@ -226,8 +229,17 @@ struct DesktopSceneBatcher {
             appendLaser(laser, screenOrigin: screenOrigin, atlas: atlas)
         }
 
+        // 5b. Hide-and-seek foreground covers (rendered above hidden pets)
+        let hideSnap = HideAndSeekRenderSnapshot(world: world, screen: screen)
+        if let hideSnap {
+            appendHideCovers(hideSnap, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
+        }
+
         // 6. Speech bubbles
         for p in activeScratch where world.radialMenuPet !== p {
+            if world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID && p.hideSeek.isConcealed {
+                continue
+            }
             if let text = p.bubble {
                 appendBubble(text, over: p, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
             }
@@ -236,6 +248,11 @@ struct DesktopSceneBatcher {
         // 7. Right-click radial menu
         if world.radialMenuOpen, world.radialProgress > 0.02 {
             appendRadialMenu(for: world.radialMenuPet, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
+        }
+
+        // 7b. Hide-and-seek HUD pill & summary card
+        if let hideSnap {
+            appendHideUI(hideSnap, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
         }
 
         // 8. Persistent exit button for active desktop toy
@@ -376,6 +393,10 @@ struct DesktopSceneBatcher {
         let snapshot = PetRenderSnapshot(pet: p, world: world, scale: scale, quantizeSleepBreath: true)
         let override: (Character) -> NSColor? = { $0 == "_" ? snapshot.cursorColor : nil }
 
+        let clipLocal = snapshot.visibleClipRect.map {
+            CGRect(x: $0.minX - screenOrigin.x, y: $0.minY - screenOrigin.y, width: $0.width, height: $0.height)
+        }
+
         if snapshot.snowballHitFlashOpacity > 0 {
             let auraRows = snapshot.makeSnowballHitAuraRows()
             let auraWidth = auraRows.map(\.count).max() ?? 0
@@ -397,11 +418,21 @@ struct DesktopSceneBatcher {
                     width: auraEntry.logicalSize.width * auraPx * snapshot.scaleX,
                     height: auraEntry.logicalSize.height * auraPx * snapshot.scaleY
                 )
-                spriteBatch.appendTexturedQuad(
-                    destRect: auraDest,
-                    uvRect: auraEntry.uvRect,
-                    tint: SIMD4<Float>(1, 1, 1, Float(snapshot.snowballHitFlashOpacity))
-                )
+                if let clipLocal {
+                    if let clipped = PetRenderSnapshot.clippedQuad(dest: auraDest, visibleClipLocal: clipLocal) {
+                        spriteBatch.appendTexturedQuad(
+                            destRect: clipped.dest,
+                            uvRect: clipped.remapTopDownUV(auraEntry.uvRect),
+                            tint: SIMD4<Float>(1, 1, 1, Float(snapshot.snowballHitFlashOpacity))
+                        )
+                    }
+                } else {
+                    spriteBatch.appendTexturedQuad(
+                        destRect: auraDest,
+                        uvRect: auraEntry.uvRect,
+                        tint: SIMD4<Float>(1, 1, 1, Float(snapshot.snowballHitFlashOpacity))
+                    )
+                }
             }
         }
 
@@ -421,7 +452,13 @@ struct DesktopSceneBatcher {
                 width: entry.logicalSize.width * snapshot.px * snapshot.scaleX,
                 height: entry.logicalSize.height * snapshot.px * snapshot.scaleY
             )
-            spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+            if let clipLocal {
+                if let clipped = PetRenderSnapshot.clippedQuad(dest: dest, visibleClipLocal: clipLocal) {
+                    spriteBatch.appendTexturedQuad(destRect: clipped.dest, uvRect: clipped.remapTopDownUV(entry.uvRect))
+                }
+            } else {
+                spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+            }
         }
 
         if let crownOrigin = snapshot.crownOrigin,
@@ -922,6 +959,149 @@ struct DesktopSceneBatcher {
                 height: entry.logicalSize.height
             )
             uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+        }
+    }
+
+    private mutating func appendHideCovers(
+        _ snap: HideAndSeekRenderSnapshot,
+        world: PetWorld,
+        screenOrigin: CGPoint,
+        scale: CGFloat,
+        scaleKey: Int,
+        atlas: DesktopAtlasProvider
+    ) {
+        for cover in snap.covers {
+            let shake = cover.rustleTimer > 0 ? CGFloat(sin(world.t * 50) * 1.8) : 0
+            let ox = cover.surface.isWall ? cover.origin.x : cover.origin.x + shake
+            let oy = cover.surface.isWall ? cover.origin.y + shake : cover.origin.y
+            if let entry = atlas.spriteLookup(
+                .hideBorderSegment(surface: cover.surface, style: cover.style, cols: cover.cols, depthCols: cover.depthCols, phaseOffset: cover.phaseOffset, isChristmas: cover.isChristmas, leftTaper: cover.leftTaper, rightTaper: cover.rightTaper),
+                {
+                    HideAndSeekArtwork.continuousBorderRows(
+                        surface: cover.surface,
+                        style: cover.style,
+                        cols: cover.cols,
+                        depthCols: cover.depthCols,
+                        phaseOffset: cover.phaseOffset,
+                        isChristmas: cover.isChristmas,
+                        leftTaper: cover.leftTaper,
+                        rightTaper: cover.rightTaper
+                    )
+                },
+                { HideAndSeekArtwork.continuousBorderPalette(style: cover.style, isChristmas: cover.isChristmas) },
+                false,
+                { .white },
+                false,
+                0,
+                nil
+            ) {
+                let dest = CGRect(
+                    x: ox - screenOrigin.x - entry.padding * cover.pixel,
+                    y: oy - screenOrigin.y - entry.padding * cover.pixel,
+                    width: entry.logicalSize.width * cover.pixel,
+                    height: entry.logicalSize.height * cover.pixel
+                )
+                spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+            }
+
+            if cover.emptyTagTimer > 0 {
+                let pad: CGFloat = 2
+                let str = NSAttributedString(string: "空的~", attributes: [.font: Self.tagFont, .foregroundColor: NSColor.white])
+                let sSz = str.size()
+                let box = CGSize(width: ceil(sSz.width) + 12 + pad * 2, height: 18 + pad * 2)
+                if let entry = atlas.uiLookup(.hideEmptyTag(scale: scaleKey), box, scale, { ctx in
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                    let r = CGRect(x: pad, y: pad, width: box.width - pad * 2, height: 18)
+                    let p = NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5)
+                    Self.tagBgColor.setFill(); p.fill()
+                    NSColor.white.withAlphaComponent(0.6).setStroke(); p.lineWidth = 1; p.stroke()
+                    str.draw(at: CGPoint(x: r.minX + 6, y: r.minY + (r.height - sSz.height) / 2))
+                    NSGraphicsContext.restoreGraphicsState()
+                }) {
+                    let tagOrigin = HideAndSeekArtwork.emptyTagOrigin(for: cover, tagSize: entry.logicalSize)
+                    let dest = CGRect(
+                        x: tagOrigin.x - screenOrigin.x,
+                        y: tagOrigin.y - screenOrigin.y,
+                        width: entry.logicalSize.width,
+                        height: entry.logicalSize.height
+                    )
+                    uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect, tint: SIMD4<Float>(1, 1, 1, Float(min(1, cover.emptyTagTimer * 1.5))))
+                }
+            }
+        }
+    }
+
+    private mutating func appendHideUI(
+        _ snap: HideAndSeekRenderSnapshot,
+        world: PetWorld,
+        screenOrigin: CGPoint,
+        scale: CGFloat,
+        scaleKey: Int,
+        atlas: DesktopAtlasProvider
+    ) {
+        let hudPad: CGFloat = 3
+        let hudBox = CGSize(width: snap.hudRect.width + hudPad * 2, height: snap.hudRect.height + hudPad * 2)
+        let hudStr = NSAttributedString(string: snap.hudText, attributes: [.font: Self.badgeFont, .foregroundColor: Self.tagTextColor])
+        let hudSz = hudStr.size()
+        if let entry = atlas.uiLookup(.hideHud(text: snap.hudText, scale: scaleKey), hudBox, scale, { ctx in
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            let r = CGRect(x: hudPad, y: hudPad, width: snap.hudRect.width, height: snap.hudRect.height)
+            let outer = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: 8, yRadius: 8)
+            NSColor.white.withAlphaComponent(0.9).setFill(); outer.fill()
+            let bg = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
+            Self.radialBadgeStrokeColor.setFill(); bg.fill()
+            hex("A855F7").setStroke(); bg.lineWidth = 1.5; bg.stroke()
+            hudStr.draw(at: CGPoint(x: r.minX + max(8, (r.width - hudSz.width) / 2), y: r.minY + (r.height - hudSz.height) / 2))
+            NSGraphicsContext.restoreGraphicsState()
+        }) {
+            let dest = CGRect(
+                x: snap.hudRect.minX - screenOrigin.x - hudPad,
+                y: snap.hudRect.minY - screenOrigin.y - hudPad,
+                width: entry.logicalSize.width,
+                height: entry.logicalSize.height
+            )
+            uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+        }
+
+        if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
+            let hoverCode = world.hoveredHideSummaryAction == .playAgain ? 1 : (world.hoveredHideSummaryAction == .exit ? 2 : 0)
+            let pressCode = world.pressedHideSummaryAction == .playAgain ? 1 : (world.pressedHideSummaryAction == .exit ? 2 : 0)
+            let badgeLine = snap.summaryBadgeLine ?? ""
+            let cardPad: CGFloat = 4
+            let cardBox = CGSize(width: card.width + cardPad * 2, height: card.height + cardPad * 2)
+            let key = MetalEngine.UIAtlasKey.hideSummaryCard(
+                title: snap.summaryTitle,
+                detail: snap.summaryDetail,
+                badge: badgeLine,
+                hovered: hoverCode,
+                pressed: pressCode,
+                width: Int(card.width),
+                scale: scaleKey
+            )
+            if let entry = atlas.uiLookup(key, cardBox, scale, { ctx in
+                SpriteLayerOverlayView.drawHideSummaryCard(
+                    ctx: ctx,
+                    boxOrigin: CGPoint(x: cardPad, y: cardPad),
+                    card: card,
+                    playRect: playRect,
+                    exitRect: exitRect,
+                    title: snap.summaryTitle,
+                    detail: snap.summaryDetail,
+                    badgeLine: badgeLine,
+                    hoverCode: hoverCode,
+                    pressCode: pressCode
+                )
+            }) {
+                let dest = CGRect(
+                    x: card.minX - screenOrigin.x - cardPad,
+                    y: card.minY - screenOrigin.y - cardPad,
+                    width: entry.logicalSize.width,
+                    height: entry.logicalSize.height
+                )
+                uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+            }
         }
     }
 }

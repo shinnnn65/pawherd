@@ -145,7 +145,7 @@ final class LaserToyTests: XCTestCase {
         XCTAssertEqual(world.nestRadialSubmenu, .toyBox)
 
         let toyButtons = world.nestRadialButtons()
-        XCTAssertEqual(toyButtons.map(\.action), [.radialBack, .laserPointer])
+        XCTAssertEqual(toyButtons.map(\.action), [.radialBack, .laserPointer, .hideAndSeek])
 
         for _ in 0..<8 { world.tick(1.0 / 30) }
         let laserBtn = try XCTUnwrap(world.nestRadialButtons().first { $0.action == .laserPointer })

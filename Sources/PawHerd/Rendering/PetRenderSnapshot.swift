@@ -83,6 +83,7 @@ struct PetRenderSnapshot {
     let crownOrigin: CGPoint?
     let badgeLayout: PixelGeneSynthesizer.FloatingBadgeLayout?
     let snowballHitFlashOpacity: CGFloat
+    let visibleClipRect: CGRect?
     let spriteKey: PetSpriteKey
     let atlasKey: MetalEngine.AtlasPetKey
 
@@ -168,11 +169,19 @@ struct PetRenderSnapshot {
         self.scaleX = scaleX
         self.scaleY = scaleY
         self.px = p.px
-        self.crownOrigin = p.stage >= 3 && surface == .floor
+        let hideConcealed = world.isHideAndSeekActive
+            && p.hideSeek.sessionID == world.hideSeekSessionID
+            && p.hideSeek.phase != .none
+            && p.hideSeek.phase != .caught
+            && p.hideSeek.phase != .escaped
+        self.crownOrigin = (!hideConcealed && p.stage >= 3 && surface == .floor)
             ? CGPoint(x: p.cx - 2.5 * p.px * 0.6, y: p.y + p.h * restScale + 2)
             : nil
-        self.badgeLayout = PixelGeneSynthesizer.floatingBadgeLayout(for: p, restScale: restScale, time: world.t)
+        self.badgeLayout = hideConcealed ? nil : PixelGeneSynthesizer.floatingBadgeLayout(for: p, restScale: restScale, time: world.t)
         self.snowballHitFlashOpacity = min(1, max(0, CGFloat(p.weather.snowballHitTimer / PetWeatherState.hitDuration)))
+        self.visibleClipRect = (world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID)
+            ? p.hideSeek.visibleClipRect
+            : nil
         var gaze = p.gaze.offset
         if eyesClosed || !expression.tracksGaze { gaze = EyeOffset() }
         // Weather artwork is mirrored after the face is drawn.
@@ -289,6 +298,48 @@ struct PetRenderSnapshot {
             }
         }
         return aura.map { String($0) }
+    }
+
+    struct ClippedQuadResult: Equatable {
+        let dest: CGRect
+        let uMin: CGFloat
+        let uWidth: CGFloat
+        let yBottom: CGFloat
+        let yTop: CGFloat
+        let vHeight: CGFloat
+
+        var contentsRect: CGRect {
+            CGRect(x: uMin, y: yBottom, width: uWidth, height: vHeight)
+        }
+
+        func remapTopDownUV(_ uv: SIMD4<Float>) -> SIMD4<Float> {
+            SIMD4<Float>(
+                uv.x + Float(uMin) * uv.z,
+                uv.y + Float(1.0 - yTop) * uv.w,
+                Float(uWidth) * uv.z,
+                Float(vHeight) * uv.w
+            )
+        }
+    }
+
+    /// Crops a sprite quad to a local visible occlusion rectangle and computes both CALayer and top-down Metal UV slices.
+    static func clippedQuad(dest: CGRect, visibleClipLocal: CGRect) -> ClippedQuadResult? {
+        guard dest.width > 0, dest.height > 0 else { return nil }
+        let cropped = dest.intersection(visibleClipLocal)
+        guard !cropped.isNull, cropped.width > 0.5, cropped.height > 0.5 else { return nil }
+        let uMin = (cropped.minX - dest.minX) / dest.width
+        let uWidth = cropped.width / dest.width
+        let yBottom = (cropped.minY - dest.minY) / dest.height
+        let yTop = (cropped.maxY - dest.minY) / dest.height
+        let vHeight = cropped.height / dest.height
+        return ClippedQuadResult(
+            dest: cropped,
+            uMin: uMin,
+            uWidth: uWidth,
+            yBottom: yBottom,
+            yTop: yTop,
+            vHeight: vHeight
+        )
     }
 }
 

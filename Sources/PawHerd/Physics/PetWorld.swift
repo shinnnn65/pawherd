@@ -1,7 +1,7 @@
 import AppKit
 
 enum StackAction { case none, playOnly, launchApp }
-enum ActiveDesktopToy: Equatable { case laserPointer }
+enum ActiveDesktopToy: Equatable { case laserPointer, hideAndSeek }
 enum NestRadialSubmenu: Equatable { case root, toyBox }
 
 struct EdgeAttachment {
@@ -77,6 +77,7 @@ final class PetWorld {
 
     var pets: [Pet] = []
     var visibleScreens: [CGRect] = []
+    var screenDockEdges: [BorderSurface?] = []
     var windows: [Int: WindowOutline] = [:]
     let windowFrames: (() -> WindowFrames?)?
     let windowQueryQueue = DispatchQueue(label: "pawherd.windows", qos: .userInitiated)
@@ -134,8 +135,32 @@ final class PetWorld {
     var pressedExitToyButton = false
     var activeToy: ActiveDesktopToy?
     var isLaserActive: Bool { activeToy == .laserPointer }
+    var isHideAndSeekActive: Bool { activeToy == .hideAndSeek }
+    var hasActiveToy: Bool { activeToy != nil }
     var desktopProps: [DesktopProp] = []
     var recentEvents: [WorldEvent] = []
+    var miniGameRecords: MiniGameRecordStore?
+    var hideSeekSessionID = 0
+    var hideSeekPhase: HideAndSeekPhase = .idle
+    var hideSeekDifficulty: HideAndSeekDifficulty = .standard
+    var hideSeekTimer: Double = 0
+    var hideSeekSeekElapsed: Double = 0
+    var hideSeekClicks = 0
+    var hideSeekHits = 0
+    var hideSeekCombo = 0
+    var hideSeekMaxCombo = 0
+    var hideSeekLastCatchElapsed: Double = -10
+    var hideSeekWindowFlushCatches = 0
+    var hideSeekDecoyRustleTimer: Double = 2.5
+    var hideSeekCovers: [HideCoverProp] = []
+    var hideSeekLastRecord: HideAndSeekRoundRecord?
+    var hideSeekNewBadges: [HideAndSeekBadge] = []
+    var hoveredHideCoverID: String?
+    var hoveredHideSummaryCard = false
+    var hoveredHideSummaryAction: HideSummaryAction?
+    var pressedHideSummaryAction: HideSummaryAction?
+    var onHideAndSeekRecordSaved: (() -> Void)?
+    var onOpenGamesTab: (() -> Void)?
     var laserSessionID = 0
     var laserPersistentQuota = 1
     var laserElapsed: Double = 0
@@ -372,7 +397,7 @@ final class PetWorld {
     var desktopAnimationTier: DesktopAnimationTier {
         let radialAnimating = radialProgress > 0.001 && radialProgress < 0.999
         let expandAnimating = expandProgress > 0.001 && expandProgress < 0.999
-        if isDragging || nestFalling || radialAnimating || expandAnimating || isLaserActive {
+        if isDragging || nestFalling || radialAnimating || expandAnimating || isLaserActive || isHideAndSeekActive {
             return .high
         }
 
@@ -423,6 +448,7 @@ final class PetWorld {
             || nestFalling
             || nestToast != nil
             || isLaserActive
+            || isHideAndSeekActive
     }
 
     func occludingWindowRects(intersecting screen: CGRect) -> [DesktopAtmosphere.WindowOccluder] {
@@ -553,8 +579,13 @@ final class PetWorld {
 
     // MARK: - 屏幕布局同步
 
-    func updateScreens(_ screens: [CGRect]) {
+    func updateScreens(_ screens: [CGRect], dockEdges: [BorderSurface?]? = nil) {
         visibleScreens = screens.isEmpty ? [CGRect(x: 0, y: 0, width: 1440, height: 900)] : screens
+        if let dockEdges, dockEdges.count == visibleScreens.count {
+            screenDockEdges = dockEdges
+        } else {
+            screenDockEdges = Array(repeating: nil, count: visibleScreens.count)
+        }
         screenLayoutRevision += 1
         cachedWindowFrames = nil
         lastWindowQuery = -.infinity
@@ -898,6 +929,7 @@ final class PetWorld {
         }
         updateSnowballPlay(dt: dt, active: active)
         updateLaserPointer(dt: dt, active: active)
+        updateHideAndSeek(dt: dt, active: active)
 
         let fdt = CGFloat(dt)
         for p in active {
@@ -1031,6 +1063,9 @@ final class PetWorld {
         if (p.isBeingPetted || p.isFainting), !hasStackPassenger { return }
         if dragPet === p, !dragMoved, !hasStackPassenger { return }
         if p.laser.pileupTimer > 0 && p.state != .fall { return }
+        if isHideAndSeekActive && p.hideSeek.phase != .none && p.hideSeek.phase != .caught && p.hideSeek.phase != .escaped {
+            return
+        }
 
         switch p.state {
         case .drag:
@@ -1195,7 +1230,9 @@ final class PetWorld {
                 p.sleepZzzTimer = .random(in: 0.9...1.5)
             }
         case .idle:
-            if p.bubble == nil && !(isLaserActive && p.laser.interested) {
+            let hideSilenced = isHideAndSeekActive && p.hideSeek.sessionID == hideSeekSessionID
+                && p.hideSeek.phase != .none && p.hideSeek.phase != .caught && p.hideSeek.phase != .escaped
+            if p.bubble == nil && !(isLaserActive && p.laser.interested) && !hideSilenced {
                 if p.activity == .work && chance(0.16, dt: dt) {
                     p.say(pickRandom(workLines))
                 } else if p.hunger == .skinny && chance(0.06, dt: dt) {

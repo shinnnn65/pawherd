@@ -56,6 +56,8 @@ extension Pet {
         if isFainting || pokeSpinTimer > 0 || laser.pileupTimer > 0 { return .dizzy }
         if isBeingPetted { return petHoldDuration < 0.18 ? .happy : .content }
         if let weatherFrame { return weatherFrame.expression }
+        if hideSeek.phase == .flushedPanic { return .surprised }
+        if hideSeek.phase == .peeking { return .focused }
         if laser.catchExciteTimer > 0 {
             return (laser.catchSurprisePhase && laser.catchExciteTimer < 0.24) ? .surprised : .happy
         }

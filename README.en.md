@@ -6,7 +6,7 @@
   <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="CHANGE.md">Changelog</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>Download</strong></a>
 </p>
 
-<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.2.6</p>
+<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.2.7</p>
 
 ![PawHerd desktop preview with two pixel companions beside their cabin](docs/assets/preview.png)
 

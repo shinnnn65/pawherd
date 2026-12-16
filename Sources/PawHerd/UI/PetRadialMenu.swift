@@ -6,6 +6,7 @@ enum PetRadialAction: Equatable {
     case resetAuto
     case toyBox
     case laserPointer
+    case hideAndSeek
     case radialBack
     case exitToy
     case letAllOut
@@ -251,6 +252,35 @@ enum PetRadialArtwork {
         "R": hex("FF3B5C"),
     ]
 
+    /// 窗口捉迷藏：亮紫像素按钮 + 探头尖耳与窥视眼睛
+    static let hideSeekRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBKBBBKBBBBK.",
+        "KBBBBKPKBPKBBBBBK",
+        "KBBBBKPPPPPBBBBBK",
+        "KBBBKPPPPPPPKBBBK",
+        "KBBKPPWWKWWPPKBBK",
+        "KBBKPPWKPKWPPKBBK",
+        "KBBBKKKKKKKKKBBBK",
+        "KBBBWWWWWWWWWKBBK",
+        "KBBBWWWWWWWWWKBBK",
+        "KBBBBKKKKKKKBBBBK",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let hideSeekPalette: [Character: NSColor] = [
+        "K": hex("2E1065"),
+        "B": hex("8B5CF6"),
+        "S": hex("6D28D9"),
+        "P": hex("FDE047"),
+        "W": hex("F8FAFC"),
+    ]
+
     /// 返回上一级：蓝灰按钮 + 向左像素箭头
     static let radialBackRows: [String] = [
         "....KKKKKKKKK....",
@@ -314,6 +344,7 @@ enum PetRadialArtwork {
         case .resetAuto: return autoRows
         case .toyBox: return toyBoxRows
         case .laserPointer: return laserPointerRows
+        case .hideAndSeek: return hideSeekRows
         case .radialBack: return radialBackRows
         case .exitToy: return exitToyRows
         case .letAllOut: return letAllOutRows
@@ -334,6 +365,7 @@ enum PetRadialArtwork {
         case .resetAuto, .resetAllAuto: base = autoPalette
         case .toyBox: base = toyBoxPalette
         case .laserPointer: base = laserPointerPalette
+        case .hideAndSeek: base = hideSeekPalette
         case .radialBack: base = radialBackPalette
         case .exitToy: base = exitToyPalette
         case .letAllOut: base = letAllOutPalette

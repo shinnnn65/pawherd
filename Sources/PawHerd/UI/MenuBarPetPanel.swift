@@ -7,6 +7,8 @@ enum MenuBarPetAction {
     case resetAllAuto
     case respawnAll
     case toggleLaserPointer
+    case toggleHideAndSeek
+    case showGames
 }
 
 /// Pixel themed quick actions shown by a left click on the menu bar icon.
@@ -18,6 +20,7 @@ final class MenuBarPetPanelViewController: NSViewController {
 
     private let hasResetAutoAction: Bool
     private let isLaserActive: Bool
+    private let isHideAndSeekActive: Bool
     private var currentPage: Page
     private let onAction: (MenuBarPetAction) -> Void
     var onSizeChanged: ((NSSize) -> Void)?
@@ -28,11 +31,13 @@ final class MenuBarPetPanelViewController: NSViewController {
     init(
         hasResetAutoAction: Bool,
         isLaserActive: Bool = false,
+        isHideAndSeekActive: Bool = false,
         initialPage: Page = .main,
         onAction: @escaping (MenuBarPetAction) -> Void
     ) {
         self.hasResetAutoAction = hasResetAutoAction
         self.isLaserActive = isLaserActive
+        self.isHideAndSeekActive = isHideAndSeekActive
         self.currentPage = initialPage
         self.onAction = onAction
         super.init(nibName: nil, bundle: nil)
@@ -84,8 +89,12 @@ final class MenuBarPetPanelViewController: NSViewController {
             if isLaserActive {
                 addAction("退出红点激光笔", action: .toggleLaserPointer, style: .primary, to: stack)
             }
+            if isHideAndSeekActive {
+                addAction("退出窗口捉迷藏", action: .toggleHideAndSeek, style: .primary, to: stack)
+            }
             addAction("宠物图鉴…", action: .showPetDex, style: .mint, to: stack)
             addNavigationButton("玩具箱…", style: .primary, selector: #selector(openToyBoxPage), to: stack)
+            addAction("游戏战绩…", action: .showGames, style: .secondary, to: stack)
             addSeparator(to: stack)
             addAction("全员出来溜达", action: .letAllOut, style: .primary, to: stack)
             addAction("全员回屋睡觉", action: .sleepAllInNest, style: .secondary, to: stack)
@@ -110,6 +119,10 @@ final class MenuBarPetPanelViewController: NSViewController {
             addSeparator(to: stack)
             addAction(isLaserActive ? "退出红点激光笔" : "红点激光笔",
                       action: .toggleLaserPointer, style: .primary, to: stack)
+            addAction(isHideAndSeekActive ? "退出窗口捉迷藏" : "窗口捉迷藏",
+                      action: .toggleHideAndSeek, style: .mint, to: stack)
+            addSeparator(to: stack)
+            addAction("游戏战绩与排行…", action: .showGames, style: .secondary, to: stack)
         }
 
         view.layoutSubtreeIfNeeded()

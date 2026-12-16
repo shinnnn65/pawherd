@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let scanner = AgentScanner()
     let usageTracker = AppUsageTracker()
     let rosterStore = PetRosterStore()
+    let miniGameRecords = MiniGameRecordStore()
     let scanQueue = DispatchQueue(label: "pawherd.scan", qos: .utility)
     var lastTick = CACurrentMediaTime()
     var runtimeCheckTimer = 0.0
@@ -52,6 +53,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         world.wildEncounterCount = rosterStore.wildEncounters.count
         world.wildEncounterAlertsEnabled = rosterStore.settings.wildEncounterAlertsEnabled
         world.maxDesktopPets = rosterStore.settings.maxDesktopPets
+        world.miniGameRecords = miniGameRecords
+        world.onHideAndSeekRecordSaved = { [weak self] in
+            self?.mainWindow?.reloadGames()
+        }
+        world.onOpenGamesTab = { [weak self] in
+            self?.showGames()
+        }
         rebuildScreenPanels()
 
         // 监听显示器插拔、分辨率或排列变化，自动重建多屏穿透图层
@@ -77,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
             self?.systemSleeping = true
-            self?.world.stopLaserPointer()
+            self?.world.stopActiveToy()
             self?.desktopCursorOverlay.restoreSystemCursor()
             self?.displayClock?.setPace(.paused)
         })
@@ -162,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let globalDismissMonitor { NSEvent.removeMonitor(globalDismissMonitor) }
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         desktopCursorOverlay.restoreSystemCursor()
-        world.stopLaserPointer()
+        world.stopActiveToy()
         let wsNC = NSWorkspace.shared.notificationCenter
         for obs in workspaceObservers { wsNC.removeObserver(obs) }
         workspaceObservers.removeAll()
@@ -218,7 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlayViews.removeAll()
 
         let screens = NSScreen.screens
-        world.updateScreens(screens.map { $0.visibleFrame })
+        let dockEdges = screens.map { Self.detectDockEdge(for: $0) }
+        world.updateScreens(screens.map { $0.visibleFrame }, dockEdges: dockEdges)
 
         for s in screens {
             let f = s.frame
@@ -241,6 +250,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             overlayViews.append(v)
         }
         desktopCursorOverlay.rebuild(screens: screens)
+    }
+
+    private static func detectDockEdge(for screen: NSScreen) -> BorderSurface? {
+        let f = screen.frame
+        let v = screen.visibleFrame
+        let bottomInset = v.minY - f.minY
+        let leftInset = v.minX - f.minX
+        let rightInset = f.maxX - v.maxX
+        let threshold: CGFloat = 28
+        if bottomInset >= threshold && bottomInset >= leftInset && bottomInset >= rightInset {
+            return .floor
+        }
+        if leftInset >= threshold && leftInset >= rightInset {
+            return .leftWall
+        }
+        if rightInset >= threshold {
+            return .rightWall
+        }
+        if let raw = UserDefaults(suiteName: "com.apple.dock")?.string(forKey: "orientation") {
+            switch raw {
+            case "left": return .leftWall
+            case "right": return .rightWall
+            case "bottom": return .floor
+            default: break
+            }
+        }
+        return .floor
     }
 
     @objc func screensChanged() {
@@ -617,6 +653,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func makeSystemMenu() -> NSMenu {
         let menu = NSMenu(title: "PawHerd")
         menu.addItem(withTitle: "宠物空间…", action: #selector(showPetSpace), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "游戏战绩…", action: #selector(showGames), keyEquivalent: "").target = self
         menu.addItem(.separator())
 
         let version = menu.addItem(withTitle: "版本 \(AppVersion.current)", action: nil, keyEquivalent: "")
@@ -650,15 +687,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 收起点击点以外的弹出内容。返回值表示 Esc 是否关闭了内容。
     private func dismissTransientSurfaces(for event: NSEvent) -> Bool {
         if event.type == .keyDown {
+            if (event.keyCode == 36 || event.keyCode == 76),
+               world.isHideAndSeekActive, world.hideSeekPhase == .summary {
+                world.startHideAndSeek()
+                return true
+            }
             guard event.keyCode == 53 else { return false }
             let hadPopover = menuBarPopover?.isShown == true
             let hadRadialMenu = world.radialMenuOpen
-            let hadLaser = world.isLaserActive
+            let hadToy = world.hasActiveToy
             menuBarPopover?.performClose(nil)
             menuBarPopover = nil
             if hadRadialMenu { world.closeRadialMenu() }
-            if hadLaser { world.stopLaserPointer() }
-            return hadPopover || hadRadialMenu || hadLaser
+            if hadToy { world.stopActiveToy() }
+            return hadPopover || hadRadialMenu || hadToy
         }
 
         let location = NSEvent.mouseLocation
@@ -693,7 +735,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.animates = true
         let vc = MenuBarPetPanelViewController(
             hasResetAutoAction: world.pets.contains(where: { $0.mode != .auto }),
-            isLaserActive: world.isLaserActive
+            isLaserActive: world.isLaserActive,
+            isHideAndSeekActive: world.isHideAndSeekActive
         ) { [weak self] action in
             self?.menuBarPopover?.performClose(nil)
             self?.menuBarPopover = nil
@@ -721,6 +764,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             respawnAll()
         case .toggleLaserPointer:
             world.toggleLaserPointer()
+        case .toggleHideAndSeek:
+            world.toggleHideAndSeek()
+        case .showGames:
+            showGames()
         }
     }
 
@@ -767,6 +814,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func respawnAll() { world.activePets.forEach { world.spawnOnDesktop($0) } }
     @objc func showPetSpace() { showMainWindow(.pets) }
     @objc func showPetDex() { showMainWindow(.dex) }
+    @objc func showGames() { showMainWindow(.games) }
     @objc func showSettings() { showMainWindow(.settings) }
     @objc private func checkForUpdates() { AutoUpdater.shared.checkForUpdates(silent: false) }
     @objc func quit() { NSApp.terminate(nil) }
@@ -778,8 +826,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func ensureMainWindow() {
         if mainWindow == nil {
-            let controller = MainWindowController(world: world, rosterStore: rosterStore) { [weak self] completion in
+            let controller = MainWindowController(
+                world: world,
+                rosterStore: rosterStore,
+                miniGameRecords: miniGameRecords
+            ) { [weak self] completion in
                 self?.refreshStats(initial: false, completion: completion)
+            }
+            controller.onStartHideAndSeek = { [weak self] in
+                self?.mainWindow?.window?.orderOut(nil)
+                self?.world.startHideAndSeek()
             }
             controller.onCaptureEncounter = { [weak self] enc in
                 self?.captureWildEncounter(enc)

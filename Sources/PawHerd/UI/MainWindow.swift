@@ -2,12 +2,13 @@ import AppKit
 
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     enum Page: Int, CaseIterable {
-        case pets, dex, settings
+        case pets, dex, games, settings
 
         var title: String {
             switch self {
             case .pets: return "宠物空间"
             case .dex: return "宠物图鉴"
+            case .games: return "游戏"
             case .settings: return "设置"
             }
         }
@@ -18,12 +19,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let pageContainer = NSView()
     private let petsTab: PixelTabButton
     private let dexTab: PixelTabButton
+    private let gamesTab: PixelTabButton
     private let settingsTab: PixelTabButton
 
     private let world: PetWorld
     private let rosterStore: PetRosterStore?
     private let petSpace: PetSpaceViewController
     private let petDex: PetDexViewController
+    private let games: GamesViewController
     private let settings: SettingsViewController
     private var currentPage: Page = .pets
     private var appearanceObserver: NSObjectProtocol?
@@ -31,18 +34,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var onCaptureEncounter: ((WildEncounter) -> Void)?
     var onSkipEncounter: ((WildEncounter) -> Void)?
     var onEncounterSettingsChanged: (() -> Void)?
+    var onStartHideAndSeek: (() -> Void)?
 
     init(world: PetWorld,
          rosterStore: PetRosterStore? = nil,
+         miniGameRecords: MiniGameRecordStore? = nil,
          useMetal: Bool = MetalEngine.isAvailable,
          refreshStats: @escaping (@escaping () -> Void) -> Void) {
         self.world = world
         self.rosterStore = rosterStore
         petSpace = PetSpaceViewController(world: world, useMetal: useMetal)
         petDex = PetDexViewController(world: world)
+        games = GamesViewController(world: world, recordStore: miniGameRecords ?? world.miniGameRecords)
         settings = SettingsViewController(world: world, refreshStats: refreshStats)
         petsTab = PixelTabButton(title: Page.pets.title, target: nil, action: nil)
         dexTab = PixelTabButton(title: Page.dex.title, target: nil, action: nil)
+        gamesTab = PixelTabButton(title: Page.games.title, target: nil, action: nil)
         settingsTab = PixelTabButton(title: Page.settings.title, target: nil, action: nil)
 
         let size = NSSize(width: 780, height: 650)
@@ -149,6 +156,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             self?.onEncounterSettingsChanged?()
             self?.syncRosterUI()
         }
+        games.onStartHideAndSeek = { [weak self] in
+            self?.onStartHideAndSeek?()
+        }
     }
 
     func syncRosterUI() {
@@ -173,12 +183,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    func reloadGames() {
+        games.reloadData()
+    }
+
     func refreshPets() {
         syncRosterUI()
         guard window?.isVisible == true else { return }
         switch currentPage {
         case .pets: petSpace.reloadPets()
         case .dex: petDex.reloadPets()
+        case .games: games.reloadData()
         case .settings: settings.reloadPreferences()
         }
     }
@@ -193,6 +208,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case .dex:
             petSpace.setActive(false)
             petDex.reloadPets()
+        case .games:
+            petSpace.setActive(false)
+            games.reloadData()
         }
     }
 
@@ -205,6 +223,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         root.view = rootView
         root.addChild(petSpace)
         root.addChild(petDex)
+        root.addChild(games)
         root.addChild(settings)
         window.contentViewController = root
 
@@ -212,10 +231,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         petsTab.action = #selector(selectPetsTab)
         dexTab.target = self
         dexTab.action = #selector(selectDexTab)
+        gamesTab.target = self
+        gamesTab.action = #selector(selectGamesTab)
         settingsTab.target = self
         settingsTab.action = #selector(selectSettingsTab)
 
-        let tabStack = NSStackView(views: [petsTab, dexTab, settingsTab])
+        let tabStack = NSStackView(views: [petsTab, dexTab, gamesTab, settingsTab])
         tabStack.orientation = .horizontal
         tabStack.spacing = 6
         tabStack.alignment = .centerY
@@ -249,12 +270,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         currentPage = page
         petsTab.isSelected = (page == .pets)
         dexTab.isSelected = (page == .dex)
+        gamesTab.isSelected = (page == .games)
         settingsTab.isSelected = (page == .settings)
 
         let controller: NSViewController
         switch page {
         case .pets: controller = petSpace
         case .dex: controller = petDex
+        case .games: controller = games
         case .settings: controller = settings
         }
         let pageView = controller.view
@@ -277,6 +300,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case .dex:
             petSpace.setActive(false)
             petDex.reloadPets()
+        case .games:
+            petSpace.setActive(false)
+            games.reloadData()
         case .settings:
             petSpace.setActive(false)
             settings.reloadPreferences()
@@ -294,6 +320,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         switch page {
         case .pets: petSpace.reloadPets()
         case .dex: petDex.reloadPets()
+        case .games: games.reloadData()
         case .settings: settings.reloadPreferences()
         }
         rootView.layoutSubtreeIfNeeded()
@@ -310,14 +337,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         topBar.needsDisplay = true
         petsTab.needsDisplay = true
         dexTab.needsDisplay = true
+        gamesTab.needsDisplay = true
         settingsTab.needsDisplay = true
         petSpace.applyTheme()
         petDex.applyTheme()
+        games.applyTheme()
         settings.applyTheme()
     }
 
     @objc private func selectPetsTab() { display(.pets) }
     @objc private func selectDexTab() { display(.dex) }
+    @objc private func selectGamesTab() { display(.games) }
     @objc private func selectSettingsTab() { display(.settings) }
 }
 

@@ -19,6 +19,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case laserPen(Bool, Bool)
         case laserDot
         case laserBeam
+        case hideBorderSegment(BorderSurface, HidePatchStyle, Int, Int, Int, Bool, Bool, Bool)
     }
 
     private enum TextImageKey: Hashable {
@@ -26,6 +27,9 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case bubble(String)
         case radialBadge(String)
         case radialTooltip(String)
+        case hideHud(String)
+        case hideEmptyTag
+        case hideSummary(String, String, String, Int, Int, Int)
     }
 
     private struct CachedTextImage {
@@ -41,6 +45,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         let opacity: Float
         let nearest: Bool
         let contentsScale: CGFloat
+        var contentsRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)
 
         static func sameColor(_ a: CGColor?, _ b: CGColor?) -> Bool {
             switch (a, b) {
@@ -58,6 +63,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
                 && lhs.opacity == rhs.opacity
                 && lhs.nearest == rhs.nearest
                 && lhs.contentsScale == rhs.contentsScale
+                && lhs.contentsRect == rhs.contentsRect
         }
     }
 
@@ -222,6 +228,9 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             if prev?.contentsScale != item.contentsScale {
                 layer.contentsScale = item.contentsScale
             }
+            if prev?.contentsRect != item.contentsRect {
+                layer.contentsRect = item.contentsRect
+            }
         }
 
         lastItems = itemsScratch
@@ -263,6 +272,9 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         // 3. Active desktop pets (depth-sorted) + level 3+ crowns
         world.fillSortedActivePets(into: &activeScratch)
         for p in activeScratch {
+            if world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID && p.hideSeek.isConcealed {
+                continue
+            }
             let region = p.rect.insetBy(dx: -12, dy: -max(10, p.h * 0.14 + 10)).integral
             guard screen.intersects(region) else { continue }
             appendPet(p, scale: scale)
@@ -283,8 +295,17 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             appendLaser(laser)
         }
 
+        // 5b. Hide-and-seek foreground covers (rendered above hidden pets)
+        let hideSnap = HideAndSeekRenderSnapshot(world: world, screen: screen)
+        if let hideSnap {
+            appendHideCovers(hideSnap, scale: scale)
+        }
+
         // 6. Speech bubbles
         for p in activeScratch where world.radialMenuPet !== p {
+            if world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID && p.hideSeek.isConcealed {
+                continue
+            }
             if let text = p.bubble {
                 appendBubble(text, over: p, scale: scale)
             }
@@ -293,6 +314,11 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         // 7. Right-click radial menu
         if world.radialMenuOpen, world.radialProgress > 0.02 {
             appendRadialMenu(for: world.radialMenuPet, scale: scale)
+        }
+
+        // 7b. Hide-and-seek HUD pill & summary card
+        if let hideSnap {
+            appendHideUI(hideSnap, screen: screen, scale: scale)
         }
 
         // 8. Persistent exit button for active desktop toy
@@ -490,6 +516,10 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
     private func appendPet(_ p: Pet, scale: CGFloat) {
         let snapshot = PetRenderSnapshot(pet: p, world: world, scale: scale, quantizeSleepBreath: true)
         let colorOverride: (Character) -> NSColor? = { $0 == "_" ? snapshot.cursorColor : nil }
+        let clipLocal = snapshot.visibleClipRect.map {
+            CGRect(x: $0.minX - screenOrigin.x, y: $0.minY - screenOrigin.y, width: $0.width, height: $0.height)
+        }
+
         if snapshot.snowballHitFlashOpacity > 0 {
             let auraRows = snapshot.makeSnowballHitAuraRows()
             if let aura = staticSprite(
@@ -505,15 +535,30 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
                     width: aura.size.width * snapshot.px * snapshot.scaleX,
                     height: aura.size.height * snapshot.px * snapshot.scaleY
                 )
-                itemsScratch.append(LayerItem(
-                    frame: auraFrame,
-                    image: aura.image,
-                    fillColor: nil,
-                    cornerRadius: 0,
-                    opacity: Float(snapshot.snowballHitFlashOpacity),
-                    nearest: true,
-                    contentsScale: 1
-                ))
+                if let clipLocal {
+                    if let clipped = PetRenderSnapshot.clippedQuad(dest: auraFrame, visibleClipLocal: clipLocal) {
+                        itemsScratch.append(LayerItem(
+                            frame: clipped.dest,
+                            image: aura.image,
+                            fillColor: nil,
+                            cornerRadius: 0,
+                            opacity: Float(snapshot.snowballHitFlashOpacity),
+                            nearest: true,
+                            contentsScale: 1,
+                            contentsRect: clipped.contentsRect
+                        ))
+                    }
+                } else {
+                    itemsScratch.append(LayerItem(
+                        frame: auraFrame,
+                        image: aura.image,
+                        fillColor: nil,
+                        cornerRadius: 0,
+                        opacity: Float(snapshot.snowballHitFlashOpacity),
+                        nearest: true,
+                        contentsScale: 1
+                    ))
+                }
             }
         }
         if let sprite = petCache.sprite(
@@ -528,15 +573,30 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
                 width: sprite.size.width * snapshot.px * snapshot.scaleX,
                 height: sprite.size.height * snapshot.px * snapshot.scaleY
             )
-            itemsScratch.append(LayerItem(
-                frame: dest,
-                image: sprite.image,
-                fillColor: nil,
-                cornerRadius: 0,
-                opacity: 1,
-                nearest: true,
-                contentsScale: 1
-            ))
+            if let clipLocal {
+                if let clipped = PetRenderSnapshot.clippedQuad(dest: dest, visibleClipLocal: clipLocal) {
+                    itemsScratch.append(LayerItem(
+                        frame: clipped.dest,
+                        image: sprite.image,
+                        fillColor: nil,
+                        cornerRadius: 0,
+                        opacity: 1,
+                        nearest: true,
+                        contentsScale: 1,
+                        contentsRect: clipped.contentsRect
+                    ))
+                }
+            } else {
+                itemsScratch.append(LayerItem(
+                    frame: dest,
+                    image: sprite.image,
+                    fillColor: nil,
+                    cornerRadius: 0,
+                    opacity: 1,
+                    nearest: true,
+                    contentsScale: 1
+                ))
+            }
         }
 
         if let crownOrigin = snapshot.crownOrigin,
@@ -1005,5 +1065,187 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
                 contentsScale: scale
             ))
         }
+    }
+
+    private func appendHideCovers(_ snap: HideAndSeekRenderSnapshot, scale: CGFloat) {
+        for cover in snap.covers {
+            let shake = cover.rustleTimer > 0 ? CGFloat(sin(world.t * 50) * 1.8) : 0
+            let ox = cover.surface.isWall ? cover.origin.x : cover.origin.x + shake
+            let oy = cover.surface.isWall ? cover.origin.y + shake : cover.origin.y
+            if let sprite = staticSprite(
+                key: .hideBorderSegment(cover.surface, cover.style, cover.cols, cover.depthCols, cover.phaseOffset, cover.isChristmas, cover.leftTaper, cover.rightTaper),
+                rows: {
+                    HideAndSeekArtwork.continuousBorderRows(
+                        surface: cover.surface,
+                        style: cover.style,
+                        cols: cover.cols,
+                        depthCols: cover.depthCols,
+                        phaseOffset: cover.phaseOffset,
+                        isChristmas: cover.isChristmas,
+                        leftTaper: cover.leftTaper,
+                        rightTaper: cover.rightTaper
+                    )
+                },
+                palette: { HideAndSeekArtwork.continuousBorderPalette(style: cover.style, isChristmas: cover.isChristmas) },
+                stickerOutline: false,
+                connectOutlineCorners: false
+            ) {
+                appendSpriteLayer(sprite, at: CGPoint(x: ox, y: oy), px: cover.pixel, opacity: 1)
+            }
+
+            if cover.emptyTagTimer > 0 {
+                let pad: CGFloat = 2
+                let cached: CachedTextImage?
+                if let existing = textImages[.hideEmptyTag] {
+                    cached = existing
+                } else {
+                    let str = NSAttributedString(string: "空的~", attributes: [.font: Self.tagFont, .foregroundColor: NSColor.white])
+                    let sSz = str.size()
+                    let box = CGSize(width: ceil(sSz.width) + 12 + pad * 2, height: 18 + pad * 2)
+                    cached = textImage(key: .hideEmptyTag, logicalSize: box, scale: scale) { ctx in
+                        NSGraphicsContext.saveGraphicsState()
+                        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                        let r = CGRect(x: pad, y: pad, width: box.width - pad * 2, height: 18)
+                        let p = NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5)
+                        Self.tagBgColor.setFill(); p.fill()
+                        NSColor.white.withAlphaComponent(0.6).setStroke(); p.lineWidth = 1; p.stroke()
+                        str.draw(at: CGPoint(x: r.minX + 6, y: r.minY + (r.height - sSz.height) / 2))
+                        NSGraphicsContext.restoreGraphicsState()
+                    }
+                }
+                if let cached {
+                    let tagOrigin = HideAndSeekArtwork.emptyTagOrigin(for: cover, tagSize: cached.logicalSize)
+                    let dest = CGRect(
+                        x: tagOrigin.x - screenOrigin.x,
+                        y: tagOrigin.y - screenOrigin.y,
+                        width: cached.logicalSize.width,
+                        height: cached.logicalSize.height
+                    )
+                    itemsScratch.append(LayerItem(frame: dest, image: cached.image, fillColor: nil, cornerRadius: 0, opacity: Float(min(1, cover.emptyTagTimer * 1.5)), nearest: false, contentsScale: scale))
+                }
+            }
+        }
+    }
+
+    private func appendHideUI(_ snap: HideAndSeekRenderSnapshot, screen: CGRect, scale: CGFloat) {
+        let hudPad: CGFloat = 3
+        let hudBox = CGSize(width: snap.hudRect.width + hudPad * 2, height: snap.hudRect.height + hudPad * 2)
+        let hudCached: CachedTextImage?
+        if let existing = textImages[.hideHud(snap.hudText)] {
+            hudCached = existing
+        } else {
+            let str = NSAttributedString(string: snap.hudText, attributes: [.font: Self.badgeFont, .foregroundColor: Self.tagTextColor])
+            let sSz = str.size()
+            hudCached = textImage(key: .hideHud(snap.hudText), logicalSize: hudBox, scale: scale) { ctx in
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                let r = CGRect(x: hudPad, y: hudPad, width: snap.hudRect.width, height: snap.hudRect.height)
+                let outer = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: 8, yRadius: 8)
+                NSColor.white.withAlphaComponent(0.9).setFill(); outer.fill()
+                let bg = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
+                Self.radialBadgeStrokeColor.setFill(); bg.fill()
+                hex("A855F7").setStroke(); bg.lineWidth = 1.5; bg.stroke()
+                str.draw(at: CGPoint(x: r.minX + max(8, (r.width - sSz.width) / 2), y: r.minY + (r.height - sSz.height) / 2))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+        if let hudCached {
+            let dest = CGRect(
+                x: snap.hudRect.minX - screenOrigin.x - hudPad,
+                y: snap.hudRect.minY - screenOrigin.y - hudPad,
+                width: hudCached.logicalSize.width,
+                height: hudCached.logicalSize.height
+            )
+            itemsScratch.append(LayerItem(frame: dest, image: hudCached.image, fillColor: nil, cornerRadius: 0, opacity: 1, nearest: false, contentsScale: scale))
+        }
+
+        if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
+            let hoverCode = world.hoveredHideSummaryAction == .playAgain ? 1 : (world.hoveredHideSummaryAction == .exit ? 2 : 0)
+            let pressCode = world.pressedHideSummaryAction == .playAgain ? 1 : (world.pressedHideSummaryAction == .exit ? 2 : 0)
+            let badgeLine = snap.summaryBadgeLine ?? ""
+            let key = TextImageKey.hideSummary(snap.summaryTitle, snap.summaryDetail, badgeLine, hoverCode, pressCode, Int(card.width))
+            let cardPad: CGFloat = 4
+            let cardBox = CGSize(width: card.width + cardPad * 2, height: card.height + cardPad * 2)
+            let cardImg: CachedTextImage?
+            if let existing = textImages[key] {
+                cardImg = existing
+            } else {
+                cardImg = textImage(key: key, logicalSize: cardBox, scale: scale) { ctx in
+                    Self.drawHideSummaryCard(
+                        ctx: ctx,
+                        boxOrigin: CGPoint(x: cardPad, y: cardPad),
+                        card: card,
+                        playRect: playRect,
+                        exitRect: exitRect,
+                        title: snap.summaryTitle,
+                        detail: snap.summaryDetail,
+                        badgeLine: badgeLine,
+                        hoverCode: hoverCode,
+                        pressCode: pressCode
+                    )
+                }
+            }
+            if let cardImg {
+                let dest = CGRect(
+                    x: card.minX - screenOrigin.x - cardPad,
+                    y: card.minY - screenOrigin.y - cardPad,
+                    width: cardImg.logicalSize.width,
+                    height: cardImg.logicalSize.height
+                )
+                itemsScratch.append(LayerItem(frame: dest, image: cardImg.image, fillColor: nil, cornerRadius: 0, opacity: 1, nearest: false, contentsScale: scale))
+            }
+        }
+    }
+
+    static func drawHideSummaryCard(
+        ctx: CGContext,
+        boxOrigin: CGPoint,
+        card: CGRect,
+        playRect: CGRect,
+        exitRect: CGRect,
+        title: String,
+        detail: String,
+        badgeLine: String,
+        hoverCode: Int,
+        pressCode: Int
+    ) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        let localCard = CGRect(origin: boxOrigin, size: card.size)
+        let outer = NSBezierPath(roundedRect: localCard.insetBy(dx: -2, dy: -2), xRadius: 10, yRadius: 10)
+        NSColor.white.withAlphaComponent(0.92).setFill(); outer.fill()
+        let bg = NSBezierPath(roundedRect: localCard, xRadius: 8, yRadius: 8)
+        hex("111827").withAlphaComponent(0.95).setFill(); bg.fill()
+        hex("8B5CF6").setStroke(); bg.lineWidth = 2; bg.stroke()
+
+        let titleAttr = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 13.5, weight: .bold), .foregroundColor: NSColor.white])
+        titleAttr.draw(in: CGRect(x: localCard.minX + 16, y: localCard.maxY - 38, width: localCard.width - 32, height: 22))
+
+        let detailAttr = NSAttributedString(string: detail, attributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .medium), .foregroundColor: hex("CBD5E1")])
+        detailAttr.draw(in: CGRect(x: localCard.minX + 16, y: localCard.maxY - 82, width: localCard.width - 32, height: 38))
+
+        let badgeAttr = NSAttributedString(string: badgeLine, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: hex("FDE047")])
+        badgeAttr.draw(in: CGRect(x: localCard.minX + 16, y: localCard.maxY - 110, width: localCard.width - 32, height: 22))
+
+        func drawBtn(_ globalRect: CGRect, label: String, baseColor: NSColor, strokeColor: NSColor, hovered: Bool, pressed: Bool) {
+            let local = CGRect(
+                x: boxOrigin.x + (globalRect.minX - card.minX),
+                y: boxOrigin.y + (globalRect.minY - card.minY),
+                width: globalRect.width,
+                height: globalRect.height
+            )
+            let fill = pressed ? (baseColor.blended(withFraction: 0.25, of: .black) ?? baseColor)
+                : (hovered ? (baseColor.blended(withFraction: 0.16, of: .white) ?? baseColor) : baseColor)
+            let p = NSBezierPath(roundedRect: local, xRadius: 6, yRadius: 6)
+            fill.setFill(); p.fill()
+            (hovered ? hex("FDE047") : strokeColor).setStroke(); p.lineWidth = 1.5; p.stroke()
+            let str = NSAttributedString(string: label, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: NSColor.white])
+            let sSz = str.size()
+            str.draw(at: CGPoint(x: local.midX - sSz.width / 2, y: local.midY - sSz.height / 2))
+        }
+
+        drawBtn(playRect, label: "再来一局", baseColor: hex("7C3AED"), strokeColor: hex("DDD6FE"), hovered: hoverCode == 1, pressed: pressCode == 1)
+        drawBtn(exitRect, label: "退出", baseColor: hex("334155"), strokeColor: hex("94A3B8"), hovered: hoverCode == 2, pressed: pressCode == 2)
+        NSGraphicsContext.restoreGraphicsState()
     }
 }

@@ -105,6 +105,7 @@ final class MetalEngine {
         case laserPen(facingLeft: Bool, pointingUp: Bool)
         case laserDot
         case laserBeam
+        case hideBorderSegment(surface: BorderSurface, style: HidePatchStyle, cols: Int, depthCols: Int, phaseOffset: Int, isChristmas: Bool, leftTaper: Bool, rightTaper: Bool)
         case cabin(step: Int, scene: CabinScene)
         case cabinWeather(kind: ResolvedWeather, frame: Int, isNight: Bool)
         case atmosphere(DesktopAtmosphereSpriteKey, isNight: Bool)
@@ -115,6 +116,9 @@ final class MetalEngine {
         case nestTag(text: String, scale: Int)
         case radialBadge(text: String, scale: Int)
         case radialTooltip(text: String, scale: Int)
+        case hideHud(text: String, scale: Int)
+        case hideEmptyTag(scale: Int)
+        case hideSummaryCard(title: String, detail: String, badge: String, hovered: Int, pressed: Int, width: Int, scale: Int)
         case roomBubble(text: String, isSpeech: Bool, isDark: Bool, scale: Int)
         case roomZzz(isDark: Bool, scale: Int)
     }

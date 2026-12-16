@@ -140,6 +140,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         case laserPen(Bool, Bool)
         case laserDot
         case laserBeam
+        case hideBorderSegment(BorderSurface, HidePatchStyle, Int, Int, Int, Bool, Bool, Bool)
     }
 
     private struct PetDrawing: Equatable {
@@ -150,6 +151,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         let crownOrigin: CGPoint?
         let badge: PixelGeneSynthesizer.FloatingBadgeLayout?
         let snowballHitFlashOpacity: CGFloat
+        let visibleClipRect: CGRect?
     }
 
     private enum Artwork: Equatable {
@@ -160,6 +162,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         case tag(String)
         case bubble(String)
         case laser
+        case hideSeek
         case exitToy
         case menu
     }
@@ -332,6 +335,9 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             })
         }
         for pet in active {
+            if world.isHideAndSeekActive && pet.hideSeek.sessionID == world.hideSeekSessionID && pet.hideSeek.isConcealed {
+                continue
+            }
             let region = petDrawingBounds(pet).integral
             if screen.intersects(region) { items.append(petItem(for: pet, bounds: region)) }
         }
@@ -345,7 +351,15 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                 self?.drawLaser(laser, ctx: ctx)
             })
         }
+        if let hideSnap = HideAndSeekRenderSnapshot(world: world, screen: screen) {
+            items.append(DrawItem(bounds: screen, artwork: .hideSeek) { [weak self] ctx in
+                self?.drawHideCovers(hideSnap, ctx: ctx)
+            })
+        }
         for pet in active where world.radialMenuPet !== pet {
+            if world.isHideAndSeekActive && pet.hideSeek.sessionID == world.hideSeekSessionID && pet.hideSeek.isConcealed {
+                continue
+            }
             if let text = pet.bubble { items.append(bubbleItem(text, over: pet)) }
         }
         if world.radialMenuOpen, world.radialProgress > 0.02 {
@@ -353,6 +367,11 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             items.append(DrawItem(bounds: radialMenuBounds(for: menuPet), artwork: .menu) { [weak self] ctx in
                 guard let self else { return }
                 self.drawRadialMenu(for: menuPet, ctx: ctx)
+            })
+        }
+        if let hideSnap = HideAndSeekRenderSnapshot(world: world, screen: screen) {
+            items.append(DrawItem(bounds: screen, artwork: .hideSeek) { [weak self] ctx in
+                self?.drawHideUI(hideSnap, ctx: ctx)
             })
         }
         if let exitBtn = world.activeToyExitButton(),
@@ -441,12 +460,17 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             pixel: snapshot.px,
             crownOrigin: snapshot.crownOrigin,
             badge: snapshot.badgeLayout,
-            snowballHitFlashOpacity: snapshot.snowballHitFlashOpacity
+            snowballHitFlashOpacity: snapshot.snowballHitFlashOpacity,
+            visibleClipRect: snapshot.visibleClipRect
         )
         let cursorColor = snapshot.cursorColor
         let palette = snapshot.sprite.palette
         return DrawItem(bounds: bounds, artwork: .pet(drawing)) { [weak self] ctx in
             guard let self else { return }
+            ctx.saveGState()
+            if let clip = drawing.visibleClipRect {
+                ctx.clip(to: clip)
+            }
             ctx.setShouldAntialias(false)
             if drawing.snowballHitFlashOpacity > 0 {
                 let auraRows = snapshot.makeSnowballHitAuraRows()
@@ -507,6 +531,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                                   px: badge.px, stickerOutline: false, connectOutlineCorners: false, ctx: ctx)
                 }
             }
+            ctx.restoreGState()
         }
     }
 
@@ -1138,5 +1163,99 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         ctx.setShouldAntialias(true)
         drawRadialTooltip(radialTooltipLayout(btn.title, for: btn, in: screen))
         ctx.restoreGState()
+    }
+
+    private func drawHideCovers(_ snap: HideAndSeekRenderSnapshot, ctx: CGContext) {
+        let scale = window?.backingScaleFactor ?? 2
+        for cover in snap.covers {
+            let shake = cover.rustleTimer > 0 ? CGFloat(sin(world.t * 50) * 1.8) : 0
+            let ox = cover.surface.isWall ? cover.origin.x : cover.origin.x + shake
+            let oy = cover.surface.isWall ? cover.origin.y + shake : cover.origin.y
+            let rows = HideAndSeekArtwork.continuousBorderRows(
+                surface: cover.surface,
+                style: cover.style,
+                cols: cover.cols,
+                depthCols: cover.depthCols,
+                phaseOffset: cover.phaseOffset,
+                isChristmas: cover.isChristmas,
+                leftTaper: cover.leftTaper,
+                rightTaper: cover.rightTaper
+            )
+            let palette = HideAndSeekArtwork.continuousBorderPalette(style: cover.style, isChristmas: cover.isChristmas)
+            ctx.saveGState()
+            ctx.setShouldAntialias(false)
+            if let sprite = staticSprite(
+                key: .hideBorderSegment(cover.surface, cover.style, cover.cols, cover.depthCols, cover.phaseOffset, cover.isChristmas, cover.leftTaper, cover.rightTaper),
+                rows: rows,
+                palette: palette,
+                px: cover.pixel,
+                stickerOutline: false,
+                connectOutlineCorners: false,
+                bleed: 0.08,
+                scale: scale
+            ) {
+                sprite.draw(at: CGPoint(x: ox, y: oy), ctx: ctx)
+            } else {
+                Self.drawGrid(
+                    rows,
+                    palette: palette,
+                    x: ox,
+                    y: oy,
+                    px: cover.pixel,
+                    stickerOutline: false,
+                    connectOutlineCorners: false,
+                    pixelBleed: 0.08,
+                    ctx: ctx
+                )
+            }
+            ctx.restoreGState()
+
+            if cover.emptyTagTimer > 0 {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                let str = NSAttributedString(string: "空的~", attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .bold), .foregroundColor: NSColor.white])
+                let sSz = str.size()
+                let tagSize = CGSize(width: ceil(sSz.width) + 12, height: 18)
+                let tagOrigin = HideAndSeekArtwork.emptyTagOrigin(for: cover, tagSize: tagSize)
+                let r = CGRect(origin: tagOrigin, size: tagSize)
+                let p = NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5)
+                Self.tagBgColor.setFill(); p.fill()
+                NSColor.white.withAlphaComponent(0.6).setStroke(); p.lineWidth = 1; p.stroke()
+                str.draw(at: CGPoint(x: r.minX + 6, y: r.minY + (r.height - sSz.height) / 2))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+    }
+
+    private func drawHideUI(_ snap: HideAndSeekRenderSnapshot, ctx: CGContext) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        let r = snap.hudRect
+        let outer = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: 8, yRadius: 8)
+        NSColor.white.withAlphaComponent(0.9).setFill(); outer.fill()
+        let bg = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
+        Self.radialBadgeStrokeColor.setFill(); bg.fill()
+        hex("A855F7").setStroke(); bg.lineWidth = 1.5; bg.stroke()
+        let str = NSAttributedString(string: snap.hudText, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .bold), .foregroundColor: Self.tagTextColor])
+        let sSz = str.size()
+        str.draw(at: CGPoint(x: r.minX + max(8, (r.width - sSz.width) / 2), y: r.minY + (r.height - sSz.height) / 2))
+        NSGraphicsContext.restoreGraphicsState()
+
+        if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
+            let hoverCode = world.hoveredHideSummaryAction == .playAgain ? 1 : (world.hoveredHideSummaryAction == .exit ? 2 : 0)
+            let pressCode = world.pressedHideSummaryAction == .playAgain ? 1 : (world.pressedHideSummaryAction == .exit ? 2 : 0)
+            SpriteLayerOverlayView.drawHideSummaryCard(
+                ctx: ctx,
+                boxOrigin: card.origin,
+                card: card,
+                playRect: playRect,
+                exitRect: exitRect,
+                title: snap.summaryTitle,
+                detail: snap.summaryDetail,
+                badgeLine: snap.summaryBadgeLine ?? "",
+                hoverCode: hoverCode,
+                pressCode: pressCode
+            )
+        }
     }
 }

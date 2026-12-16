@@ -12,6 +12,7 @@ enum PetDirective: Equatable {
 
 enum DesktopPropKind: String, Equatable {
     case laserDot
+    case hideCover
 }
 
 /// Shared physical prop tracked in `PetWorld` across surfaces, windows, and render backends.
@@ -34,6 +35,9 @@ enum WorldEvent: Equatable {
     case laserPileup(petIDs: [String])
     case petWallBonk(petID: String)
     case laserCaught(petID: String)
+    case hideAndSeekStarted(difficulty: String)
+    case hideAndSeekCaught(petID: String, flushed: Bool)
+    case hideAndSeekEnded(cleared: Bool, found: Int, total: Int)
 }
 
 enum LaserRoute: CaseIterable {
@@ -115,5 +119,114 @@ struct PetLaserState {
         tiredQuipDone = false
         climbQuipDone = false
         gaveUp = false
+    }
+}
+
+enum HidePatchStyle: Int, Equatable, Hashable, CaseIterable {
+    case primary
+    case woodland
+    case berry
+    case stone
+}
+
+struct HideCoverProp: Equatable, Identifiable {
+    let id: String
+    let stripID: String
+    let style: HidePatchStyle
+    let surface: BorderSurface
+    let screenIndex: Int
+    let phaseOffset: Int
+    let cols: Int
+    let depthCols: Int
+    let isChristmas: Bool
+    let leftTaper: Bool
+    let rightTaper: Bool
+    let origin: CGPoint
+    let size: CGSize
+    let pixel: CGFloat
+    var rustleTimer: Double = 0
+    var emptyTagTimer: Double = 0
+    var occupantPetID: String? = nil
+
+    var rect: CGRect { CGRect(origin: origin, size: size) }
+}
+
+enum PetHidePhase: Equatable {
+    case none
+    case runningToSpot
+    case hidden
+    case peeking
+    case flushedPanic
+    case caught
+    case escaped
+}
+
+enum HideSpotKind: Equatable {
+    case windowBehind(windowID: Int, surface: BorderSurface, anchorCoord: CGFloat, tuckDepth: CGFloat)
+    case coverProp(propID: String, surface: BorderSurface)
+    case ceilingPendant(screenIndex: Int, x: CGFloat)
+    case cabinBehind(side: CGFloat)
+}
+
+enum HideAndSeekPhase: Equatable {
+    case idle
+    case hiding
+    case seeking
+    case summary
+}
+
+enum HideSummaryAction: Equatable {
+    case playAgain
+    case exit
+}
+
+/// Per-pet runtime state for Window Hide-and-Seek rounds, occlusion clipping, peeking, and window flushes.
+struct PetHideAndSeekState {
+    var sessionID: Int = 0
+    var phase: PetHidePhase = .none
+    var spot: HideSpotKind?
+    var screenIndex: Int = 0
+    var targetPos: CGPoint = .zero
+    var hiddenPos: CGPoint = .zero
+    var peekOffset: CGPoint = .zero
+    var peekProgress: CGFloat = 0
+    var peekTimer: Double = 0
+    var nextPeekIn: Double = 4.0
+    var peekDuration: Double = 0.85
+    var flushStunTimer: Double = 0
+    var relocateCooldown: Double = 0
+    var relocateCount: Int = 0
+    var hiddenAtSeconds: Double = 0
+    var caughtAtSeconds: Double?
+    var crawlDirection: CGFloat = 0
+    var crawlBounds: ClosedRange<CGFloat>?
+    var isConcealed: Bool = false
+    var stealthTeleportTimer: Double = 0
+    var wasWindowFlushed: Bool = false
+    var visibleClipRect: CGRect?
+
+    mutating func reset() {
+        sessionID = 0
+        phase = .none
+        spot = nil
+        screenIndex = 0
+        targetPos = .zero
+        hiddenPos = .zero
+        peekOffset = .zero
+        peekProgress = 0
+        peekTimer = 0
+        nextPeekIn = 4.0
+        peekDuration = 0.85
+        flushStunTimer = 0
+        relocateCooldown = 0
+        relocateCount = 0
+        hiddenAtSeconds = 0
+        caughtAtSeconds = nil
+        crawlDirection = 0
+        crawlBounds = nil
+        isConcealed = false
+        stealthTeleportTimer = 0
+        wasWindowFlushed = false
+        visibleClipRect = nil
     }
 }

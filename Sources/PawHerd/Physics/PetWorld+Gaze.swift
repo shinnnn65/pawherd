@@ -50,6 +50,11 @@ extension PetWorld {
             }
         }
         for (index, pet) in active.enumerated() {
+            if isHideAndSeekActive && pet.hideSeek.phase == .peeking {
+                let target = lastMousePos ?? CGPoint(x: pet.cx + pet.facing * 60, y: pet.cy)
+                pet.gaze.follow(target, for: pet, cursor: lastMousePos != nil, time: t, dt: dt)
+                continue
+            }
             guard pet.surface == .floor, pet.grounded || pet.weather.play != nil,
                   pet.state != .sleep, pet !== dragPet, !pet.isBeingPetted, !pet.isFainting,
                   pet.pokeSpinTimer <= 0, pet.weather.snowballHitTimer <= 0 else {
