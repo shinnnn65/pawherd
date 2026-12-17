@@ -25,7 +25,7 @@
    # 检查源码、测试、脚本与文档中是否误含当前机器的用户目录
    rg -n '(/Users/|/home/)[A-Za-z0-9._-]+' Sources/ Tests/ scripts/ docs/ CHANGE.md README.md
    ```
-4. **变更日志就绪**：确认 `CHANGE.md`、`docs/CHANGE.zh-CN.md` 与 `docs/CHANGE.ja.md` 已按倒序补充本次版本的简短条目。
+4. **三语变更日志就绪**：确认 `CHANGE.md`、`docs/CHANGE.zh-CN.md` 与 `docs/CHANGE.ja.md` 已按倒序同步补充本次版本说明。每项新功能或改动**仅用一句话简短概括，不写技术细节与功能实现细节**；多语言 README 与 Changelog 统一放在 `docs/` 下，根目录仅保留英文 `README.md` 与 `CHANGE.md`。
 5. **README 预览与当前构建一致**。使用 `--preview docs/assets/preview.png` 离屏生成桌面图，展示一只普通应用宠物和一只 Coding Agent 宠物。
 
 ---
@@ -42,7 +42,7 @@
 3. [`README.md`](../README.md)、[`docs/README.zh-CN.md`](./README.zh-CN.md) & [`docs/README.ja.md`](./README.ja.md)：
    - 顶部源码版本号，下载入口指向 GitHub Releases 列表
 4. [`CHANGE.md`](../CHANGE.md)、[`docs/CHANGE.zh-CN.md`](./CHANGE.zh-CN.md) & [`docs/CHANGE.ja.md`](./CHANGE.ja.md)：
-   - 顶部新增 `[<version>] - YYYY-MM-DD` 发布说明（每个新功能一句话概括）
+   - 顶部新增 `[<version>] - YYYY-MM-DD` 三语发布说明（每项功能仅用一句话概括，不写技术或功能细节）
 
 ---
 
