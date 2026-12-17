@@ -233,6 +233,7 @@ final class AchievementsViewController: NSViewController {
         let currentState = store.state(for: id)
         if currentState == .readyToClaim {
             guard store.claim(id) else { return }
+            SoundEffectsManager.shared.play(.achievementClaim(for: id.rarity))
             reloadData()
             cardViews[id]?.triggerUnlockCelebration()
             updateAnimationTimer()

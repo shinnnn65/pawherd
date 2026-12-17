@@ -1,17 +1,94 @@
 import AppKit
 
 final class SettingsViewController: NSViewController {
+    enum Section: Int, CaseIterable {
+        case appearance
+        case general
+        case pets
+        case updates
+
+        var title: String {
+            switch self {
+            case .appearance:
+                return L10n.tr("外观与氛围", en: "Appearance", ja: "外観と雰囲気")
+            case .general:
+                return L10n.tr("通用", en: "General", ja: "一般")
+            case .pets:
+                return L10n.tr("伙伴与出行", en: "Pets & Roaming", ja: "ペットとお出かけ")
+            case .updates:
+                return L10n.tr("数据与更新", en: "Data & Updates", ja: "データと更新")
+            }
+        }
+
+        var iconRows: [String] {
+            switch self {
+            case .appearance:
+                // 太阳/氛围图标
+                return [
+                    "....X....",
+                    ".X..X..X.",
+                    "..XXXXX..",
+                    "XX.XXX.XX",
+                    "..XXXXX..",
+                    ".X..X..X.",
+                    "....X....",
+                ]
+            case .general:
+                // 齿轮/滑块图标
+                return [
+                    "..XX.....",
+                    "XXXXXXXXX",
+                    "..XX.....",
+                    ".........",
+                    ".....XX..",
+                    "XXXXXXXXX",
+                    ".....XX..",
+                ]
+            case .pets:
+                // 小爪印图标
+                return [
+                    ".XX...XX.",
+                    ".XX...XX.",
+                    ".........",
+                    "XX.XXX.XX",
+                    "..XXXXX..",
+                    ".XXXXXXX.",
+                    "..XX.XX..",
+                ]
+            case .updates:
+                // 刷新/更新箭头图标
+                return [
+                    "..XXXXX..",
+                    ".X.....XX",
+                    "X.......X",
+                    "X.......X",
+                    "XX.....X.",
+                    "..XXXXX..",
+                    ".........",
+                ]
+            }
+        }
+    }
+
     private let world: PetWorld
     private let refreshStats: (@escaping () -> Void) -> Void
 
     var onToggleWildAlerts: ((Bool) -> Void)?
     var onChangeMaxDesktopPets: ((Int?) -> Void)?
 
+    private let sidebarPanel = PixelPanelView()
+    private var sidebarButtons: [Section: SettingsSidebarButton] = [:]
+    private var sectionCards: [Section: PixelPanelView] = [:]
+    private var selectedSection: Section = .appearance
+    private var isProgrammaticScroll = false
+    private var boundsObserver: NSObjectProtocol?
+
     private let themeChoices = WorldTheme.allCases.map(ThemeChoiceButton.init)
     private let appearanceControl = AppearanceSettingsControlView(compact: false)
     private var languageButtons: [AppLanguage: PixelActionButton] = [:]
     private let loginToggle = PixelToggleSwitch()
     private let loginStatus = NSTextField(labelWithString: "")
+    private let soundEffectsToggle = PixelToggleSwitch()
     private let autoCheckToggle = PixelToggleSwitch()
     private let dailyCheckToggle = PixelToggleSwitch()
     private let wildAlertsToggle = PixelToggleSwitch()
@@ -30,6 +107,7 @@ final class SettingsViewController: NSViewController {
     private let scrollView = NSScrollView()
     private let documentContainer = SettingsFlippedView()
     private var cards: [PixelPanelView] = []
+    private var dividers: [SettingsDividerView] = []
     private var headingLabels: [NSTextField] = []
     private var bodyLabels: [NSTextField] = []
     private var secondaryLabels: [NSTextField] = []
@@ -37,17 +115,16 @@ final class SettingsViewController: NSViewController {
 
     private var appearanceHeading: NSTextField?
     private var themeBodyLabel: NSTextField?
-    private var languageHeading: NSTextField?
+    private var generalHeading: NSTextField?
     private var languageBodyLabel: NSTextField?
-    private var launchHeading: NSTextField?
     private var launchBodyLabel: NSTextField?
-    private var encounterHeading: NSTextField?
+    private var soundBodyLabel: NSTextField?
+    private var petsHeading: NSTextField?
     private var wildAlertsBodyLabel: NSTextField?
     private var outingCapBodyLabel: NSTextField?
-    private var updateHeading: NSTextField?
+    private var updatesHeading: NSTextField?
     private var autoCheckBodyLabel: NSTextField?
     private var dailyCheckBodyLabel: NSTextField?
-    private var statsHeading: NSTextField?
 
     init(world: PetWorld, refreshStats: @escaping (@escaping () -> Void) -> Void) {
         self.world = world
@@ -57,6 +134,12 @@ final class SettingsViewController: NSViewController {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    deinit {
+        if let boundsObserver {
+            NotificationCenter.default.removeObserver(boundsObserver)
+        }
+    }
 
     func updateEncounterSettings(alertsEnabled: Bool, maxDesktopPets: Int?) {
         self.wildAlertsEnabled = alertsEnabled
@@ -72,6 +155,7 @@ final class SettingsViewController: NSViewController {
     func reloadPreferences() {
         appearanceControl.reload()
         updateLoginControls()
+        soundEffectsToggle.isOn = SoundEffectsManager.shared.isEnabled
         autoCheckToggle.isOn = AutoUpdater.shared.autoCheckEnabled
         dailyCheckToggle.isOn = AutoUpdater.shared.dailyCheckEnabled
         updateEncounterSettings(alertsEnabled: wildAlertsEnabled, maxDesktopPets: maxDesktopPets)
@@ -79,11 +163,42 @@ final class SettingsViewController: NSViewController {
         mascotView.needsDisplay = true
     }
 
+    func selectSection(_ section: Section, animated: Bool = true) {
+        updateSidebarSelection(section)
+        guard let card = sectionCards[section] else { return }
+        documentContainer.layoutSubtreeIfNeeded()
+        let clipView = scrollView.contentView
+        let docHeight = documentContainer.frame.height
+        let visibleHeight = clipView.bounds.height
+        let maxY = max(0, docHeight - visibleHeight)
+        let cardMinY = documentContainer.convert(card.bounds, from: card).minY
+        let targetY = min(max(0, cardMinY - 12), maxY)
+        let targetOrigin = NSPoint(x: 0, y: targetY)
+
+        if animated {
+            isProgrammaticScroll = true
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.22
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                clipView.animator().setBoundsOrigin(targetOrigin)
+            }, completionHandler: { [weak self] in
+                guard let self else { return }
+                self.scrollView.reflectScrolledClipView(clipView)
+                self.isProgrammaticScroll = false
+            })
+        } else {
+            clipView.setBoundsOrigin(targetOrigin)
+            scrollView.reflectScrolledClipView(clipView)
+        }
+    }
+
     override func loadView() {
         view = NSView()
 
         loginToggle.target = self
         loginToggle.action = #selector(changeLaunchAtLogin(_:))
+        soundEffectsToggle.target = self
+        soundEffectsToggle.action = #selector(changeSoundEffects(_:))
         dailyCheckToggle.target = self
         dailyCheckToggle.action = #selector(changeAutoCheck(_:))
         autoCheckToggle.target = self
@@ -111,8 +226,31 @@ final class SettingsViewController: NSViewController {
         secondaryLabels.append(contentsOf: [loginStatus, versionLabel])
         bodyLabels.append(contentsOf: [refreshLabel, outingValue])
 
-        // 1. 外观卡片（与空间窗户弹窗共用同一套控件）
-        let appearanceCard = makeCard(title: L10n.tr("外观", en: "Appearance", ja: "外観"), headingRef: &appearanceHeading) { content in
+        // 左侧固定锚点侧边栏
+        sidebarPanel.usesCardBackground = false
+        sidebarPanel.showsDropShadow = false
+        sidebarPanel.translatesAutoresizingMaskIntoConstraints = false
+
+        let navStack = NSStackView()
+        navStack.orientation = .vertical
+        navStack.alignment = .leading
+        navStack.spacing = 6
+        navStack.translatesAutoresizingMaskIntoConstraints = false
+        for section in Section.allCases {
+            let btn = SettingsSidebarButton(section: section, target: self, action: #selector(sidebarButtonClicked(_:)))
+            btn.tag = section.rawValue
+            btn.isSelected = (section == selectedSection)
+            sidebarButtons[section] = btn
+            navStack.addArrangedSubview(btn)
+            btn.widthAnchor.constraint(equalTo: navStack.widthAnchor).isActive = true
+        }
+        sidebarPanel.addSubview(navStack)
+
+        mascotView.translatesAutoresizingMaskIntoConstraints = false
+        sidebarPanel.addSubview(mascotView)
+
+        // 1. 外观与氛围卡片（与空间窗户弹窗共用同一套控件）
+        let appearanceCard = makeCard(title: Section.appearance.title, headingRef: &appearanceHeading) { content in
             let themeLbl = self.makeBodyLabel(L10n.tr("全局主题", en: "Global Theme", ja: "テーマ"))
             self.themeBodyLabel = themeLbl
             content.addArrangedSubview(themeLbl)
@@ -120,7 +258,7 @@ final class SettingsViewController: NSViewController {
             themes.distribution = .fill
             themes.spacing = 12
             content.addArrangedSubview(themes)
-            themes.heightAnchor.constraint(equalToConstant: 106).isActive = true
+            themes.heightAnchor.constraint(equalToConstant: 102).isActive = true
             for choice in self.themeChoices {
                 choice.widthAnchor.constraint(equalTo: choice.heightAnchor).isActive = true
                 choice.heightAnchor.constraint(equalTo: themes.heightAnchor).isActive = true
@@ -128,14 +266,15 @@ final class SettingsViewController: NSViewController {
             content.addArrangedSubview(self.appearanceControl)
             self.appearanceControl.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         }
+        sectionCards[.appearance] = appearanceCard
 
-        // 2. 语言卡片
-        let languageCard = makeCard(title: L10n.tr("语言", en: "Language", ja: "言語"), headingRef: &languageHeading) { content in
+        // 2. 通用卡片（语言 + 启动 + 音效）
+        let generalCard = makeCard(title: Section.general.title, headingRef: &generalHeading) { content in
             let langLbl = self.makeBodyLabel(L10n.tr("界面语言", en: "App Language", ja: "表示言語"))
             self.languageBodyLabel = langLbl
             let btnRow = NSStackView()
             btnRow.orientation = .horizontal
-            btnRow.spacing = 8
+            btnRow.spacing = 6
             btnRow.alignment = .centerY
             for (idx, lang) in AppLanguage.allCases.enumerated() {
                 let btn = PixelActionButton(
@@ -145,37 +284,56 @@ final class SettingsViewController: NSViewController {
                     action: #selector(self.selectLanguage(_:))
                 )
                 btn.fontSize = 12
-                btn.minWidth = 72
+                btn.minWidth = 68
                 btn.buttonHeight = 30
                 btn.tag = idx
                 self.languageButtons[lang] = btn
                 btnRow.addArrangedSubview(btn)
             }
-            let row = self.makeRow(leading: langLbl, trailing: btnRow)
-            content.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-        }
+            let langRow = self.makeRow(leading: langLbl, trailing: btnRow)
+            content.addArrangedSubview(langRow)
+            langRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
 
-        // 3. 启动卡片
-        let launchCard = makeCard(title: L10n.tr("启动", en: "Startup", ja: "起動"), headingRef: &launchHeading) { content in
-            let label = self.makeBodyLabel(L10n.tr("登录时打开 PawHerd", en: "Open PawHerd at Login", ja: "ログイン時に PawHerd を開く"))
-            self.launchBodyLabel = label
-            let left = NSStackView(views: [label, self.loginStatus])
-            left.orientation = .vertical
-            left.alignment = .leading
-            left.spacing = 2
-            let row = self.makeRow(leading: left, trailing: self.loginToggle)
-            content.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-        }
+            let div1 = self.makeDivider()
+            content.addArrangedSubview(div1)
+            div1.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
 
-        // 4. 偶遇与出行卡片
-        let encounterCard = makeCard(title: L10n.tr("偶遇与出行", en: "Encounters & Roaming", ja: "出会いとお出かけ"), headingRef: &encounterHeading) { content in
+            let launchLbl = self.makeBodyLabel(L10n.tr("登录时打开 PawHerd", en: "Open PawHerd at Login", ja: "ログイン時に PawHerd を開く"))
+            self.launchBodyLabel = launchLbl
+            let launchLeft = NSStackView(views: [launchLbl, self.loginStatus])
+            launchLeft.orientation = .vertical
+            launchLeft.alignment = .leading
+            launchLeft.spacing = 2
+            let launchRow = self.makeRow(leading: launchLeft, trailing: self.loginToggle)
+            content.addArrangedSubview(launchRow)
+            launchRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+
+            let div2 = self.makeDivider()
+            content.addArrangedSubview(div2)
+            div2.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+
+            let soundLbl = self.makeBodyLabel(L10n.tr("启用音效", en: "Enable Sound Effects", ja: "効果音を有効にする"))
+            self.soundBodyLabel = soundLbl
+            let soundRow = self.makeRow(leading: soundLbl, trailing: self.soundEffectsToggle)
+            content.addArrangedSubview(soundRow)
+            soundRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        }
+        sectionCards[.general] = generalCard
+
+        // 3. 伙伴与出行卡片
+        let petsCard = makeCard(title: Section.pets.title, headingRef: &petsHeading) { content in
             let alertLbl = self.makeBodyLabel(L10n.tr("野生偶遇提示", en: "Wild Encounter Alerts", ja: "野生遭遇の通知"))
             self.wildAlertsBodyLabel = alertLbl
+            let alertRow = self.makeRow(leading: alertLbl, trailing: self.wildAlertsToggle)
+            content.addArrangedSubview(alertRow)
+            alertRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+
+            let div = self.makeDivider()
+            content.addArrangedSubview(div)
+            div.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+
             let capLbl = self.makeBodyLabel(L10n.settingsOutingCapLabel)
             self.outingCapBodyLabel = capLbl
-            let alertRow = self.makeRow(leading: alertLbl, trailing: self.wildAlertsToggle)
             let capRow = self.makeRow(leading: capLbl, trailing: self.outingValue)
 
             let endpoints = ["1", "∞"].map { text in
@@ -190,43 +348,44 @@ final class SettingsViewController: NSViewController {
             sliderRow.alignment = .centerY
             sliderRow.spacing = 10
 
-            content.addArrangedSubview(alertRow)
             content.addArrangedSubview(capRow)
             content.addArrangedSubview(sliderRow)
-            alertRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
             capRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
             sliderRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         }
+        sectionCards[.pets] = petsCard
 
-        // 5. 更新卡片
-        let updateCard = makeCard(title: L10n.tr("更新", en: "Updates", ja: "アップデート"), headingRef: &updateHeading) { content in
+        // 4. 数据与更新卡片
+        let updatesCard = makeCard(title: Section.updates.title, headingRef: &updatesHeading) { content in
+            let statsRow = self.makeRow(leading: self.refreshLabel, trailing: self.refreshButton)
+            content.addArrangedSubview(statsRow)
+            statsRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+
+            let div = self.makeDivider()
+            content.addArrangedSubview(div)
+            div.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+
             let autoLbl = self.makeBodyLabel(L10n.tr("启动时自动检查更新", en: "Check for Updates at Launch", ja: "起動時に自動確認"))
             self.autoCheckBodyLabel = autoLbl
             let dailyLbl = self.makeBodyLabel(L10n.tr("每天自动检查更新", en: "Check for Updates Daily", ja: "毎日自動確認"))
             self.dailyCheckBodyLabel = dailyLbl
             let autoRow = self.makeRow(leading: autoLbl, trailing: self.autoCheckToggle)
-            let verRow = self.makeRow(leading: self.versionLabel, trailing: self.checkButton)
             let dailyRow = self.makeRow(leading: dailyLbl, trailing: self.dailyCheckToggle)
+            let verRow = self.makeRow(leading: self.versionLabel, trailing: self.checkButton)
+
             content.addArrangedSubview(autoRow)
             content.addArrangedSubview(dailyRow)
-            dailyRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
             content.addArrangedSubview(verRow)
             autoRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+            dailyRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
             verRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         }
+        sectionCards[.updates] = updatesCard
 
-        // 6. 本地统计卡片
-        let statsCard = makeCard(title: L10n.tr("本地统计", en: "Local Stats", ja: "ローカル統計"), headingRef: &statsHeading) { content in
-            let row = self.makeRow(leading: self.refreshLabel, trailing: self.refreshButton)
-            content.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-        }
-
-        let stack = NSStackView(views: [appearanceCard, languageCard, launchCard, encounterCard, updateCard, statsCard])
+        let stack = NSStackView(views: [appearanceCard, generalCard, petsCard, updatesCard])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 10
-        stack.setCustomSpacing(38, after: languageCard)
+        stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         scrollView.drawsBackground = false
@@ -239,35 +398,50 @@ final class SettingsViewController: NSViewController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         documentContainer.translatesAutoresizingMaskIntoConstraints = false
         scrollView.documentView = documentContainer
-        view.addSubview(scrollView)
 
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        boundsObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView,
+            queue: .main
+        ) { [weak self] _ in
+            self?.syncSidebarToScrollPosition()
+        }
+
+        view.addSubview(sidebarPanel)
+        view.addSubview(scrollView)
         documentContainer.addSubview(stack)
-        mascotView.translatesAutoresizingMaskIntoConstraints = false
-        documentContainer.addSubview(mascotView)
 
         NSLayoutConstraint.activate([
+            sidebarPanel.topAnchor.constraint(equalTo: view.topAnchor, constant: 14),
+            sidebarPanel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -14),
+            sidebarPanel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            sidebarPanel.widthAnchor.constraint(equalToConstant: 146),
+
+            navStack.topAnchor.constraint(equalTo: sidebarPanel.topAnchor, constant: 12),
+            navStack.leadingAnchor.constraint(equalTo: sidebarPanel.leadingAnchor, constant: 8),
+            navStack.trailingAnchor.constraint(equalTo: sidebarPanel.trailingAnchor, constant: -8),
+
+            mascotView.centerXAnchor.constraint(equalTo: sidebarPanel.centerXAnchor),
+            mascotView.bottomAnchor.constraint(equalTo: sidebarPanel.bottomAnchor, constant: -10),
+            mascotView.widthAnchor.constraint(equalToConstant: 74),
+            mascotView.heightAnchor.constraint(equalToConstant: 44),
+
             scrollView.topAnchor.constraint(equalTo: view.topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: sidebarPanel.trailingAnchor, constant: 6),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
             documentContainer.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
 
-            stack.topAnchor.constraint(equalTo: documentContainer.topAnchor, constant: 16),
-            stack.bottomAnchor.constraint(equalTo: documentContainer.bottomAnchor, constant: -16),
-            stack.leadingAnchor.constraint(equalTo: documentContainer.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: documentContainer.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: documentContainer.topAnchor, constant: 14),
+            stack.bottomAnchor.constraint(equalTo: documentContainer.bottomAnchor, constant: -20),
+            stack.leadingAnchor.constraint(equalTo: documentContainer.leadingAnchor, constant: 8),
+            stack.trailingAnchor.constraint(equalTo: documentContainer.trailingAnchor, constant: -16),
             appearanceCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            languageCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            launchCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            encounterCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            updateCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            statsCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
-
-            mascotView.trailingAnchor.constraint(equalTo: launchCard.trailingAnchor, constant: -84),
-            mascotView.bottomAnchor.constraint(equalTo: launchCard.topAnchor, constant: 8),
-            mascotView.widthAnchor.constraint(equalToConstant: 74),
-            mascotView.heightAnchor.constraint(equalToConstant: 44),
+            generalCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            petsCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            updatesCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
 
         reloadLanguage()
@@ -305,6 +479,14 @@ final class SettingsViewController: NSViewController {
         return card
     }
 
+    private func makeDivider() -> SettingsDividerView {
+        let div = SettingsDividerView()
+        div.translatesAutoresizingMaskIntoConstraints = false
+        div.heightAnchor.constraint(equalToConstant: 2).isActive = true
+        dividers.append(div)
+        return div
+    }
+
     private func makeBodyLabel(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: 13, weight: .medium)
@@ -322,13 +504,52 @@ final class SettingsViewController: NSViewController {
         return row
     }
 
+    private func updateSidebarSelection(_ section: Section) {
+        selectedSection = section
+        for (s, btn) in sidebarButtons {
+            btn.isSelected = (s == section)
+        }
+    }
+
+    private func syncSidebarToScrollPosition() {
+        guard !isProgrammaticScroll else { return }
+        let visibleRect = scrollView.contentView.documentVisibleRect
+        let docHeight = documentContainer.frame.height
+
+        // 滚到底部时自动高亮最后一项
+        if docHeight > visibleRect.height + 4,
+           visibleRect.maxY >= docHeight - 10 {
+            if selectedSection != .updates {
+                updateSidebarSelection(.updates)
+            }
+            return
+        }
+
+        let probeY = visibleRect.minY + 42
+        var active: Section = .appearance
+        for section in Section.allCases {
+            if let card = sectionCards[section] {
+                let cardMinY = documentContainer.convert(card.bounds, from: card).minY
+                if cardMinY <= probeY {
+                    active = section
+                }
+            }
+        }
+        if active != selectedSection {
+            updateSidebarSelection(active)
+        }
+    }
+
     func applyTheme() {
         let p = AppearanceManager.shared.palette
         for choice in themeChoices {
             choice.state = choice.theme == AppearanceManager.shared.worldTheme ? .on : .off
             choice.needsDisplay = true
         }
+        sidebarPanel.needsDisplay = true
+        sidebarButtons.values.forEach { $0.needsDisplay = true }
         cards.forEach { $0.needsDisplay = true }
+        dividers.forEach { $0.needsDisplay = true }
         scrollView.verticalScroller?.needsDisplay = true
         headingLabels.forEach { $0.textColor = p.textPrimary }
         bodyLabels.forEach { $0.textColor = p.textPrimary }
@@ -337,6 +558,7 @@ final class SettingsViewController: NSViewController {
         appearanceControl.applyTheme()
         languageButtons.values.forEach { $0.needsDisplay = true }
         loginToggle.needsDisplay = true
+        soundEffectsToggle.needsDisplay = true
         autoCheckToggle.needsDisplay = true
         dailyCheckToggle.needsDisplay = true
         wildAlertsToggle.needsDisplay = true
@@ -347,19 +569,21 @@ final class SettingsViewController: NSViewController {
     }
 
     func reloadLanguage() {
-        appearanceHeading?.stringValue = L10n.tr("外观", en: "Appearance", ja: "外観")
+        for (section, btn) in sidebarButtons {
+            btn.title = section.title
+        }
+        appearanceHeading?.stringValue = Section.appearance.title
         themeBodyLabel?.stringValue = L10n.tr("全局主题", en: "Global Theme", ja: "テーマ")
-        languageHeading?.stringValue = L10n.tr("语言", en: "Language", ja: "言語")
+        generalHeading?.stringValue = Section.general.title
         languageBodyLabel?.stringValue = L10n.tr("界面语言", en: "App Language", ja: "表示言語")
-        launchHeading?.stringValue = L10n.tr("启动", en: "Startup", ja: "起動")
         launchBodyLabel?.stringValue = L10n.tr("登录时打开 PawHerd", en: "Open PawHerd at Login", ja: "ログイン時に PawHerd を開く")
-        encounterHeading?.stringValue = L10n.tr("偶遇与出行", en: "Encounters & Roaming", ja: "出会いとお出かけ")
+        soundBodyLabel?.stringValue = L10n.tr("启用音效", en: "Enable Sound Effects", ja: "効果音を有効にする")
+        petsHeading?.stringValue = Section.pets.title
         wildAlertsBodyLabel?.stringValue = L10n.tr("野生偶遇提示", en: "Wild Encounter Alerts", ja: "野生遭遇の通知")
         outingCapBodyLabel?.stringValue = L10n.settingsOutingCapLabel
-        updateHeading?.stringValue = L10n.tr("更新", en: "Updates", ja: "アップデート")
+        updatesHeading?.stringValue = Section.updates.title
         autoCheckBodyLabel?.stringValue = L10n.tr("启动时自动检查更新", en: "Check for Updates at Launch", ja: "起動時に自動確認")
         dailyCheckBodyLabel?.stringValue = L10n.tr("每天自动检查更新", en: "Check for Updates Daily", ja: "毎日自動確認")
-        statsHeading?.stringValue = L10n.tr("本地统计", en: "Local Stats", ja: "ローカル統計")
 
         outingSlider.setAccessibilityLabel(L10n.settingsOutingCapLabel)
         versionLabel.stringValue = L10n.tr("当前版本 \(AppVersion.current)", en: "Version \(AppVersion.current)", ja: "現在のバージョン \(AppVersion.current)")
@@ -392,6 +616,11 @@ final class SettingsViewController: NSViewController {
         loginStatus.isHidden = loginStatus.stringValue.isEmpty
     }
 
+    @objc private func sidebarButtonClicked(_ sender: SettingsSidebarButton) {
+        guard let section = Section(rawValue: sender.tag) else { return }
+        selectSection(section, animated: true)
+    }
+
     @objc private func selectLanguage(_ sender: PixelActionButton) {
         let all = AppLanguage.allCases
         guard all.indices.contains(sender.tag) else { return }
@@ -415,6 +644,13 @@ final class SettingsViewController: NSViewController {
             }
         }
         updateLoginControls()
+    }
+
+    @objc private func changeSoundEffects(_ sender: PixelToggleSwitch) {
+        SoundEffectsManager.shared.isEnabled = sender.isOn
+        if sender.isOn {
+            SoundEffectsManager.shared.play(.toggleOn)
+        }
     }
 
     @objc private func changeAutoCheck(_ sender: PixelToggleSwitch) {
@@ -464,6 +700,156 @@ final class SettingsViewController: NSViewController {
     }
 }
 
+// MARK: - 左侧像素风锚点导航按钮
+
+private final class SettingsSidebarButton: NSControl {
+    let section: SettingsViewController.Section
+    var title: String {
+        didSet {
+            setAccessibilityLabel(title)
+            needsDisplay = true
+        }
+    }
+    var isSelected: Bool = false {
+        didSet {
+            if isSelected != oldValue { needsDisplay = true }
+        }
+    }
+
+    private var isHovered = false
+    private var isPressed = false
+    private var tracking: NSTrackingArea?
+
+    init(section: SettingsViewController.Section, target: AnyObject?, action: Selector?) {
+        self.section = section
+        self.title = section.title
+        super.init(frame: .zero)
+        self.target = target
+        self.action = action
+        setAccessibilityRole(.radioButton)
+        setAccessibilityLabel(title)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: 130, height: 34)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        isPressed = false
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        needsDisplay = true
+        if inside, let action {
+            NSApp.sendAction(action, to: target, from: self)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let p = AppearanceManager.shared.palette
+
+        if isSelected || isHovered || isPressed {
+            let fill: NSColor
+            let border: NSColor
+            let highlight: NSColor?
+            if isSelected {
+                fill = p.tabActiveBg
+                border = p.isDark ? p.tabActiveBorder : p.border
+                highlight = p.tabActiveBorder.withAlphaComponent(p.isDark ? 0.35 : 0.75)
+            } else {
+                let hoverBase = p.tabInactiveBg.withAlphaComponent(isPressed ? 0.85 : 0.6)
+                fill = hoverBase
+                border = p.border.withAlphaComponent(0.55)
+                highlight = nil
+            }
+            PixelDraw.drawPixelBox(
+                in: bounds,
+                fill: fill,
+                border: border,
+                innerHighlight: highlight,
+                borderWidth: 2,
+                cornerSteps: 1,
+                ctx: ctx
+            )
+        }
+
+        let fg = isSelected ? p.tabActiveText : (isHovered ? p.tabActiveText.withAlphaComponent(0.95) : p.tabInactiveText)
+        let iconRows = section.iconRows
+        let px: CGFloat = 1.5
+        let iconW = CGFloat(iconRows.first?.count ?? 0) * px
+        let iconH = CGFloat(iconRows.count) * px
+        let iconX: CGFloat = 10
+        let iconY: CGFloat = ((bounds.height - iconH) / 2).rounded()
+
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+        ScreenOverlayView.drawGrid(iconRows, palette: ["X": fg], x: iconX, y: iconY, px: px, ctx: ctx)
+        ctx.restoreGState()
+
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byTruncatingTail
+        let font = NSFont.systemFont(ofSize: 12.5, weight: isSelected ? .bold : .medium)
+        let attr = NSAttributedString(
+            string: title,
+            attributes: [
+                .font: font,
+                .foregroundColor: fg,
+                .paragraphStyle: para,
+            ]
+        )
+        let textX = iconX + iconW + 8
+        let textH = attr.size().height
+        let textRect = CGRect(
+            x: textX,
+            y: ((bounds.height - textH) / 2).rounded(),
+            width: max(20, bounds.width - textX - 8),
+            height: textH
+        )
+        attr.draw(in: textRect)
+    }
+}
+
+/// 卡片内柔和的像素分隔线
+private final class SettingsDividerView: NSView {
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let p = AppearanceManager.shared.palette
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+        ctx.setFillColor(p.border.withAlphaComponent(p.isDark ? 0.35 : 0.14).cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: bounds.width, height: 1))
+        ctx.restoreGState()
+    }
+}
+
 private final class DesktopOutingSlider: NSSlider {
     private(set) var isTrackingMouse = false
 
@@ -481,7 +867,7 @@ private final class SettingsFlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-/// 趴在设置卡片边缘打盹的小宠物装饰
+/// 趴在侧边栏底部打盹的小宠物装饰
 private final class SettingsMascotView: NSView {
     var pet: Pet?
 
