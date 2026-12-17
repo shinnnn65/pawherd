@@ -61,6 +61,7 @@ open dist/PawHerd.app
 
 ## 灵感来源与参考项目
 
+- 环境音使用 [CC0 实地录音](../Sources/PawHerd/Resources/Sounds/Ambient/CREDITS.md) 和原创合成音效。
 - [obsidian-prism](https://github.com/RMvdesi/obsidian-prism) 的像素伙伴与小景启发了 PawHerd 的多角色桌面设计。PawHerd 的代码、着色器和像素素材均为独立实现。
 - [claude-web](https://github.com/claudenoshujin/claude-web) 启发了宠物叠罗汉。
 - [Tauri Updater](https://v2.tauri.app/plugin/updater/) 和 [Sparkle](https://sparkle-project.org/documentation/publishing/) 的静态更新清单是备用更新渠道的设计参考。

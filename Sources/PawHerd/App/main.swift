@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         AppearanceManager.shared.startObservingSystemAppearance()
         world.refreshCabinEnvironment()
+        AmbientAudioEngine.shared.syncFromEnvironment(isIndoor: false)
         NotificationCenter.default.addObserver(
             self, selector: #selector(appearanceChanged),
             name: AppearanceManager.didChangeNotification, object: nil
@@ -98,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.world.stopActiveToy()
             self?.desktopCursorOverlay.restoreSystemCursor()
             self?.displayClock?.setPace(.paused)
+            AmbientAudioEngine.shared.setSystemSuspended(true)
         })
         workspaceObservers.append(wsNC.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -106,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.systemSleeping = false
             self.lastTick = CACurrentMediaTime()
             self.updateDisplayClockPace()
+            AmbientAudioEngine.shared.setSystemSuspended(false)
         })
 
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -181,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         desktopCursorOverlay.restoreSystemCursor()
         world.stopActiveToy()
+        AmbientAudioEngine.shared.stopImmediately()
         let wsNC = NSWorkspace.shared.notificationCenter
         for obs in workspaceObservers { wsNC.removeObserver(obs) }
         workspaceObservers.removeAll()
@@ -295,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func appearanceChanged() {
         world.refreshCabinEnvironment()
+        AmbientAudioEngine.shared.syncFromEnvironment(isIndoor: mainWindow?.isIndoorRoomVisible ?? false)
         updateDisplayClockPace()
         for v in overlayViews { v.renderFrame() }
     }
@@ -323,6 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if runtimeCheckTimer <= 0 {
             runtimeCheckTimer = 3.0
             world.refreshCabinEnvironment()
+            AmbientAudioEngine.shared.syncFromEnvironment(isIndoor: mainWindow?.isIndoorRoomVisible ?? false)
             syncUsageStatsToPets()
             evaluateWildEncounters()
             let changed = syncRunningStates(initial: false)
@@ -931,6 +937,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             controller.onEncounterSettingsChanged = { [weak self] in
                 self?.rebuildMenu()
+            }
+            controller.onIndoorRoomVisibilityChanged = { isIndoor in
+                AmbientAudioEngine.shared.syncFromEnvironment(isIndoor: isIndoor)
             }
             mainWindow = controller
         }

@@ -61,6 +61,7 @@ Run `./scripts/package-release.sh` to build the `.dmg` installer and the `.zip` 
 
 ## Inspiration & Credits
 
+- Ambient sounds use [CC0 field recordings](Sources/PawHerd/Resources/Sounds/Ambient/CREDITS.md) and original synthesized effects.
 - [obsidian-prism](https://github.com/RMvdesi/obsidian-prism) inspired the pixel companions and cozy scenes. PawHerd's code, shaders, and sprites are independently implemented.
 - [claude-web](https://github.com/claudenoshujin/claude-web) inspired mascot stacking.
 - [Tauri Updater](https://v2.tauri.app/plugin/updater/) and [Sparkle](https://sparkle-project.org/documentation/publishing/) inspired the static update manifest used when the GitHub API is unavailable.

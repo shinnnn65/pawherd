@@ -40,6 +40,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var onSkipEncounter: ((WildEncounter) -> Void)?
     var onEncounterSettingsChanged: (() -> Void)?
     var onStartHideAndSeek: (() -> Void)?
+    var onIndoorRoomVisibilityChanged: ((Bool) -> Void)?
+    private var lastReportedIndoorRoomVisible = false
 
     init(world: PetWorld,
          rosterStore: PetRosterStore? = nil,
@@ -135,6 +137,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         refreshPets()
         petSpace.setActive(currentPage == .pets)
         achievements.setActive(currentPage == .achievements)
+        notifyIndoorRoomVisibilityIfNeeded()
     }
 
     func showPetDexEncounters(selectingID: String? = nil) {
@@ -152,8 +155,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window?.isVisible == true && (currentPage == .pets || currentPage == .dex)
     }
 
+    var isIndoorRoomVisible: Bool {
+        window?.isVisible == true && window?.isMiniaturized != true && currentPage == .pets
+    }
+
     var isActivelyAnimatingRoom: Bool {
         window?.isVisible == true && currentPage == .pets && petSpace.isVisiblyAnimatingRoom
+    }
+
+    private func notifyIndoorRoomVisibilityIfNeeded(overrideVisible: Bool? = nil) {
+        let visible = overrideVisible ?? isIndoorRoomVisible
+        guard visible != lastReportedIndoorRoomVisible else { return }
+        lastReportedIndoorRoomVisible = visible
+        onIndoorRoomVisibilityChanged?(visible)
     }
 
     func tickRoomIfVisible(now: CFTimeInterval) {
@@ -270,11 +284,21 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             achievements.setActive(true)
             achievements.reloadData()
         }
+        notifyIndoorRoomVisibilityIfNeeded()
     }
 
     func windowWillClose(_ notification: Notification) {
         petSpace.setActive(false)
         achievements.setActive(false)
+        notifyIndoorRoomVisibilityIfNeeded(overrideVisible: false)
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        notifyIndoorRoomVisibilityIfNeeded(overrideVisible: false)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        notifyIndoorRoomVisibilityIfNeeded()
     }
 
     private func configureContent(in window: NSWindow) {
@@ -380,6 +404,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             settings.reloadPreferences()
         }
         updateSummary()
+        notifyIndoorRoomVisibilityIfNeeded()
     }
 
     private func updateSummary() {

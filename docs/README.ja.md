@@ -61,6 +61,7 @@ open dist/PawHerd.app
 
 ## インスピレーション・参考プロジェクト
 
+- 環境音には [CC0 のフィールド録音](../Sources/PawHerd/Resources/Sounds/Ambient/CREDITS.md) と独自の合成音を使用しています。
 - [obsidian-prism](https://github.com/RMvdesi/obsidian-prism) のピクセル仲間と情景表現から、マルチキャラクターのデスクトップ設計に着想を得ました。PawHerd のコード・シェーダー・ドット絵素材はすべて独自実装です。
 - [claude-web](https://github.com/claudenoshujin/claude-web) からペットのスタッキング（積み重なり）の着想を得ました。
 - [Tauri Updater](https://v2.tauri.app/plugin/updater/) と [Sparkle](https://sparkle-project.org/documentation/publishing/) を参考に、GitHub API 利用不可時の静的アップデートマニフェストを設計しました。

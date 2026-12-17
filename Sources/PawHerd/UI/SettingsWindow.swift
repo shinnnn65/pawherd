@@ -89,6 +89,10 @@ final class SettingsViewController: NSViewController {
     private let loginToggle = PixelToggleSwitch()
     private let loginStatus = NSTextField(labelWithString: "")
     private let soundEffectsToggle = PixelToggleSwitch()
+    private let ambientSoundToggle = PixelToggleSwitch()
+    private let ambientVolumeSlider = NSSlider(value: Double(AmbientAudioEngine.defaultVolume), minValue: 0.05, maxValue: 1.0, target: nil, action: nil)
+    private let ambientVolumeValue = NSTextField(labelWithString: "")
+    private let ambientVolumeRow = NSStackView()
     private let autoCheckToggle = PixelToggleSwitch()
     private let dailyCheckToggle = PixelToggleSwitch()
     private let wildAlertsToggle = PixelToggleSwitch()
@@ -119,6 +123,8 @@ final class SettingsViewController: NSViewController {
     private var languageBodyLabel: NSTextField?
     private var launchBodyLabel: NSTextField?
     private var soundBodyLabel: NSTextField?
+    private var ambientBodyLabel: NSTextField?
+    private var ambientVolumeBodyLabel: NSTextField?
     private var petsHeading: NSTextField?
     private var wildAlertsBodyLabel: NSTextField?
     private var outingCapBodyLabel: NSTextField?
@@ -156,6 +162,9 @@ final class SettingsViewController: NSViewController {
         appearanceControl.reload()
         updateLoginControls()
         soundEffectsToggle.isOn = SoundEffectsManager.shared.isEnabled
+        ambientSoundToggle.isOn = AmbientAudioEngine.shared.isEnabled
+        ambientVolumeSlider.doubleValue = Double(AmbientAudioEngine.shared.volume)
+        updateAmbientVolumeUI()
         autoCheckToggle.isOn = AutoUpdater.shared.autoCheckEnabled
         dailyCheckToggle.isOn = AutoUpdater.shared.dailyCheckEnabled
         updateEncounterSettings(alertsEnabled: wildAlertsEnabled, maxDesktopPets: maxDesktopPets)
@@ -199,6 +208,13 @@ final class SettingsViewController: NSViewController {
         loginToggle.action = #selector(changeLaunchAtLogin(_:))
         soundEffectsToggle.target = self
         soundEffectsToggle.action = #selector(changeSoundEffects(_:))
+        ambientSoundToggle.target = self
+        ambientSoundToggle.action = #selector(changeAmbientSound(_:))
+        ambientVolumeSlider.target = self
+        ambientVolumeSlider.action = #selector(changeAmbientVolume(_:))
+        ambientVolumeSlider.isContinuous = true
+        ambientVolumeValue.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        secondaryLabels.append(ambientVolumeValue)
         dailyCheckToggle.target = self
         dailyCheckToggle.action = #selector(changeAutoCheck(_:))
         autoCheckToggle.target = self
@@ -317,6 +333,28 @@ final class SettingsViewController: NSViewController {
             let soundRow = self.makeRow(leading: soundLbl, trailing: self.soundEffectsToggle)
             content.addArrangedSubview(soundRow)
             soundRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+
+            let div3 = self.makeDivider()
+            content.addArrangedSubview(div3)
+            div3.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+
+            let ambientLbl = self.makeBodyLabel(L10n.tr("启用环境音", en: "Enable Ambient Sound", ja: "環境音を有効にする"))
+            self.ambientBodyLabel = ambientLbl
+            let ambientRow = self.makeRow(leading: ambientLbl, trailing: self.ambientSoundToggle)
+            content.addArrangedSubview(ambientRow)
+            ambientRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+
+            let volLbl = self.makeBodyLabel(L10n.tr("环境音音量", en: "Ambient Volume", ja: "環境音の音量"))
+            self.ambientVolumeBodyLabel = volLbl
+            self.ambientVolumeSlider.widthAnchor.constraint(equalToConstant: 148).isActive = true
+            let volSpacer = NSView()
+            volSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            self.ambientVolumeRow.orientation = .horizontal
+            self.ambientVolumeRow.alignment = .centerY
+            self.ambientVolumeRow.spacing = 10
+            [volLbl, volSpacer, self.ambientVolumeSlider, self.ambientVolumeValue].forEach { self.ambientVolumeRow.addArrangedSubview($0) }
+            content.addArrangedSubview(self.ambientVolumeRow)
+            self.ambientVolumeRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         }
         sectionCards[.general] = generalCard
 
@@ -559,6 +597,8 @@ final class SettingsViewController: NSViewController {
         languageButtons.values.forEach { $0.needsDisplay = true }
         loginToggle.needsDisplay = true
         soundEffectsToggle.needsDisplay = true
+        ambientSoundToggle.needsDisplay = true
+        ambientVolumeSlider.trackFillColor = p.primaryBtnShadow
         autoCheckToggle.needsDisplay = true
         dailyCheckToggle.needsDisplay = true
         wildAlertsToggle.needsDisplay = true
@@ -578,6 +618,8 @@ final class SettingsViewController: NSViewController {
         languageBodyLabel?.stringValue = L10n.tr("界面语言", en: "App Language", ja: "表示言語")
         launchBodyLabel?.stringValue = L10n.tr("登录时打开 PawHerd", en: "Open PawHerd at Login", ja: "ログイン時に PawHerd を開く")
         soundBodyLabel?.stringValue = L10n.tr("启用音效", en: "Enable Sound Effects", ja: "効果音を有効にする")
+        ambientBodyLabel?.stringValue = L10n.tr("启用环境音", en: "Enable Ambient Sound", ja: "環境音を有効にする")
+        ambientVolumeBodyLabel?.stringValue = L10n.tr("环境音音量", en: "Ambient Volume", ja: "環境音の音量")
         petsHeading?.stringValue = Section.pets.title
         wildAlertsBodyLabel?.stringValue = L10n.tr("野生偶遇提示", en: "Wild Encounter Alerts", ja: "野生遭遇の通知")
         outingCapBodyLabel?.stringValue = L10n.settingsOutingCapLabel
@@ -651,6 +693,25 @@ final class SettingsViewController: NSViewController {
         if sender.isOn {
             SoundEffectsManager.shared.play(.toggleOn)
         }
+    }
+
+    private func updateAmbientVolumeUI() {
+        let pct = Int((AmbientAudioEngine.shared.volume * 100).rounded())
+        ambientVolumeValue.stringValue = "\(pct)%"
+        ambientVolumeRow.isHidden = !ambientSoundToggle.isOn
+    }
+
+    @objc private func changeAmbientSound(_ sender: PixelToggleSwitch) {
+        AmbientAudioEngine.shared.isEnabled = sender.isOn
+        if sender.isOn {
+            AmbientAudioEngine.shared.syncFromEnvironment()
+        }
+        updateAmbientVolumeUI()
+    }
+
+    @objc private func changeAmbientVolume(_ sender: NSSlider) {
+        AmbientAudioEngine.shared.volume = Float(sender.doubleValue)
+        updateAmbientVolumeUI()
     }
 
     @objc private func changeAutoCheck(_ sender: PixelToggleSwitch) {

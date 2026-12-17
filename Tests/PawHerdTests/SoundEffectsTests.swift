@@ -79,13 +79,11 @@ final class SoundEffectsTests: XCTestCase {
         XCTAssertTrue(manager.play(.hideSeekCatch))
         XCTAssertEqual(played, [.hideSeekCatch])
 
-        // Cooldown prevents immediate duplicate playback
         XCTAssertFalse(manager.play(.hideSeekCatch))
         now += 0.5
         XCTAssertTrue(manager.play(.hideSeekWin))
         XCTAssertEqual(played, [.hideSeekCatch, .hideSeekWin])
 
-        // Disabling persists and suppresses playback
         manager.isEnabled = false
         XCTAssertFalse(manager.isEnabled)
         XCTAssertFalse(defaults.bool(forKey: SoundEffectsManager.defaultsKey))
@@ -93,8 +91,60 @@ final class SoundEffectsTests: XCTestCase {
         XCTAssertFalse(manager.play(.achievementClaimBronze))
         XCTAssertEqual(played.count, 2)
 
-        // New instance reads persisted disabled state
         let reloaded = SoundEffectsManager(defaults: defaults, resourceSearchRoots: [], playbackHandler: { _, _, _ in })
         XCTAssertFalse(reloaded.isEnabled)
+    }
+
+    func testAmbientAudioDefaultsDisabledPersistsAndMapsIndoorOutdoorScenes() {
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let engine = AmbientAudioEngine(defaults: defaults, enableHardwareEngine: false)
+        XCTAssertFalse(engine.isEnabled, "Ambient audio should default to OFF")
+        XCTAssertEqual(engine.volume, AmbientAudioEngine.defaultVolume, accuracy: 0.001)
+
+        let outdoorRain = AmbientMixTarget.resolve(for: AmbientScene(weather: .rain, weatherIntensity: 1.0, isNight: false, isIndoor: false))
+        let indoorRainNight = AmbientMixTarget.resolve(for: AmbientScene(weather: .rain, weatherIntensity: 1.0, isNight: true, isIndoor: true))
+        XCTAssertGreaterThan(outdoorRain[.leaves], 0.5)
+        XCTAssertEqual(outdoorRain[.hearth], 0)
+        XCTAssertGreaterThan(indoorRainNight[.hearth], 0)
+        XCTAssertLessThan(indoorRainNight.outdoorLowpassHz, outdoorRain.outdoorLowpassHz)
+        XCTAssertLessThan(indoorRainNight.outdoorScale, outdoorRain.outdoorScale)
+
+        // When disabled, rendered samples remain silent
+        let silent = engine.renderTestFrames(count: 512)
+        XCTAssertTrue(silent.allSatisfy { $0 == 0 })
+
+        // When enabled, rendered samples are finite, bounded, and non-zero
+        engine.isEnabled = true
+        engine.volume = 0.6
+        engine.updateScene(AmbientScene(weather: .rain, weatherIntensity: 1.0, isNight: true, isIndoor: true))
+        let active = engine.renderTestFrames(count: 4096)
+        XCTAssertTrue(active.allSatisfy { $0.isFinite && abs($0) <= 1.0 })
+        XCTAssertTrue(active.contains { abs($0) > 0.0005 })
+
+        let reloaded = AmbientAudioEngine(defaults: defaults, enableHardwareEngine: false)
+        XCTAssertTrue(reloaded.isEnabled)
+        XCTAssertEqual(reloaded.volume, 0.6, accuracy: 0.001)
+    }
+
+    func testAmbientRecordingsAndSceneIsolation() {
+        for source in AmbientSource.allCases {
+            let samples = source.load()
+            XCTAssertGreaterThan(samples.count, Int(source.duration.upperBound * 32000), String(describing: source))
+            XCTAssertTrue(samples.contains { abs($0) > 0.01 })
+        }
+        var scene = AmbientScene(weather: .sunny, weatherIntensity: 1, isNight: true, isIndoor: false)
+        let night = AmbientMixTarget.resolve(for: scene)
+        XCTAssertEqual(AmbientSource.allCases.filter { night[$0] > 0 }, [.cricket, .cicada])
+        scene.weather = .snow
+        XCTAssertEqual(AmbientMixTarget.resolve(for: scene)[.hearth], 0)
+        scene.isIndoor = true
+        let cabin = AmbientMixTarget.resolve(for: scene)
+        XCTAssertGreaterThan(cabin[.hearth], 10 * cabin[.gust])
+        scene.weather = .rain
+        XCTAssertGreaterThan(AmbientMixTarget.resolve(for: scene)[.pane], 0)
+        scene.isIndoor = false
+        XCTAssertEqual(AmbientMixTarget.resolve(for: scene)[.pane], 0)
     }
 }
