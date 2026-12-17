@@ -145,14 +145,24 @@ struct PetRenderSnapshot {
         }
 
         let tickleShake: CGFloat = p.petTickleShakeTimer > 0 ? CGFloat(sin(world.t * 48) * 2.2) : 0
-        let scaleX = p.w / p.spriteW * (1 + (motion?.squish ?? 0) * 0.42)
+        let inPinballAir = world.isPetPinballActive
+            && p.pinball.sessionID == world.pinballSessionID
+            && p.pinball.phase == .airborne
+        let pinballSX: CGFloat = inPinballAir ? p.pinball.scaleX : 1
+        let pinballSY: CGFloat = inPinballAir ? p.pinball.scaleY : 1
+        let scaleX = p.w / p.spriteW * (1 + (motion?.squish ?? 0) * 0.42) * pinballSX
         let inset = motion == nil ? 0 : CGFloat(v.weatherInset + v.height / 4) * p.px
-        let originX = p.cx - (p.spriteW / 2 + inset) * scaleX
-        let scaleY = p.h / p.spriteH * restScale
+        let originX = inPinballAir
+            ? (p.cx - p.spriteW * scaleX / 2)
+            : (p.cx - (p.spriteW / 2 + inset) * scaleX)
+        let scaleY = p.h / p.spriteH * restScale * pinballSY
         let ceilingLift: CGFloat = (surface == .ceiling && heldFrame == nil) ? CGFloat(v.ceilingGripRow) * p.px * scaleY : 0
         let safeScale = max(1, scale)
+        let baseDrawY = inPinballAir
+            ? (p.cy - p.spriteH * scaleY / 2)
+            : (p.y + ceilingLift + (motion?.bob ?? 0) * p.px)
         let drawX = ((originX + tickleShake) * safeScale).rounded() / safeScale
-        let drawY = ((p.y + ceilingLift + (motion?.bob ?? 0) * p.px) * safeScale).rounded() / safeScale
+        let drawY = (baseDrawY * safeScale).rounded() / safeScale
 
         self.sprite = sp
         self.variant = v

@@ -3,6 +3,7 @@ import Foundation
 /// Extensible catalog of desktop mini-games backed by `MiniGameRecordStore`.
 enum MiniGameID: String, Codable, CaseIterable {
     case hideAndSeek
+    case petPinball
 }
 
 struct MiniGameDescriptor: Equatable {
@@ -23,6 +24,18 @@ struct MiniGameDescriptor: Equatable {
                     "所有桌面伙伴会散开躲到全屏幕的窗口边缘、桌面掩体与屏幕顶部。揭开或最小化窗口会惊出宠物，20 秒内全部点出来即可获胜并提升连胜难度。",
                     en: "Pets scatter and hide behind open windows, desktop cover, and screen tops. Drag or minimize windows to flush them out—click every pet within 20s to win and raise the streak difficulty.",
                     ja: "仲間たちが画面端やウィンドウの縁、デスクトップの茂みに散らばって隠れます。ウィンドウを動かしたり最小化して見つけ出し、20秒以内に全員クリックすれば勝利！"
+                )
+            ),
+            MiniGameDescriptor(
+                id: .petPinball,
+                title: L10n.tr("团子弹珠台", en: "Pet Pinball", ja: "ペットピンボール"),
+                subtitle: L10n.tr("1→N 弹珠生存战 · 难度阶梯",
+                                  en: "1→N Survival · Escalating Speed",
+                                  ja: "1→Nサバイバル・難易度上昇"),
+                summary: L10n.tr(
+                    "1 到 N 只桌面伙伴轮番化作弹性像素弹珠升空，移动鼠标控制底边蹦床接住全员！撞击桌面窗口与伙伴互撞会持续加速，任意一只落地即结束。",
+                    en: "1 to N pets launch into the air like bouncy pixel pinballs. Move your mouse to slide the bottom trampoline and keep everyone airborne—window hits and pet bonks build speed until anyone drops!",
+                    ja: "1〜N匹の仲間が次々と弾むピクセルピンボールに変身！マウスで底辺のトランポリンを操作して全員を落とさず支えよう。ウィンドウ衝突や仲間同士のバウンドでさらに加速！"
                 )
             ),
         ]
@@ -293,19 +306,295 @@ struct HideAndSeekStats: Codable, Equatable {
 }
 
 private struct PersistedMiniGameRecords: Codable {
-    var schemaVersion: Int = 1
+    var schemaVersion: Int = 2
     var hideAndSeek: HideAndSeekStats = HideAndSeekStats()
+    var petPinball: PetPinballStats = PetPinballStats()
+
+    init(
+        schemaVersion: Int = 2,
+        hideAndSeek: HideAndSeekStats = HideAndSeekStats(),
+        petPinball: PetPinballStats = PetPinballStats()
+    ) {
+        self.schemaVersion = schemaVersion
+        self.hideAndSeek = hideAndSeek
+        self.petPinball = petPinball
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        hideAndSeek = try c.decodeIfPresent(HideAndSeekStats.self, forKey: .hideAndSeek) ?? HideAndSeekStats()
+        petPinball = try c.decodeIfPresent(PetPinballStats.self, forKey: .petPinball) ?? PetPinballStats()
+    }
+}
+
+/// Difficulty ladder for Pet Pinball survival: higher tiers move faster and ramp speed harder on every bounce.
+enum PetPinballDifficulty: String, Codable, CaseIterable, Comparable {
+    case standard
+    case tricky
+    case master
+
+    static func < (lhs: PetPinballDifficulty, rhs: PetPinballDifficulty) -> Bool {
+        lhs.rank < rhs.rank
+    }
+
+    var rank: Int {
+        switch self {
+        case .standard: return 0
+        case .tricky: return 1
+        case .master: return 2
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .standard: return L10n.tr("轻松弹跳", en: "Casual", ja: "かんたん")
+        case .tricky: return L10n.tr("进阶弹射", en: "Tricky", ja: "ふつう")
+        case .master: return L10n.tr("大师乱斗", en: "Master", ja: "マスター")
+        }
+    }
+
+    var gravity: CGFloat {
+        switch self {
+        case .standard: return 460
+        case .tricky: return 680
+        case .master: return 920
+        }
+    }
+
+    var launchSpeed: CGFloat {
+        switch self {
+        case .standard: return 380
+        case .tricky: return 460
+        case .master: return 540
+        }
+    }
+
+    var targetBounceHeightFraction: CGFloat {
+        switch self {
+        case .standard: return 0.76
+        case .tricky: return 0.80
+        case .master: return 0.84
+        }
+    }
+
+    var apexRiseSeconds: CGFloat {
+        switch self {
+        case .standard: return 1.72
+        case .tricky: return 1.44
+        case .master: return 1.20
+        }
+    }
+
+    var windowBoost: CGFloat {
+        switch self {
+        case .standard: return 1.03
+        case .tricky: return 1.05
+        case .master: return 1.07
+        }
+    }
+
+    var cornerBoost: CGFloat {
+        switch self {
+        case .standard: return 1.08
+        case .tricky: return 1.11
+        case .master: return 1.14
+        }
+    }
+
+    var petCollisionBoost: CGFloat {
+        switch self {
+        case .standard: return 1.06
+        case .tricky: return 1.09
+        case .master: return 1.12
+        }
+    }
+
+    var starBoost: CGFloat {
+        switch self {
+        case .standard: return 1.14
+        case .tricky: return 1.18
+        case .master: return 1.22
+        }
+    }
+
+    var cloudSlowFactor: CGFloat {
+        switch self {
+        case .standard: return 0.74
+        case .tricky: return 0.76
+        case .master: return 0.78
+        }
+    }
+
+    var maxSpeed: CGFloat {
+        switch self {
+        case .standard: return 780
+        case .tricky: return 960
+        case .master: return 1180
+        }
+    }
+
+    var maxSpeedMultiplier: CGFloat {
+        switch self {
+        case .standard: return 1.22
+        case .tricky: return 1.32
+        case .master: return 1.42
+        }
+    }
+
+    var waveInterval: Double {
+        switch self {
+        case .standard: return 10.5
+        case .tricky: return 8.5
+        case .master: return 6.8
+        }
+    }
+
+    var waveBounceThreshold: Int {
+        switch self {
+        case .standard: return 14
+        case .tricky: return 11
+        case .master: return 9
+        }
+    }
+
+    var paddleBaseWidth: CGFloat {
+        switch self {
+        case .standard: return 220
+        case .tricky: return 196
+        case .master: return 172
+        }
+    }
+
+    var paddleMinWidth: CGFloat {
+        switch self {
+        case .standard: return 108
+        case .tricky: return 96
+        case .master: return 86
+        }
+    }
+
+    var paddleShrinkDuration: Double {
+        switch self {
+        case .standard: return 65.0
+        case .tricky: return 55.0
+        case .master: return 45.0
+        }
+    }
+
+    var streakQualifySeconds: Double {
+        switch self {
+        case .standard: return 18.0
+        case .tricky: return 22.0
+        case .master: return 26.0
+        }
+    }
+
+    static func forStreak(_ streak: Int) -> PetPinballDifficulty {
+        if streak <= 1 { return .standard }
+        if streak <= 3 { return .tricky }
+        return .master
+    }
+}
+
+struct PetPinballPetParticipation: Equatable {
+    let petID: String
+    let airborneSeconds: Double
+    let windowHits: Int
+    let petCollisions: Int
+    let paddleSaves: Int
+    let dropped: Bool
+}
+
+struct PetPinballRoundRecord: Codable, Equatable, Identifiable {
+    let id: UUID
+    let playedAt: Date
+    let difficulty: PetPinballDifficulty
+    let totalPets: Int
+    let peakAirbornePets: Int
+    let survivalSeconds: Double
+    let maxCombo: Int
+    let windowHits: Int
+    let petCollisions: Int
+    let clutchSaves: Int
+    let grade: MiniGameGrade
+    let mvpPetID: String?
+    let droppedPetID: String?
+    let isNewBest: Bool
+}
+
+struct PetPinballPetStat: Codable, Equatable {
+    let petID: String
+    var roundsPlayed: Int = 0
+    var totalAirborneSeconds: Double = 0
+    var bestAirborneSeconds: Double = 0
+    var windowHits: Int = 0
+    var petCollisions: Int = 0
+    var paddleSaves: Int = 0
+    var droppedCount: Int = 0
+}
+
+struct PetPinballStats: Codable, Equatable {
+    static let maxRecentRounds = 20
+
+    var totalRounds: Int = 0
+    var currentStreak: Int = 0
+    var bestStreak: Int = 0
+    var bestSurvivalSeconds: Double?
+    var bestSurvivalPetCount: Int = 0
+    var maxSimultaneousPets: Int = 0
+    var maxBounceCombo: Int = 0
+    var totalWindowHits: Int = 0
+    var totalPetCollisions: Int = 0
+    var totalClutchSaves: Int = 0
+    var petStats: [String: PetPinballPetStat] = [:]
+    var recentRounds: [PetPinballRoundRecord] = []
+    /// `nil` means difficulty automatically escalates with `currentStreak`.
+    var preferredDifficulty: PetPinballDifficulty? = nil
+
+    var nextAutoDifficulty: PetPinballDifficulty {
+        preferredDifficulty ?? PetPinballDifficulty.forStreak(currentStreak)
+    }
+
+    var rankedPetStats: [PetPinballPetStat] {
+        petStats.values.sorted { lhs, rhs in
+            if abs(lhs.totalAirborneSeconds - rhs.totalAirborneSeconds) > 0.05 {
+                return lhs.totalAirborneSeconds > rhs.totalAirborneSeconds
+            }
+            if abs(lhs.bestAirborneSeconds - rhs.bestAirborneSeconds) > 0.05 {
+                return lhs.bestAirborneSeconds > rhs.bestAirborneSeconds
+            }
+            return lhs.petID < rhs.petID
+        }
+    }
+
+    var airborneKingPetStat: PetPinballPetStat? {
+        rankedPetStats.first { $0.roundsPlayed > 0 }
+    }
+
+    var bumperChampPetStat: PetPinballPetStat? {
+        petStats.values
+            .filter { $0.petCollisions > 0 }
+            .max { lhs, rhs in
+                if lhs.petCollisions != rhs.petCollisions {
+                    return lhs.petCollisions < rhs.petCollisions
+                }
+                return lhs.petID > rhs.petID
+            }
+    }
 }
 
 /// Persistent mini-game archive stored cleanly alongside the user's PawHerd support files.
 final class MiniGameRecordStore {
     let fileURL: URL
     private(set) var hideAndSeek: HideAndSeekStats
+    private(set) var petPinball: PetPinballStats
     var onChange: (() -> Void)?
 
     init(fileURL: URL? = nil) {
         self.fileURL = fileURL ?? Self.defaultFileURL()
         self.hideAndSeek = HideAndSeekStats()
+        self.petPinball = PetPinballStats()
         load()
     }
 
@@ -319,6 +608,12 @@ final class MiniGameRecordStore {
 
     func setPreferredDifficulty(_ difficulty: HideAndSeekDifficulty?) {
         hideAndSeek.preferredDifficulty = difficulty
+        save()
+        onChange?()
+    }
+
+    func setPetPinballPreferredDifficulty(_ difficulty: PetPinballDifficulty?) {
+        petPinball.preferredDifficulty = difficulty
         save()
         onChange?()
     }
@@ -464,12 +759,126 @@ final class MiniGameRecordStore {
         onChange?()
     }
 
+    @discardableResult
+    func recordPetPinballRound(
+        difficulty: PetPinballDifficulty,
+        totalPets: Int,
+        peakAirbornePets: Int,
+        fullAirborneSeconds: Double,
+        survivalSeconds: Double,
+        maxCombo: Int,
+        windowHits: Int,
+        petCollisions: Int,
+        clutchSaves: Int,
+        droppedPetID: String?,
+        participations: [PetPinballPetParticipation],
+        playedAt: Date = Date()
+    ) -> PetPinballRoundRecord {
+        let clampedSurvival = max(0.1, survivalSeconds)
+        let grade: MiniGameGrade
+        if clampedSurvival >= 45.0 || fullAirborneSeconds >= 10.0 {
+            grade = .s
+        } else if clampedSurvival >= 28.0 {
+            grade = .a
+        } else if clampedSurvival >= 15.0 {
+            grade = .b
+        } else {
+            grade = .c
+        }
+
+        var isNewBest = false
+        if let prevBest = petPinball.bestSurvivalSeconds {
+            if clampedSurvival > prevBest + 0.05 {
+                isNewBest = true
+                petPinball.bestSurvivalSeconds = clampedSurvival
+                petPinball.bestSurvivalPetCount = peakAirbornePets
+            }
+        } else {
+            isNewBest = true
+            petPinball.bestSurvivalSeconds = clampedSurvival
+            petPinball.bestSurvivalPetCount = peakAirbornePets
+        }
+
+        petPinball.totalRounds += 1
+        if clampedSurvival >= difficulty.streakQualifySeconds {
+            petPinball.currentStreak += 1
+            petPinball.bestStreak = max(petPinball.bestStreak, petPinball.currentStreak)
+        } else {
+            petPinball.currentStreak = 0
+        }
+        petPinball.maxSimultaneousPets = max(petPinball.maxSimultaneousPets, peakAirbornePets)
+        petPinball.maxBounceCombo = max(petPinball.maxBounceCombo, maxCombo)
+        petPinball.totalWindowHits += windowHits
+        petPinball.totalPetCollisions += petCollisions
+        petPinball.totalClutchSaves += clutchSaves
+
+        for entry in participations {
+            var stat = petPinball.petStats[entry.petID] ?? PetPinballPetStat(petID: entry.petID)
+            stat.roundsPlayed += 1
+            stat.totalAirborneSeconds += max(0, entry.airborneSeconds)
+            stat.bestAirborneSeconds = max(stat.bestAirborneSeconds, entry.airborneSeconds)
+            stat.windowHits += entry.windowHits
+            stat.petCollisions += entry.petCollisions
+            stat.paddleSaves += entry.paddleSaves
+            if entry.dropped {
+                stat.droppedCount += 1
+            }
+            petPinball.petStats[entry.petID] = stat
+        }
+
+        let mvpPetID = participations.sorted { lhs, rhs in
+            if abs(lhs.airborneSeconds - rhs.airborneSeconds) > 0.05 {
+                return lhs.airborneSeconds > rhs.airborneSeconds
+            }
+            let lhsImpact = lhs.windowHits + lhs.petCollisions
+            let rhsImpact = rhs.windowHits + rhs.petCollisions
+            if lhsImpact != rhsImpact {
+                return lhsImpact > rhsImpact
+            }
+            return lhs.petID < rhs.petID
+        }.first?.petID
+
+        let record = PetPinballRoundRecord(
+            id: UUID(),
+            playedAt: playedAt,
+            difficulty: difficulty,
+            totalPets: totalPets,
+            peakAirbornePets: peakAirbornePets,
+            survivalSeconds: clampedSurvival,
+            maxCombo: maxCombo,
+            windowHits: windowHits,
+            petCollisions: petCollisions,
+            clutchSaves: clutchSaves,
+            grade: grade,
+            mvpPetID: mvpPetID,
+            droppedPetID: droppedPetID,
+            isNewBest: isNewBest
+        )
+        petPinball.recentRounds.insert(record, at: 0)
+        if petPinball.recentRounds.count > PetPinballStats.maxRecentRounds {
+            petPinball.recentRounds.removeSubrange(PetPinballStats.maxRecentRounds...)
+        }
+
+        save()
+        onChange?()
+        return record
+    }
+
+    func resetPetPinballRecords() {
+        let keptDifficulty = petPinball.preferredDifficulty
+        petPinball = PetPinballStats()
+        petPinball.preferredDifficulty = keptDifficulty
+        save()
+        onChange?()
+    }
+
     private func load() {
         guard let data = try? Data(contentsOf: fileURL) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let decoded = try? decoder.decode(PersistedMiniGameRecords.self, from: data) else { return }
         hideAndSeek = decoded.hideAndSeek
+        petPinball = decoded.petPinball
     }
 
     private func save() {
@@ -478,7 +887,7 @@ final class MiniGameRecordStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        let payload = PersistedMiniGameRecords(schemaVersion: 1, hideAndSeek: hideAndSeek)
+        let payload = PersistedMiniGameRecords(schemaVersion: 2, hideAndSeek: hideAndSeek, petPinball: petPinball)
         guard let data = try? encoder.encode(payload) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }

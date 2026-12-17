@@ -6,6 +6,7 @@ final class GamesViewController: NSViewController {
     let recordStore: MiniGameRecordStore?
 
     var onStartHideAndSeek: (() -> Void)?
+    var onStartPetPinball: (() -> Void)?
 
     private let headerCard = PixelPanelView()
     private let titleLabel = NSTextField(labelWithString: "")
@@ -51,11 +52,12 @@ final class GamesViewController: NSViewController {
         gameSelector.spacing = 8
         gameSelector.alignment = .centerY
         gameSelector.translatesAutoresizingMaskIntoConstraints = false
-        for desc in MiniGameDescriptor.all {
-            let btn = PixelActionButton(title: desc.title, style: .primary, target: self, action: #selector(selectGameClicked(_:)))
+        for (idx, desc) in MiniGameDescriptor.all.enumerated() {
+            let btn = PixelActionButton(title: desc.title, style: desc.id == selectedGame ? .primary : .secondary, target: self, action: #selector(selectGameClicked(_:)))
             btn.fontSize = 12
             btn.minWidth = 112
             btn.buttonHeight = 28
+            btn.tag = idx
             gameButtons.append((desc.id, btn))
             gameSelector.addArrangedSubview(btn)
         }
@@ -198,9 +200,16 @@ final class GamesViewController: NSViewController {
 
     private func updateDifficultySegmentLabels() {
         difficultySegment.setLabel(L10n.tr("自动进阶", en: "Auto", ja: "自動"), forSegment: 0)
-        difficultySegment.setLabel(L10n.tr("轻松", en: "Casual", ja: "かんたん"), forSegment: 1)
-        difficultySegment.setLabel(L10n.tr("进阶", en: "Tricky", ja: "ふつう"), forSegment: 2)
-        difficultySegment.setLabel(L10n.tr("大师", en: "Master", ja: "マスター"), forSegment: 3)
+        switch selectedGame {
+        case .hideAndSeek:
+            difficultySegment.setLabel(L10n.tr("轻松", en: "Casual", ja: "かんたん"), forSegment: 1)
+            difficultySegment.setLabel(L10n.tr("进阶", en: "Tricky", ja: "ふつう"), forSegment: 2)
+            difficultySegment.setLabel(L10n.tr("大师", en: "Master", ja: "マスター"), forSegment: 3)
+        case .petPinball:
+            difficultySegment.setLabel(L10n.tr("轻松", en: "Casual", ja: "かんたん"), forSegment: 1)
+            difficultySegment.setLabel(L10n.tr("进阶", en: "Tricky", ja: "ふつう"), forSegment: 2)
+            difficultySegment.setLabel(L10n.tr("大师", en: "Master", ja: "マスター"), forSegment: 3)
+        }
     }
 
     func reloadLanguage() {
@@ -213,59 +222,111 @@ final class GamesViewController: NSViewController {
         comingSoonLabel?.stringValue = L10n.tr("· 更多桌面小游戏敬请期待", en: "· More desktop mini-games coming soon", ja: "· さらにミニゲームを追加予定")
         difficultyLabel.stringValue = L10n.tr("难度模式", en: "Difficulty", ja: "難易度")
         updateDifficultySegmentLabels()
-        startButton.title = L10n.tr("开始窗口捉迷藏", en: "Play Hide & Seek", ja: "かくれんぼを始める")
         resetButton.title = L10n.tr("清空纪录", en: "Reset Stats", ja: "記録を消去")
         reloadData()
     }
 
     func reloadData() {
         guard isViewLoaded else { return }
-        let desc = MiniGameDescriptor.all.first { $0.id == selectedGame } ?? MiniGameDescriptor.all[0]
-        let stats = (recordStore ?? world.miniGameRecords)?.hideAndSeek ?? HideAndSeekStats()
+        for item in gameButtons {
+            item.button.style = item.id == selectedGame ? .primary : .secondary
+        }
+        updateDifficultySegmentLabels()
 
+        let desc = MiniGameDescriptor.all.first { $0.id == selectedGame } ?? MiniGameDescriptor.all[0]
         titleLabel.stringValue = desc.title
-        subtitleLabel.stringValue = L10n.tr(
-            "当前下一局难度: \(stats.nextAutoDifficulty.label)",
-            en: "Next Auto Difficulty: \(stats.nextAutoDifficulty.label)",
-            ja: "次の自動難易度: \(stats.nextAutoDifficulty.label)"
-        )
         summaryLabel.stringValue = desc.summary
 
-        switch stats.preferredDifficulty {
-        case nil: difficultySegment.selectedSegment = 0
-        case .standard: difficultySegment.selectedSegment = 1
-        case .tricky: difficultySegment.selectedSegment = 2
-        case .master: difficultySegment.selectedSegment = 3
+        switch selectedGame {
+        case .hideAndSeek:
+            startButton.title = L10n.tr("开始窗口捉迷藏", en: "Play Hide & Seek", ja: "かくれんぼを始める")
+            let stats = (recordStore ?? world.miniGameRecords)?.hideAndSeek ?? HideAndSeekStats()
+            subtitleLabel.stringValue = L10n.tr(
+                "当前下一局难度: \(stats.nextAutoDifficulty.label)",
+                en: "Next Auto Difficulty: \(stats.nextAutoDifficulty.label)",
+                ja: "次の自動難易度: \(stats.nextAutoDifficulty.label)"
+            )
+            switch stats.preferredDifficulty {
+            case nil: difficultySegment.selectedSegment = 0
+            case .standard: difficultySegment.selectedSegment = 1
+            case .tricky: difficultySegment.selectedSegment = 2
+            case .master: difficultySegment.selectedSegment = 3
+            }
+
+            let bestText = stats.bestClearSeconds.map { String(format: "%.1fs", $0) } ?? "--"
+            let bestSub = stats.bestClearPetCount > 0
+                ? L10n.tr("\(stats.bestClearPetCount) 只全清最快", en: "Best \(stats.bestClearPetCount)-pet clear", ja: "\(stats.bestClearPetCount)匹最速クリア")
+                : L10n.tr("尚未完成全清", en: "No full clear yet", ja: "まだ全クリアなし")
+            let winText = stats.totalRounds > 0 ? String(format: "%.0f%%", stats.winRate * 100) : "--"
+            let winSub = L10n.tr(
+                "共 \(stats.totalRounds) 局 · 全清 \(stats.clearedRounds) 局",
+                en: "\(stats.totalRounds) rounds · \(stats.clearedRounds) cleared",
+                ja: "全 \(stats.totalRounds) 戦 · \(stats.clearedRounds) クリア"
+            )
+            let streakText = L10n.tr("\(stats.currentStreak) 连胜", en: "\(stats.currentStreak) Streak", ja: "\(stats.currentStreak)連勝")
+            let streakSub = L10n.tr("历史最高 \(stats.bestStreak) 连胜", en: "Best streak: \(stats.bestStreak)", ja: "自己ベスト \(stats.bestStreak)連勝")
+            let flushText = "\(stats.totalWindowFlushCatches)"
+            let flushSub = L10n.tr("单局最多抓获 \(stats.maxFoundInRound) 只", en: "Max caught in 1 round: \(stats.maxFoundInRound)", ja: "1回の最多発見: \(stats.maxFoundInRound) 匹")
+
+            let kpis = [
+                (L10n.tr("最快全清", en: "Best Clear", ja: "最速クリア"), bestText, bestSub),
+                (L10n.tr("全清胜率", en: "Clear Rate", ja: "クリア率"), winText, winSub),
+                (L10n.tr("连胜状态", en: "Win Streak", ja: "連勝記録"), streakText, streakSub),
+                (L10n.tr("掀窗抓获", en: "Window Flushes", ja: "窓めくり発見"), flushText, flushSub),
+            ]
+            for (idx, item) in kpis.enumerated() where idx < kpiCards.count {
+                kpiCards[idx].title.stringValue = item.0
+                kpiCards[idx].value.stringValue = item.1
+                kpiCards[idx].sub.stringValue = item.2
+            }
+            rebuildScrollSections(stats: stats)
+
+        case .petPinball:
+            startButton.title = L10n.tr("开始团子弹珠台", en: "Play Pet Pinball", ja: "ピンボールを始める")
+            let stats = (recordStore ?? world.miniGameRecords)?.petPinball ?? PetPinballStats()
+            subtitleLabel.stringValue = L10n.tr(
+                "当前下一局难度: \(stats.nextAutoDifficulty.label)",
+                en: "Next Auto Difficulty: \(stats.nextAutoDifficulty.label)",
+                ja: "次の自動難易度: \(stats.nextAutoDifficulty.label)"
+            )
+            switch stats.preferredDifficulty {
+            case nil: difficultySegment.selectedSegment = 0
+            case .standard: difficultySegment.selectedSegment = 1
+            case .tricky: difficultySegment.selectedSegment = 2
+            case .master: difficultySegment.selectedSegment = 3
+            }
+
+            let bestText = stats.bestSurvivalSeconds.map { String(format: "%.1fs", $0) } ?? "--"
+            let bestSub = stats.bestSurvivalPetCount > 0
+                ? L10n.tr("最高同空 \(stats.bestSurvivalPetCount) 只时创下", en: "With \(stats.bestSurvivalPetCount) pets airborne", ja: "\(stats.bestSurvivalPetCount)匹同時滞空で記録")
+                : L10n.tr("尚无生存纪录", en: "No survival run yet", ja: "まだ記録なし")
+            let peakText = stats.maxSimultaneousPets > 0
+                ? L10n.tr("\(stats.maxSimultaneousPets) 只", en: "\(stats.maxSimultaneousPets) Pets", ja: "\(stats.maxSimultaneousPets)匹")
+                : "--"
+            let peakSub = L10n.tr(
+                "共 \(stats.totalRounds) 局 · 达标连胜 \(stats.currentStreak)",
+                en: "\(stats.totalRounds) runs · Streak \(stats.currentStreak)",
+                ja: "全 \(stats.totalRounds) 戦 · 連続達成 \(stats.currentStreak)"
+            )
+            let comboText = stats.maxBounceCombo > 0 ? "x\(stats.maxBounceCombo)" : "--"
+            let comboSub = L10n.tr("累计撞击桌面窗口 \(stats.totalWindowHits) 次", en: "\(stats.totalWindowHits) total window hits", ja: "累計ウィンドウ衝突 \(stats.totalWindowHits) 回")
+            let bonkText = "\(stats.totalPetCollisions)"
+            let bonkSub = L10n.tr("累计极限擦边救球 \(stats.totalClutchSaves) 次", en: "\(stats.totalClutchSaves) clutch edge saves", ja: "累計ギリギリ救出 \(stats.totalClutchSaves) 回")
+
+            let kpis = [
+                (L10n.tr("最长坚持", en: "Best Survival", ja: "最長サバイバル"), bestText, bestSub),
+                (L10n.tr("最高同空", en: "Max Airborne", ja: "最大同時滞空"), peakText, peakSub),
+                (L10n.tr("最高连击", en: "Max Combo", ja: "最大コンボ"), comboText, comboSub),
+                (L10n.tr("宠碰宠总数", en: "Pet Bonks", ja: "仲間同士衝突"), bonkText, bonkSub),
+            ]
+            for (idx, item) in kpis.enumerated() where idx < kpiCards.count {
+                kpiCards[idx].title.stringValue = item.0
+                kpiCards[idx].value.stringValue = item.1
+                kpiCards[idx].sub.stringValue = item.2
+            }
+            rebuildPinballScrollSections(stats: stats)
         }
 
-        let bestText = stats.bestClearSeconds.map { String(format: "%.1fs", $0) } ?? "--"
-        let bestSub = stats.bestClearPetCount > 0
-            ? L10n.tr("\(stats.bestClearPetCount) 只全清最快", en: "Best \(stats.bestClearPetCount)-pet clear", ja: "\(stats.bestClearPetCount)匹最速クリア")
-            : L10n.tr("尚未完成全清", en: "No full clear yet", ja: "まだ全クリアなし")
-        let winText = stats.totalRounds > 0 ? String(format: "%.0f%%", stats.winRate * 100) : "--"
-        let winSub = L10n.tr(
-            "共 \(stats.totalRounds) 局 · 全清 \(stats.clearedRounds) 局",
-            en: "\(stats.totalRounds) rounds · \(stats.clearedRounds) cleared",
-            ja: "全 \(stats.totalRounds) 戦 · \(stats.clearedRounds) クリア"
-        )
-        let streakText = L10n.tr("\(stats.currentStreak) 连胜", en: "\(stats.currentStreak) Streak", ja: "\(stats.currentStreak)連勝")
-        let streakSub = L10n.tr("历史最高 \(stats.bestStreak) 连胜", en: "Best streak: \(stats.bestStreak)", ja: "自己ベスト \(stats.bestStreak)連勝")
-        let flushText = "\(stats.totalWindowFlushCatches)"
-        let flushSub = L10n.tr("单局最多抓获 \(stats.maxFoundInRound) 只", en: "Max caught in 1 round: \(stats.maxFoundInRound)", ja: "1回の最多発見: \(stats.maxFoundInRound) 匹")
-
-        let kpis = [
-            (L10n.tr("最快全清", en: "Best Clear", ja: "最速クリア"), bestText, bestSub),
-            (L10n.tr("全清胜率", en: "Clear Rate", ja: "クリア率"), winText, winSub),
-            (L10n.tr("连胜状态", en: "Win Streak", ja: "連勝記録"), streakText, streakSub),
-            (L10n.tr("掀窗抓获", en: "Window Flushes", ja: "窓めくり発見"), flushText, flushSub),
-        ]
-        for (idx, item) in kpis.enumerated() where idx < kpiCards.count {
-            kpiCards[idx].title.stringValue = item.0
-            kpiCards[idx].value.stringValue = item.1
-            kpiCards[idx].sub.stringValue = item.2
-        }
-
-        rebuildScrollSections(stats: stats)
         applyTheme()
     }
 
@@ -462,6 +523,190 @@ final class GamesViewController: NSViewController {
         recentPanel.widthAnchor.constraint(equalTo: scrollStack.widthAnchor).isActive = true
     }
 
+    private func rebuildPinballScrollSections(stats: PetPinballStats) {
+        scrollStack.arrangedSubviews.forEach {
+            scrollStack.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        let p = AppearanceManager.shared.palette
+
+        // Section 1: Pet Pinball Leaderboard
+        let leaderPanel = PixelPanelView()
+        let leaderHeader = NSTextField(labelWithString: L10n.tr("宠物弹珠排行榜", en: "Pet Pinball Leaderboard", ja: "ペットピンボールランキング"))
+        leaderHeader.font = .systemFont(ofSize: 13.5, weight: .bold)
+        leaderHeader.textColor = p.textPrimary
+
+        let leaderRows = NSStackView()
+        leaderRows.orientation = .vertical
+        leaderRows.alignment = .leading
+        leaderRows.spacing = 6
+
+        let ranked = stats.rankedPetStats
+        let kingID = stats.airborneKingPetStat?.petID
+        let bumperID = stats.bumperChampPetStat?.petID
+
+        if ranked.isEmpty {
+            let empty = NSTextField(labelWithString: L10n.tr(
+                "还没有弹珠台对局记录，点上方「开始团子弹珠台」来一局吧！",
+                en: "No pinball runs yet—click Play Pet Pinball above to start!",
+                ja: "まだ記録がありません。上のボタンからピンボールを始めましょう！"
+            ))
+            empty.font = .systemFont(ofSize: 12)
+            empty.textColor = p.textSecondary
+            leaderRows.addArrangedSubview(empty)
+        } else {
+            for (idx, item) in ranked.prefix(12).enumerated() {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = 10
+                row.alignment = .centerY
+
+                let rankLbl = NSTextField(labelWithString: "#\(idx + 1)")
+                rankLbl.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+                rankLbl.textColor = p.textSecondary
+                rankLbl.widthAnchor.constraint(equalToConstant: 28).isActive = true
+
+                let def = Catalog.all.first { $0.id == item.petID }
+                let petDisplayName = world.pets.first { $0.def.id == item.petID }?.def.localizedName
+                    ?? def?.localizedName
+                    ?? L10n.appDisplayName(id: item.petID, fallback: item.petID)
+                let portrait = MiniGamePetThumbView(petID: item.petID)
+                portrait.widthAnchor.constraint(equalToConstant: 24).isActive = true
+                portrait.heightAnchor.constraint(equalToConstant: 24).isActive = true
+
+                var roleBadge = ""
+                if item.petID == kingID {
+                    roleBadge += L10n.tr(" [👑滞空王]", en: " [👑Air King]", ja: " [👑滞空王]")
+                }
+                if item.petID == bumperID {
+                    roleBadge += L10n.tr(" [💥碰碰车战神]", en: " [💥Bonk Champ]", ja: " [💥体当たり王]")
+                }
+                let nameLbl = NSTextField(labelWithString: petDisplayName + roleBadge)
+                nameLbl.font = .systemFont(ofSize: 12, weight: .semibold)
+                nameLbl.textColor = p.textPrimary
+
+                let detailLbl = NSTextField(
+                    labelWithString: L10n.tr(
+                        String(format: "出战 %d 局 · 累计滞空 %.1fs (最佳 %.1fs) · 撞窗 %d · 互撞 %d",
+                               item.roundsPlayed, item.totalAirborneSeconds, item.bestAirborneSeconds, item.windowHits, item.petCollisions),
+                        en: String(format: "%d runs · Air %.1fs (best %.1fs) · Win %d · Bonks %d",
+                                   item.roundsPlayed, item.totalAirborneSeconds, item.bestAirborneSeconds, item.windowHits, item.petCollisions),
+                        ja: String(format: "%d 戦 · 累計滞空 %.1fs (自己ベスト %.1fs) · 窓 %d · 衝突 %d",
+                                   item.roundsPlayed, item.totalAirborneSeconds, item.bestAirborneSeconds, item.windowHits, item.petCollisions)
+                    )
+                )
+                detailLbl.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+                detailLbl.textColor = p.textSecondary
+
+                row.addArrangedSubview(rankLbl)
+                row.addArrangedSubview(portrait)
+                row.addArrangedSubview(nameLbl)
+                row.addArrangedSubview(NSView())
+                row.addArrangedSubview(detailLbl)
+                leaderRows.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: leaderRows.widthAnchor).isActive = true
+            }
+        }
+
+        let leaderInner = NSStackView(views: [leaderHeader, leaderRows])
+        leaderInner.orientation = .vertical
+        leaderInner.alignment = .leading
+        leaderInner.spacing = 8
+        leaderInner.translatesAutoresizingMaskIntoConstraints = false
+        leaderPanel.addSubview(leaderInner)
+        NSLayoutConstraint.activate([
+            leaderInner.leadingAnchor.constraint(equalTo: leaderPanel.leadingAnchor, constant: 14),
+            leaderInner.trailingAnchor.constraint(equalTo: leaderPanel.trailingAnchor, constant: -14),
+            leaderInner.topAnchor.constraint(equalTo: leaderPanel.topAnchor, constant: 12),
+            leaderInner.bottomAnchor.constraint(equalTo: leaderPanel.bottomAnchor, constant: -12),
+            leaderRows.widthAnchor.constraint(equalTo: leaderInner.widthAnchor),
+        ])
+        scrollStack.addArrangedSubview(leaderPanel)
+        leaderPanel.widthAnchor.constraint(equalTo: scrollStack.widthAnchor).isActive = true
+
+        // Section 2: Recent Pinball rounds
+        let recentPanel = PixelPanelView()
+        let recentHeader = NSTextField(labelWithString: L10n.tr(
+            "最近战绩（最近 \(PetPinballStats.maxRecentRounds) 局）",
+            en: "Recent Rounds (Last \(PetPinballStats.maxRecentRounds))",
+            ja: "最近の戦績（直近 \(PetPinballStats.maxRecentRounds) 戦）"
+        ))
+        recentHeader.font = .systemFont(ofSize: 13.5, weight: .bold)
+        recentHeader.textColor = p.textPrimary
+
+        let recentRows = NSStackView()
+        recentRows.orientation = .vertical
+        recentRows.alignment = .leading
+        recentRows.spacing = 6
+
+        if stats.recentRounds.isEmpty {
+            let empty = NSTextField(labelWithString: L10n.tr("暂无对局战绩。", en: "No recent rounds yet.", ja: "戦績はまだありません。"))
+            empty.font = .systemFont(ofSize: 12)
+            empty.textColor = p.textSecondary
+            recentRows.addArrangedSubview(empty)
+        } else {
+            for rec in stats.recentRounds {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = 8
+                row.alignment = .centerY
+
+                let gradeLbl = NSTextField(labelWithString: rec.grade.rawValue)
+                gradeLbl.font = .monospacedSystemFont(ofSize: 12, weight: .bold)
+                gradeLbl.alignment = .center
+                gradeLbl.textColor = (rec.grade == .s || rec.grade == .a) ? hex("14B8A6") : p.textSecondary
+                gradeLbl.widthAnchor.constraint(equalToConstant: 24).isActive = true
+
+                let mvpName = rec.mvpPetID.flatMap { id in
+                    world.pets.first { $0.def.id == id }?.def.localizedName
+                        ?? Catalog.all.first { $0.id == id }?.localizedName
+                        ?? L10n.appDisplayName(id: id, fallback: id)
+                }
+                let mvpText = mvpName.map { " · MVP \($0)" } ?? ""
+                let bestText = rec.isNewBest ? " · NEW BEST" : ""
+                let summary = NSTextField(
+                    labelWithString: L10n.tr(
+                        String(format: "%@ · 坚持 %.1fs · 同空 %d/%d · 连击 x%d · 撞窗 %d · 互撞 %d%@%@",
+                               rec.difficulty.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.maxCombo, rec.windowHits, rec.petCollisions, mvpText, bestText),
+                        en: String(format: "%@ · %.1fs · Peak %d/%d · Combo x%d · Win %d · Bonks %d%@%@",
+                                   rec.difficulty.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.maxCombo, rec.windowHits, rec.petCollisions, mvpText, bestText),
+                        ja: String(format: "%@ · %.1fs · 同時 %d/%d · コンボ x%d · 窓 %d · 衝突 %d%@%@",
+                                   rec.difficulty.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.maxCombo, rec.windowHits, rec.petCollisions, mvpText, bestText)
+                    )
+                )
+                summary.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+                summary.textColor = p.textPrimary
+
+                let dateLbl = NSTextField(labelWithString: Self.dateFormatter.string(from: rec.playedAt))
+                dateLbl.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+                dateLbl.textColor = p.textSecondary
+
+                row.addArrangedSubview(gradeLbl)
+                row.addArrangedSubview(summary)
+                row.addArrangedSubview(NSView())
+                row.addArrangedSubview(dateLbl)
+                recentRows.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: recentRows.widthAnchor).isActive = true
+            }
+        }
+
+        let recentInner = NSStackView(views: [recentHeader, recentRows])
+        recentInner.orientation = .vertical
+        recentInner.alignment = .leading
+        recentInner.spacing = 8
+        recentInner.translatesAutoresizingMaskIntoConstraints = false
+        recentPanel.addSubview(recentInner)
+        NSLayoutConstraint.activate([
+            recentInner.leadingAnchor.constraint(equalTo: recentPanel.leadingAnchor, constant: 14),
+            recentInner.trailingAnchor.constraint(equalTo: recentPanel.trailingAnchor, constant: -14),
+            recentInner.topAnchor.constraint(equalTo: recentPanel.topAnchor, constant: 12),
+            recentInner.bottomAnchor.constraint(equalTo: recentPanel.bottomAnchor, constant: -12),
+            recentRows.widthAnchor.constraint(equalTo: recentInner.widthAnchor),
+        ])
+        scrollStack.addArrangedSubview(recentPanel)
+        recentPanel.widthAnchor.constraint(equalTo: scrollStack.widthAnchor).isActive = true
+    }
+
     func applyTheme() {
         let p = AppearanceManager.shared.palette
         titleLabel.textColor = p.textPrimary
@@ -482,39 +727,75 @@ final class GamesViewController: NSViewController {
     }
 
     @objc private func selectGameClicked(_ sender: PixelActionButton) {
-        selectedGame = .hideAndSeek
+        if let match = gameButtons.first(where: { $0.button === sender }) {
+            selectedGame = match.id
+        } else if sender.tag >= 0 && sender.tag < gameButtons.count {
+            selectedGame = gameButtons[sender.tag].id
+        }
         reloadData()
     }
 
     @objc private func difficultySegmentChanged(_ sender: NSSegmentedControl) {
-        let chosen: HideAndSeekDifficulty?
-        switch sender.selectedSegment {
-        case 1: chosen = .standard
-        case 2: chosen = .tricky
-        case 3: chosen = .master
-        default: chosen = nil
+        let store = recordStore ?? world.miniGameRecords
+        switch selectedGame {
+        case .hideAndSeek:
+            let chosen: HideAndSeekDifficulty?
+            switch sender.selectedSegment {
+            case 1: chosen = .standard
+            case 2: chosen = .tricky
+            case 3: chosen = .master
+            default: chosen = nil
+            }
+            store?.setPreferredDifficulty(chosen)
+        case .petPinball:
+            let chosen: PetPinballDifficulty?
+            switch sender.selectedSegment {
+            case 1: chosen = .standard
+            case 2: chosen = .tricky
+            case 3: chosen = .master
+            default: chosen = nil
+            }
+            store?.setPetPinballPreferredDifficulty(chosen)
         }
-        (recordStore ?? world.miniGameRecords)?.setPreferredDifficulty(chosen)
         reloadData()
     }
 
     @objc private func startHideAndSeekClicked() {
-        onStartHideAndSeek?()
+        switch selectedGame {
+        case .hideAndSeek:
+            onStartHideAndSeek?()
+        case .petPinball:
+            onStartPetPinball?()
+        }
     }
 
     @objc private func resetRecordsClicked() {
         let alert = NSAlert()
-        alert.messageText = L10n.tr("清空「窗口捉迷藏」战绩？", en: "Reset Hide & Seek Stats?", ja: "「ウィンドウかくれんぼ」の記録を消去しますか？")
-        alert.informativeText = L10n.tr(
-            "将重置所有最快全清时间、连胜记录和宠物躲藏排行榜，且不可恢复。已获得的永久成就勋章将被保留。",
-            en: "This will permanently clear best times, win streaks, and pet leaderboards. Unlocked achievement medals are kept.",
-            ja: "最速クリア記録、連勝記録、ペットランキングがリセットされます。獲得済みの実績メダルは保持されます。"
-        )
+        switch selectedGame {
+        case .hideAndSeek:
+            alert.messageText = L10n.tr("清空「窗口捉迷藏」战绩？", en: "Reset Hide & Seek Stats?", ja: "「ウィンドウかくれんぼ」の記録を消去しますか？")
+            alert.informativeText = L10n.tr(
+                "将重置所有最快全清时间、连胜记录和宠物躲藏排行榜，且不可恢复。已获得的永久成就勋章将被保留。",
+                en: "This will permanently clear best times, win streaks, and pet leaderboards. Unlocked achievement medals are kept.",
+                ja: "最速クリア記録、連勝記録、ペットランキングがリセットされます。獲得済みの実績メダルは保持されます。"
+            )
+        case .petPinball:
+            alert.messageText = L10n.tr("清空「团子弹珠台」战绩？", en: "Reset Pet Pinball Stats?", ja: "「ペットピンボール」の記録を消去しますか？")
+            alert.informativeText = L10n.tr(
+                "将重置所有最长坚持时间、连胜记录和宠物弹珠排行榜，且不可恢复。已获得的永久成就勋章将被保留。",
+                en: "This will permanently clear survival records, streaks, and pet pinball leaderboards. Unlocked achievement medals are kept.",
+                ja: "最長サバイバル記録、連続達成記録、ペットピンボールランキングがリセットされます。獲得済みの実績メダルは保持されます。"
+            )
+        }
         alert.alertStyle = .warning
         alert.addButton(withTitle: L10n.tr("确认清空", en: "Reset", ja: "消去"))
         alert.addButton(withTitle: L10n.tr("取消", en: "Cancel", ja: "キャンセル"))
         if alert.runModal() == .alertFirstButtonReturn {
-            (recordStore ?? world.miniGameRecords)?.resetHideAndSeekRecords()
+            let store = recordStore ?? world.miniGameRecords
+            switch selectedGame {
+            case .hideAndSeek: store?.resetHideAndSeekRecords()
+            case .petPinball: store?.resetPetPinballRecords()
+            }
             reloadData()
         }
     }

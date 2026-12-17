@@ -80,6 +80,11 @@ enum PreviewCommands {
             return true
         }
 
+        if let i = arguments.firstIndex(of: "--preview-pinball"), i + 1 < arguments.count {
+            runPreviewPinball(outputPath: arguments[i + 1])
+            return true
+        }
+
         return false
     }
 
@@ -180,7 +185,43 @@ enum PreviewCommands {
             now: now
         )
 
-        let controller = MainWindowController(world: world, rosterStore: previewStore, useMetal: false) { done in done() }
+        let previewGames = MiniGameRecordStore(
+            fileURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent("pawherd-preview-games-\(UUID().uuidString).json")
+        )
+        let pbPart = [
+            PetPinballPetParticipation(petID: "claude", airborneSeconds: 32.0, windowHits: 12, petCollisions: 6, paddleSaves: 8, dropped: false),
+            PetPinballPetParticipation(petID: "codex", airborneSeconds: 28.0, windowHits: 8, petCollisions: 4, paddleSaves: 5, dropped: true),
+        ]
+        for roundIdx in 0..<5 {
+            _ = previewGames.recordPetPinballRound(
+                difficulty: .master,
+                totalPets: 3,
+                peakAirbornePets: 3,
+                fullAirborneSeconds: 10.5,
+                survivalSeconds: roundIdx == 0 ? 32.0 : 26.5,
+                maxCombo: roundIdx == 0 ? 22 : 12,
+                windowHits: 12,
+                petCollisions: roundIdx == 0 ? 6 : 2,
+                clutchSaves: roundIdx == 0 ? 1 : 0,
+                droppedPetID: "codex",
+                participations: pbPart,
+                playedAt: now
+            )
+        }
+        let previewAchievements = AchievementStore(persist: false)
+        _ = previewAchievements.sync(rosterStore: previewStore, miniGameRecords: previewGames, now: now)
+        for id in AchievementID.allCases where id != .pbStreakMaster {
+            _ = previewAchievements.claim(id, now: now)
+        }
+
+        let controller = MainWindowController(
+            world: world,
+            rosterStore: previewStore,
+            miniGameRecords: previewGames,
+            achievementStore: previewAchievements,
+            useMetal: false
+        ) { done in done() }
 
         let extraApps: [(String, String, AppCategory)] = [
             ("com.tencent.xinWeChat", "微信", .social),
@@ -225,10 +266,16 @@ enum PreviewCommands {
         if let rep = controller.renderSnapshot(page: .settings) {
             try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("settings-day.png"))
         }
+        if let rep = controller.renderSnapshot(page: .achievements, size: NSSize(width: 1120, height: 960)) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("achievements-day.png"))
+        }
 
         AppearanceManager.shared.overrideAppearance = .dark
         if let rep = controller.renderSnapshot(page: .settings) {
             try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("settings-night.png"))
+        }
+        if let rep = controller.renderSnapshot(page: .achievements, size: NSSize(width: 1120, height: 960)) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("achievements-night.png"))
         }
         if let rep = controller.renderSnapshot(page: .pets) {
             try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("petspace-night.png"))
@@ -1092,6 +1139,123 @@ enum PreviewCommands {
         }
 
         NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: outURL)
+    }
+
+    private static func runPreviewPinball(outputPath: String) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let outURL = URL(fileURLWithPath: outputPath)
+        try? FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let screen = CGRect(x: 0, y: 0, width: 820, height: 520)
+        let mockWindows: PetWorld.WindowFrames = [
+            (101, CGRect(x: 70, y: 240, width: 220, height: 150)),
+            (102, CGRect(x: 520, y: 220, width: 230, height: 170)),
+        ]
+        let world = PetWorld(windowFrames: { mockWindows })
+        world.updateScreens([screen])
+        world.nestPos = CGPoint(x: screen.maxX - world.nestW - 24, y: screen.minY)
+        world.acceptWindowFrames(mockWindows)
+
+        let ids = ["claude", "codex", "gemini", "cursor"]
+        world.pets = ids.enumerated().map { idx, id in
+            let def = Catalog.all.first { $0.id == id } ?? Catalog.all[idx % Catalog.all.count]
+            let p = Pet(def: def)
+            p.level = 5
+            p.state = .idle
+            p.x = 200 + CGFloat(idx) * 80
+            p.y = 0
+            return p
+        }
+
+        world.startPetPinball(difficultyOverride: .tricky)
+        world.pinballPhase = .playing
+        world.pinballElapsed = 14.6
+        world.pinballCombo = 9
+        world.pinballMaxCombo = 9
+        world.pinballPaddleX = 410
+        world.pinballPaddleCompression = 0.65
+        world.pinballPaddleClutchGlow = 0.40
+
+        // Pose 3 airborne pets (hot-ball with trail, mid-squish, happy bounce) + 1 telegraph
+        if world.pets.count >= 4 {
+            let p0 = world.pets[0]
+            p0.pinball.phase = .airborne
+            p0.x = 340; p0.y = 330; p0.vx = 540; p0.vy = 210
+            p0.pinball.isHotBall = true
+            p0.pinball.scaleX = 1.18; p0.pinball.scaleY = 0.86
+            p0.pinball.trail = [
+                PetPinballTrailSample(center: CGPoint(x: p0.cx - 42, y: p0.cy - 18), scaleX: 1.15, scaleY: 0.88, age: 0.10),
+                PetPinballTrailSample(center: CGPoint(x: p0.cx - 26, y: p0.cy - 11), scaleX: 1.16, scaleY: 0.87, age: 0.06),
+                PetPinballTrailSample(center: CGPoint(x: p0.cx - 12, y: p0.cy - 5), scaleX: 1.18, scaleY: 0.86, age: 0.03),
+            ]
+
+            let p1 = world.pets[1]
+            p1.pinball.phase = .airborne
+            p1.x = 290; p1.y = 265; p1.vx = 280; p1.vy = -310
+            p1.pinball.scaleX = 0.78; p1.pinball.scaleY = 1.24
+            p1.pinball.dizzyTimer = 0.5
+            p1.say(L10n.tr("暴击弹射!", en: "Corner crit!", ja: "コーナー会心!"), 1.0)
+
+            let p2 = world.pets[2]
+            p2.pinball.phase = .airborne
+            p2.x = 402; p2.y = 66; p2.vx = -120; p2.vy = 410
+            p2.pinball.scaleX = 1.24; p2.pinball.scaleY = 0.78
+            p2.pinball.happyTimer = 0.5
+
+            let p3 = world.pets[3]
+            p3.pinball.phase = .telegraph
+            p3.x = 40; p3.y = 360
+            world.pinballTelegraph = PinballTelegraph(
+                petID: p3.def.id,
+                origin: CGPoint(x: p3.cx, y: p3.cy),
+                launchVelocity: CGVector(dx: 280, dy: 280),
+                remaining: 0.6,
+                duration: 1.0,
+                fromLeft: true
+            )
+        }
+
+        world.pinballBumpers = [
+            PinballBumper(id: "qa_cloud", kind: .cloud, center: CGPoint(x: 410, y: 260), radius: 26, hitTimer: 0.25, hitDuration: 0.50),
+            PinballBumper(id: "qa_mush", kind: .mushroom, center: CGPoint(x: 365, y: 385), radius: 26, hitTimer: 0.20, hitDuration: 0.42),
+            PinballBumper(id: "qa_star", kind: .star, center: CGPoint(x: 455, y: 385), radius: 24, hitTimer: 0.22, hitDuration: 0.45),
+        ]
+        world.pinballEdgeFlashes = [
+            PinballEdgeFlash(start: CGPoint(x: 290, y: 240), end: CGPoint(x: 290, y: 300), isCornerCrit: true, life: 0.22, maxLife: 0.24),
+            PinballEdgeFlash(start: CGPoint(x: 520, y: 330), end: CGPoint(x: 520, y: 390), isCornerCrit: false, life: 0.18, maxLife: 0.24),
+        ]
+        world.pinballRings = [
+            PinballRingEffect(center: CGPoint(x: 410, y: 260), startRadius: 20, endRadius: 54, kind: .cloud, life: 0.22, maxLife: 0.42),
+            PinballRingEffect(center: CGPoint(x: 455, y: 385), startRadius: 16, endRadius: 52, kind: .star, life: 0.20, maxLife: 0.36),
+        ]
+        world.pinballSparks = [
+            PinballSpark(x: 295, y: 250, vx: 60, vy: 80, life: 0.28, maxLife: 0.34, style: .gold),
+            PinballSpark(x: 285, y: 262, vx: -50, vy: 90, life: 0.24, maxLife: 0.34, style: .gold),
+            PinballSpark(x: 412, y: 28, vx: 35, vy: 70, life: 0.26, maxLife: 0.34, style: .cyan),
+        ]
+
+        let view = ScreenOverlayView(frame: screen, world: world, screenOrigin: .zero)
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        if let ctx = NSGraphicsContext.current?.cgContext {
+            ctx.setFillColor(hex("F4F1EA").cgColor)
+            ctx.fill(screen)
+            // Draw faint mock desktop windows for visual context
+            for (_, r) in mockWindows {
+                ctx.setFillColor(NSColor.white.withAlphaComponent(0.72).cgColor)
+                ctx.fill(r)
+                ctx.setStrokeColor(hex("94A3B8").cgColor)
+                ctx.setLineWidth(1.5)
+                ctx.stroke(r)
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: outURL)
     }
 }

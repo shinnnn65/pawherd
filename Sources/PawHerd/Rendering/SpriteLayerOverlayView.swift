@@ -21,6 +21,8 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case laserDot
         case laserBeam
         case hideBorderSegment(BorderSurface, HidePatchStyle, Int, Int, Int, Bool, Bool, Bool)
+        case pinballBumper(PinballBumperKind, Bool)
+        case pinballTelegraphArrow
     }
 
     private enum TextImageKey: Hashable {
@@ -31,6 +33,9 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case hideHud(String)
         case hideEmptyTag(String)
         case hideSummary(String, String, String, String, Int, Int, Int)
+        case pinballHud(String, String, Bool, Bool, Int)
+        case pinballPaddle(Int, Int, Bool)
+        case pinballSummary(String, String, String, String, Int, Int, Int)
     }
 
     private struct CachedTextImage {
@@ -270,13 +275,23 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             appendNestTag(tagText, scale: scale)
         }
 
+        // 2b. Pinball hot-ball afterimage trails (behind pets)
+        let pinballSnap = PetPinballRenderSnapshot(world: world, screen: screen, scale: scale)
+        if let pinballSnap {
+            appendPinballTrails(pinballSnap, scale: scale)
+        }
+
         // 3. Active desktop pets (depth-sorted) + level 3+ crowns
         world.fillSortedActivePets(into: &activeScratch)
         for p in activeScratch {
             if world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID && p.hideSeek.isConcealed {
                 continue
             }
-            let region = p.rect.insetBy(dx: -12, dy: -max(10, p.h * 0.14 + 10)).integral
+            if world.isPetPinballActive && p.pinball.sessionID == world.pinballSessionID && p.pinball.phase == .waiting {
+                continue
+            }
+            let expand: CGFloat = world.isPetPinballActive ? 24 : 12
+            let region = p.rect.insetBy(dx: -expand, dy: -max(expand, p.h * 0.14 + 10)).integral
             guard screen.intersects(region) else { continue }
             appendPet(p, scale: scale)
         }
@@ -302,9 +317,17 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             appendHideCovers(hideSnap, scale: scale)
         }
 
+        // 5c. Pinball paddle, bumpers, edge flashes, sparks, and telegraph arrow
+        if let pinballSnap {
+            appendPinballElements(pinballSnap, scale: scale)
+        }
+
         // 6. Speech bubbles
         for p in activeScratch where world.radialMenuPet !== p {
             if world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID && p.hideSeek.isConcealed {
+                continue
+            }
+            if world.isPetPinballActive && p.pinball.sessionID == world.pinballSessionID && p.pinball.phase == .waiting {
                 continue
             }
             if let text = p.bubble {
@@ -320,6 +343,11 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         // 7b. Hide-and-seek HUD pill & summary card
         if let hideSnap {
             appendHideUI(hideSnap, screen: screen, scale: scale)
+        }
+
+        // 7c. Pinball HUD pill & summary card
+        if let pinballSnap {
+            appendPinballUI(pinballSnap, scale: scale)
         }
 
         // 8. Persistent exit button for active desktop toy
@@ -1276,5 +1304,243 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         drawBtn(playRect, label: L10n.playAgain, baseColor: hex("7C3AED"), strokeColor: hex("DDD6FE"), hovered: hoverCode == 1, pressed: pressCode == 1)
         drawBtn(exitRect, label: L10n.exitAction, baseColor: hex("334155"), strokeColor: hex("94A3B8"), hovered: hoverCode == 2, pressed: pressCode == 2)
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    // MARK: - Pet Pinball Rendering
+
+    private func appendPinballTrails(_ snap: PetPinballRenderSnapshot, scale: CGFloat) {
+        for ghost in snap.trails {
+            let s = ghost.petSnapshot
+            let colorOverride = s.cursorColor.map { c in { (ch: Character) -> NSColor? in ch == "C" ? c : nil } }
+            guard let sprite = petCache.sprite(
+                key: s.spriteKey,
+                rows: s.makeRows(),
+                palette: s.sprite.palette,
+                override: colorOverride
+            ) else { continue }
+            let w = sprite.size.width * s.px * ghost.scaleX
+            let h = sprite.size.height * s.px * ghost.scaleY
+            let dest = CGRect(
+                x: ghost.center.x - w / 2 - screenOrigin.x,
+                y: ghost.center.y - h / 2 - screenOrigin.y,
+                width: w,
+                height: h
+            )
+            itemsScratch.append(LayerItem(
+                frame: dest,
+                image: sprite.image,
+                fillColor: nil,
+                cornerRadius: 0,
+                opacity: ghost.opacity,
+                nearest: true,
+                contentsScale: 1
+            ))
+        }
+    }
+
+    private func appendPinballElements(_ snap: PetPinballRenderSnapshot, scale: CGFloat) {
+        // Window impact edge flashes
+        for flash in snap.edgeFlashes {
+            let alpha = Float(min(1, max(0, flash.life / max(0.01, flash.maxLife))))
+            let color = (flash.isCornerCrit ? hex("FDE047") : hex("5EEAD4")).cgColor
+            let minX = min(flash.start.x, flash.end.x) - 2
+            let minY = min(flash.start.y, flash.end.y) - 2
+            let w = max(4, abs(flash.end.x - flash.start.x) + 4)
+            let h = max(4, abs(flash.end.y - flash.start.y) + 4)
+            itemsScratch.append(LayerItem(
+                frame: CGRect(x: minX - screenOrigin.x, y: minY - screenOrigin.y, width: w, height: h),
+                image: nil,
+                fillColor: color,
+                cornerRadius: 2,
+                opacity: alpha,
+                nearest: true,
+                contentsScale: 1
+            ))
+        }
+
+        // Empty-desktop floating bumpers & pass-through props
+        for bumper in snap.bumpers {
+            let flashing = bumper.hitTimer > 0
+            if let sprite = staticSprite(
+                key: .pinballBumper(bumper.kind, flashing),
+                rows: { PetPinballArtwork.bumperRows(for: bumper.kind) },
+                palette: { PetPinballArtwork.bumperPalette(for: bumper.kind, flashing: flashing) },
+                stickerOutline: true,
+                outlineColor: { flashing ? hex("FEF08A") : .white },
+                connectOutlineCorners: true
+            ) {
+                let anim = bumper.animationMetrics()
+                let w = sprite.size.width * PetPinballArtwork.bumperPixel * anim.scaleX
+                let h = sprite.size.height * PetPinballArtwork.bumperPixel * anim.scaleY
+                let dest = CGRect(
+                    x: bumper.center.x - w / 2 - screenOrigin.x,
+                    y: bumper.center.y - h / 2 - screenOrigin.y,
+                    width: w,
+                    height: h
+                )
+                itemsScratch.append(LayerItem(
+                    frame: dest,
+                    image: sprite.image,
+                    fillColor: nil,
+                    cornerRadius: 0,
+                    opacity: anim.opacity,
+                    nearest: true,
+                    contentsScale: 1
+                ))
+            }
+        }
+
+        // Expanding pixel trigger rings
+        for ring in snap.rings {
+            let progress = CGFloat(min(1, max(0, 1 - ring.life / max(0.01, ring.maxLife))))
+            let alpha = Float(min(1, max(0, ring.life / max(0.01, ring.maxLife))))
+            let radius = ring.startRadius + (ring.endRadius - ring.startRadius) * progress
+            let color: CGColor = {
+                switch ring.kind {
+                case .star: return hex("FDE047").cgColor
+                case .mushroom: return hex("FB7185").cgColor
+                case .cloud: return hex("BAE6FD").cgColor
+                }
+            }()
+            let sz: CGFloat = ring.kind == .cloud ? 4.5 : 3.5
+            for idx in 0..<12 {
+                let angle = CGFloat(idx) * (2 * .pi / 12) + progress * 0.4
+                let px = ring.center.x + cos(angle) * radius - sz / 2 - screenOrigin.x
+                let py = ring.center.y + sin(angle) * radius - sz / 2 - screenOrigin.y
+                itemsScratch.append(LayerItem(
+                    frame: CGRect(x: px, y: py, width: sz, height: sz),
+                    image: nil,
+                    fillColor: color,
+                    cornerRadius: 0,
+                    opacity: alpha,
+                    nearest: true,
+                    contentsScale: 1
+                ))
+            }
+        }
+
+        // Trampoline paddle
+        if !snap.paddleRect.isEmpty {
+            let compBucket = Int((snap.paddleCompression * 8).rounded())
+            let glowFlag = snap.paddleClutchGlow > 0.05
+            let pad: CGFloat = 4
+            let boxSize = CGSize(width: snap.paddleRect.width + pad * 2, height: snap.paddleRect.height + pad * 2)
+            let key = TextImageKey.pinballPaddle(Int(snap.paddleRect.width.rounded()), compBucket, glowFlag)
+            let img = textImages[key] ?? textImage(key: key, logicalSize: boxSize, scale: scale) { ctx in
+                let localRect = CGRect(x: pad, y: pad, width: snap.paddleRect.width, height: snap.paddleRect.height)
+                PetPinballArtwork.drawPaddle(in: localRect, compression: CGFloat(compBucket) / 8.0, clutchGlow: glowFlag ? 1 : 0, ctx: ctx)
+            }
+            if let img {
+                let dest = CGRect(
+                    x: snap.paddleRect.minX - screenOrigin.x - pad,
+                    y: snap.paddleRect.minY - screenOrigin.y - pad,
+                    width: img.logicalSize.width,
+                    height: img.logicalSize.height
+                )
+                itemsScratch.append(LayerItem(frame: dest, image: img.image, fillColor: nil, cornerRadius: 0, opacity: 1, nearest: true, contentsScale: scale))
+            }
+        }
+
+        // Spark bursts
+        for spark in snap.sparks {
+            let alpha = Float(min(1, max(0, spark.life / max(0.01, spark.maxLife))))
+            let color: CGColor
+            let sz: CGFloat
+            switch spark.style {
+            case .gold: color = hex("FDE047").cgColor; sz = 4
+            case .cyan: color = hex("5EEAD4").cgColor; sz = 3
+            case .coral: color = hex("FB7185").cgColor; sz = 4
+            case .cloud: color = hex("E0F2FE").cgColor; sz = 5
+            }
+            itemsScratch.append(LayerItem(
+                frame: CGRect(x: spark.x - sz / 2 - screenOrigin.x, y: spark.y - sz / 2 - screenOrigin.y, width: sz, height: sz),
+                image: nil,
+                fillColor: color,
+                cornerRadius: 0,
+                opacity: alpha,
+                nearest: true,
+                contentsScale: 1
+            ))
+        }
+
+        // Wave-in telegraph arrow
+        if let tele = snap.telegraph,
+           let arrow = staticSprite(
+               key: .pinballTelegraphArrow,
+               rows: { PetPinballArtwork.telegraphArrowRows },
+               palette: { PetPinballArtwork.telegraphArrowPalette },
+               stickerOutline: true,
+               outlineColor: { .white },
+               connectOutlineCorners: true
+           ) {
+            let pulse = 0.55 + 0.45 * abs(sin(world.t * 10))
+            let bob = CGFloat(sin(world.t * 12) * 3)
+            let px: CGFloat = 2.0
+            let origin = CGPoint(
+                x: tele.origin.x - (arrow.size.width * px) / 2 + arrow.padding * px,
+                y: tele.origin.y + 26 + bob
+            )
+            appendSpriteLayer(arrow, at: origin, px: px, opacity: Float(pulse))
+        }
+    }
+
+    private func appendPinballUI(_ snap: PetPinballRenderSnapshot, scale: CGFloat) {
+        let hudPad: CGFloat = 3
+        let hudBox = CGSize(width: snap.hudRect.width + hudPad * 2, height: snap.hudRect.height + hudPad * 2)
+        let hudHovered = world.hoveredPinballHudExit
+        let hudPressed = world.pressedPinballHudExit && hudHovered
+        let hudKey = TextImageKey.pinballHud(snap.hudText, snap.hudExitLabel, hudHovered, hudPressed, Int(snap.hudRect.width))
+        let hudImg = textImages[hudKey] ?? textImage(key: hudKey, logicalSize: hudBox, scale: scale) { ctx in
+            PetPinballArtwork.drawHudPill(
+                ctx: ctx,
+                boxOrigin: CGPoint(x: hudPad, y: hudPad),
+                hudRect: snap.hudRect,
+                exitRect: snap.hudExitRect,
+                hudText: snap.hudText,
+                exitLabel: snap.hudExitLabel,
+                exitHovered: hudHovered,
+                exitPressed: hudPressed
+            )
+        }
+        if let hudImg {
+            let dest = CGRect(
+                x: snap.hudRect.minX - screenOrigin.x - hudPad,
+                y: snap.hudRect.minY - screenOrigin.y - hudPad,
+                width: hudImg.logicalSize.width,
+                height: hudImg.logicalSize.height
+            )
+            itemsScratch.append(LayerItem(frame: dest, image: hudImg.image, fillColor: nil, cornerRadius: 0, opacity: 1, nearest: false, contentsScale: scale))
+        }
+
+        if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
+            let hoverCode = world.hoveredPinballSummaryAction == .playAgain ? 1 : (world.hoveredPinballSummaryAction == .exit ? 2 : 0)
+            let pressCode = world.pressedPinballSummaryAction == .playAgain ? 1 : (world.pressedPinballSummaryAction == .exit ? 2 : 0)
+            let key = TextImageKey.pinballSummary(snap.summaryTitle, snap.summaryDetail, snap.summaryHighlightLine, L10n.current.rawValue, hoverCode, pressCode, Int(card.width))
+            let cardPad: CGFloat = 4
+            let cardBox = CGSize(width: card.width + cardPad * 2, height: card.height + cardPad * 2)
+            let cardImg = textImages[key] ?? textImage(key: key, logicalSize: cardBox, scale: scale) { ctx in
+                PetPinballArtwork.drawSummaryCard(
+                    ctx: ctx,
+                    boxOrigin: CGPoint(x: cardPad, y: cardPad),
+                    card: card,
+                    playRect: playRect,
+                    exitRect: exitRect,
+                    title: snap.summaryTitle,
+                    detail: snap.summaryDetail,
+                    highlightLine: snap.summaryHighlightLine,
+                    hoverCode: hoverCode,
+                    pressCode: pressCode
+                )
+            }
+            if let cardImg {
+                let dest = CGRect(
+                    x: card.minX - screenOrigin.x - cardPad,
+                    y: card.minY - screenOrigin.y - cardPad,
+                    width: cardImg.logicalSize.width,
+                    height: cardImg.logicalSize.height
+                )
+                itemsScratch.append(LayerItem(frame: dest, image: cardImg.image, fillColor: nil, cornerRadius: 0, opacity: 1, nearest: false, contentsScale: scale))
+            }
+        }
     }
 }

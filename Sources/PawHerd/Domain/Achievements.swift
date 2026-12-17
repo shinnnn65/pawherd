@@ -53,7 +53,7 @@ enum AchievementState: String, Codable, Equatable {
     case claimed
 }
 
-/// First-batch 21 permanent achievements using iteration-proof fixed thresholds.
+/// 29 permanent achievements across collection, growth, and mini-games using iteration-proof fixed thresholds.
 enum AchievementID: String, Codable, CaseIterable {
     // Collection (7)
     case firstEncounter
@@ -82,26 +82,37 @@ enum AchievementID: String, Codable, CaseIterable {
     case hsGradeS
     case hsMasterClear
 
+    // Desktop Games · Pet Pinball (8)
+    case pbFirstBounce
+    case pbClutchSaver
+    case pbTripleJuggle
+    case pbBumperChaos
+    case pbComboMaster
+    case pbStreakMaster
+    case pbGradeS
+    case pbMasterLegend
+
     var category: AchievementCategory {
         switch self {
         case .firstEncounter, .smallRanch, .livelyDesktop, .categoryCollector, .ranchMaster, .aiSquad, .ranchLegend:
             return .collection
         case .firstSprout, .sevenDaysTogether, .growingStrong, .thirtyDaysTogether, .desktopElder, .hundredDaysTotal:
             return .growth
-        case .hsFirstClear, .hsWindowFlipper, .hsEagleEye, .hsMultiScreenHunter, .hsClutchClear, .hsStreakMaster, .hsGradeS, .hsMasterClear:
+        case .hsFirstClear, .hsWindowFlipper, .hsEagleEye, .hsMultiScreenHunter, .hsClutchClear, .hsStreakMaster, .hsGradeS, .hsMasterClear,
+             .pbFirstBounce, .pbClutchSaver, .pbTripleJuggle, .pbBumperChaos, .pbComboMaster, .pbStreakMaster, .pbGradeS, .pbMasterLegend:
             return .game
         }
     }
 
     var rarity: AchievementRarity {
         switch self {
-        case .firstEncounter, .smallRanch, .firstSprout, .sevenDaysTogether, .hsFirstClear, .hsWindowFlipper:
+        case .firstEncounter, .smallRanch, .firstSprout, .sevenDaysTogether, .hsFirstClear, .hsWindowFlipper, .pbFirstBounce, .pbClutchSaver:
             return .bronze
-        case .livelyDesktop, .categoryCollector, .growingStrong, .thirtyDaysTogether, .hsEagleEye, .hsMultiScreenHunter:
+        case .livelyDesktop, .categoryCollector, .growingStrong, .thirtyDaysTogether, .hsEagleEye, .hsMultiScreenHunter, .pbTripleJuggle, .pbBumperChaos:
             return .silver
-        case .ranchMaster, .aiSquad, .desktopElder, .hsClutchClear, .hsStreakMaster, .hsGradeS:
+        case .ranchMaster, .aiSquad, .desktopElder, .hsClutchClear, .hsStreakMaster, .hsGradeS, .pbComboMaster, .pbStreakMaster, .pbGradeS:
             return .gold
-        case .ranchLegend, .hundredDaysTotal, .hsMasterClear:
+        case .ranchLegend, .hundredDaysTotal, .hsMasterClear, .pbMasterLegend:
             return .prismatic
         }
     }
@@ -129,6 +140,14 @@ enum AchievementID: String, Codable, CaseIterable {
         case .hsStreakMaster: return "medal_hs_streak_master"
         case .hsGradeS: return "medal_hs_grade_s"
         case .hsMasterClear: return "medal_hs_master_clear"
+        case .pbFirstBounce: return "medal_pb_first_bounce"
+        case .pbClutchSaver: return "medal_pb_clutch_saver"
+        case .pbTripleJuggle: return "medal_pb_triple_juggle"
+        case .pbBumperChaos: return "medal_pb_bumper_chaos"
+        case .pbComboMaster: return "medal_pb_combo_master"
+        case .pbStreakMaster: return "medal_pb_streak_master"
+        case .pbGradeS: return "medal_pb_grade_s"
+        case .pbMasterLegend: return "medal_pb_master_legend"
         }
     }
 
@@ -157,6 +176,15 @@ enum AchievementID: String, Codable, CaseIterable {
         case .hsStreakMaster: return L10n.tr("五连胜王", en: "5-Win Streak", ja: "5連勝王")
         case .hsGradeS: return L10n.tr("S 级猎手", en: "S-Rank Hunter", ja: "Sランクハンター")
         case .hsMasterClear: return L10n.tr("大师全清", en: "Master Clear", ja: "マスター全クリア")
+
+        case .pbFirstBounce: return L10n.tr("弹珠初体验", en: "First Bounce", ja: "ピンボール初挑戦")
+        case .pbClutchSaver: return L10n.tr("悬崖救球", en: "Clutch Saver", ja: "ギリギリセーブ")
+        case .pbTripleJuggle: return L10n.tr("三宠杂耍", en: "Triple Juggle", ja: "トリプルジャグル")
+        case .pbBumperChaos: return L10n.tr("碰碰车狂欢", en: "Bumper Chaos", ja: "バンパー乱闘")
+        case .pbComboMaster: return L10n.tr("连击弹珠王", en: "Combo Master", ja: "コンボマスター")
+        case .pbStreakMaster: return L10n.tr("不败蹦床", en: "Unstoppable", ja: "無敗トランポリン")
+        case .pbGradeS: return L10n.tr("S 级弹珠手", en: "S-Rank Pinballer", ja: "Sランクピンボーラー")
+        case .pbMasterLegend: return L10n.tr("大师乱斗王", en: "Master Juggler", ja: "マスター乱闘王")
         }
     }
 
@@ -206,6 +234,23 @@ enum AchievementID: String, Codable, CaseIterable {
             return L10n.tr("在窗口捉迷藏单局获得 S 级评分", en: "Earn an S grade in a round of Window Hide & Seek", ja: "ウィンドウかくれんぼでSランクを獲得する")
         case .hsMasterClear:
             return L10n.tr("在「躲猫猫大师」难度下完成全清", en: "Clear a round on Master difficulty", ja: "「マスター」難易度で全クリアを達成する")
+
+        case .pbFirstBounce:
+            return L10n.tr("在「团子弹珠台」单局坚持满 15 秒", en: "Survive at least 15s in a round of Pet Pinball", ja: "「ペットピンボール」で15秒以上サバイバルする")
+        case .pbClutchSaver:
+            return L10n.tr("在团子弹珠台中完成一次蹦床边缘极限救球", en: "Pull off an edge clutch save on the trampoline", ja: "トランポリンの端でギリギリセーブを決める")
+        case .pbTripleJuggle:
+            return L10n.tr("单局同时保持至少 3 只宠物在空中弹跳", en: "Keep at least 3 pets airborne simultaneously", ja: "同時に3匹以上のペットを空中でキープする")
+        case .pbBumperChaos:
+            return L10n.tr("在团子弹珠台单局触发至少 6 次宠碰宠撞击", en: "Trigger at least 6 pet-on-pet collisions in one round", ja: "1ラウンドでペット同士の衝突を6回以上起こす")
+        case .pbComboMaster:
+            return L10n.tr("在团子弹珠台单局达成 20 连击以上", en: "Reach a 20+ bounce combo in a single round", ja: "1ラウンドで20コンボ以上を達成する")
+        case .pbStreakMaster:
+            return L10n.tr("在团子弹珠台中达成 5 局连续达标", en: "Reach a 5-round qualifying streak in Pet Pinball", ja: "ペットピンボールで5連続達成を記録する")
+        case .pbGradeS:
+            return L10n.tr("在团子弹珠台单局获得 S 级评分", en: "Earn an S grade in a round of Pet Pinball", ja: "ペットピンボールでSランクを獲得する")
+        case .pbMasterLegend:
+            return L10n.tr("在「大师乱斗」难度下坚持满 30 秒", en: "Survive at least 30s on Master difficulty", ja: "「マスター」難易度で30秒以上サバイバルする")
         }
     }
 
@@ -339,6 +384,11 @@ final class AchievementStore {
             evaluateHideAndSeekStats(stats, latestRound: nil, at: now, changed: &changed, newlyReady: &newlyReady)
         }
 
+        // 4. Desktop Games · Pet Pinball
+        if let stats = miniGameRecords?.petPinball {
+            evaluatePetPinballStats(stats, latestRound: nil, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+
         if changed {
             save()
             onChange?()
@@ -355,6 +405,22 @@ final class AchievementStore {
         var changed = false
         var newlyReady: [AchievementID] = []
         evaluateHideAndSeekStats(stats, latestRound: record, at: now, changed: &changed, newlyReady: &newlyReady)
+        if changed {
+            save()
+            onChange?()
+        }
+        return newlyReady
+    }
+
+    @discardableResult
+    func recordPetPinballRound(
+        _ record: PetPinballRoundRecord,
+        stats: PetPinballStats,
+        now: Date = Date()
+    ) -> [AchievementID] {
+        var changed = false
+        var newlyReady: [AchievementID] = []
+        evaluatePetPinballStats(stats, latestRound: record, at: now, changed: &changed, newlyReady: &newlyReady)
         if changed {
             save()
             onChange?()
@@ -434,6 +500,41 @@ final class AchievementStore {
         }
         if rounds.contains(where: { $0.cleared && $0.difficulty == .master }) {
             checkReady(.hsMasterClear, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+    }
+
+    private func evaluatePetPinballStats(
+        _ stats: PetPinballStats,
+        latestRound: PetPinballRoundRecord?,
+        at now: Date,
+        changed: inout Bool,
+        newlyReady: inout [AchievementID]
+    ) {
+        let rounds = latestRound.map { [$0] + stats.recentRounds } ?? stats.recentRounds
+
+        if (stats.bestSurvivalSeconds ?? 0) >= 15.0 || rounds.contains(where: { $0.survivalSeconds >= 15.0 }) {
+            checkReady(.pbFirstBounce, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.totalClutchSaves >= 1 || rounds.contains(where: { $0.clutchSaves >= 1 }) {
+            checkReady(.pbClutchSaver, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.maxSimultaneousPets >= 3 || rounds.contains(where: { $0.peakAirbornePets >= 3 }) {
+            checkReady(.pbTripleJuggle, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if rounds.contains(where: { $0.petCollisions >= 6 }) {
+            checkReady(.pbBumperChaos, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.maxBounceCombo >= 20 || rounds.contains(where: { $0.maxCombo >= 20 }) {
+            checkReady(.pbComboMaster, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.bestStreak >= 5 {
+            checkReady(.pbStreakMaster, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if rounds.contains(where: { $0.grade == .s }) {
+            checkReady(.pbGradeS, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if rounds.contains(where: { $0.difficulty == .master && $0.survivalSeconds >= 30.0 }) {
+            checkReady(.pbMasterLegend, at: now, changed: &changed, newlyReady: &newlyReady)
         }
     }
 

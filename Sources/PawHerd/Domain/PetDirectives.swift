@@ -38,6 +38,71 @@ enum WorldEvent: Equatable {
     case hideAndSeekStarted(difficulty: String)
     case hideAndSeekCaught(petID: String, flushed: Bool)
     case hideAndSeekEnded(cleared: Bool, found: Int, total: Int)
+    case petPinballStarted(difficulty: String, total: Int)
+    case petPinballEnded(survivalSeconds: Double, peakAirborne: Int, total: Int)
+}
+
+struct PetPinballBounceSample: Equatable {
+    let time: Double
+    let pos: CGPoint
+}
+
+struct PetPinballTrailSample: Equatable {
+    let center: CGPoint
+    let scaleX: CGFloat
+    let scaleY: CGFloat
+    var age: Double
+}
+
+enum PetPinballPetPhase: Equatable {
+    case none
+    case waiting
+    case telegraph
+    case airborne
+    case dropped
+}
+
+/// Per-pet runtime state for the Pet Pinball survival mini-game.
+struct PetPinballState {
+    var sessionID: Int = 0
+    var phase: PetPinballPetPhase = .none
+    var scaleX: CGFloat = 1
+    var scaleY: CGFloat = 1
+    var scaleVelX: CGFloat = 0
+    var scaleVelY: CGFloat = 0
+    var airborneSeconds: Double = 0
+    var windowHits: Int = 0
+    var petCollisions: Int = 0
+    var paddleSaves: Int = 0
+    var isHotBall: Bool = false
+    var dizzyTimer: Double = 0
+    var happyTimer: Double = 0
+    var paddleCooldown: Double = 0
+    var windowIgnoreTimer: Double = 0
+    var recentBounces: [PetPinballBounceSample] = []
+    var trail: [PetPinballTrailSample] = []
+    var trailSampleTimer: Double = 0
+
+    mutating func reset() {
+        sessionID = 0
+        phase = .none
+        scaleX = 1
+        scaleY = 1
+        scaleVelX = 0
+        scaleVelY = 0
+        airborneSeconds = 0
+        windowHits = 0
+        petCollisions = 0
+        paddleSaves = 0
+        isHotBall = false
+        dizzyTimer = 0
+        happyTimer = 0
+        paddleCooldown = 0
+        windowIgnoreTimer = 0
+        recentBounces.removeAll(keepingCapacity: true)
+        trail.removeAll(keepingCapacity: true)
+        trailSampleTimer = 0
+    }
 }
 
 enum LaserRoute: CaseIterable {

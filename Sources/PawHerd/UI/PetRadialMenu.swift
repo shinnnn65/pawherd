@@ -7,6 +7,7 @@ enum PetRadialAction: Equatable {
     case toyBox
     case laserPointer
     case hideAndSeek
+    case petPinball
     case radialBack
     case exitToy
     case letAllOut
@@ -281,6 +282,37 @@ enum PetRadialArtwork {
         "W": hex("F8FAFC"),
     ]
 
+    /// 团子弹珠台：薄荷青圆角像素按钮 + 弹珠圆球与弹簧挡板
+    static let petPinballRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "KBBBBBBKKKBBBBBBK",
+        "KBBBBBKWWPKBBBBBK",
+        "KBBBBBKPPPKBBBBBK",
+        "KBBBBBBKKKBBBBBBK",
+        "KBBBBBBBBBBBBBBBK",
+        "KBBBBBBBBBBBBBBBK",
+        "KBBKKKKKKKKKKKBBK",
+        "KBBKYYMMMMMYYKBBK",
+        "KBBKKKKKKKKKKKBBK",
+        "KBBBBKBBBBBKBBBBK",
+        ".KBBBKBBBBBKBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let petPinballPalette: [Character: NSColor] = [
+        "K": hex("11302D"),
+        "B": hex("14B8A6"),
+        "S": hex("0F766E"),
+        "M": hex("99F6E4"),
+        "P": hex("FB7185"),
+        "W": hex("FFF1F2"),
+        "Y": hex("FDE047"),
+    ]
+
     /// 返回上一级：蓝灰按钮 + 向左像素箭头
     static let radialBackRows: [String] = [
         "....KKKKKKKKK....",
@@ -345,6 +377,7 @@ enum PetRadialArtwork {
         case .toyBox: return toyBoxRows
         case .laserPointer: return laserPointerRows
         case .hideAndSeek: return hideSeekRows
+        case .petPinball: return petPinballRows
         case .radialBack: return radialBackRows
         case .exitToy: return exitToyRows
         case .letAllOut: return letAllOutRows
@@ -366,6 +399,7 @@ enum PetRadialArtwork {
         case .toyBox: base = toyBoxPalette
         case .laserPointer: base = laserPointerPalette
         case .hideAndSeek: base = hideSeekPalette
+        case .petPinball: base = petPinballPalette
         case .radialBack: base = radialBackPalette
         case .exitToy: base = exitToyPalette
         case .letAllOut: base = letAllOutPalette

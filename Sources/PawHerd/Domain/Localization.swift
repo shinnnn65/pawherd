@@ -193,6 +193,8 @@ enum L10n {
     static var radialExitLaser: String { tr("退出红点激光笔", en: "Exit Laser", ja: "レーザー終了") }
     static var radialHideAndSeek: String { tr("窗口捉迷藏", en: "Hide & Seek", ja: "かくれんぼ") }
     static var radialExitHideAndSeek: String { tr("退出捉迷藏", en: "Exit Hide & Seek", ja: "かくれんぼ終了") }
+    static var radialPetPinball: String { tr("团子弹珠台", en: "Pet Pinball", ja: "ペットピンボール") }
+    static var radialExitPetPinball: String { tr("退出弹珠台", en: "Exit Pinball", ja: "ピンボール終了") }
     static var radialSnowball: String { tr("打雪仗", en: "Snowball", ja: "雪合戦") }
     static var radialSplash: String { tr("踩水花", en: "Splash", ja: "水たまり") }
     static var radialChaseLeaf: String { tr("追落叶", en: "Chase Leaves", ja: "落ち葉追い") }
@@ -206,6 +208,7 @@ enum L10n {
 
     static var exitLaserButton: String { tr("退出激光笔", en: "Exit Laser", ja: "レーザー終了") }
     static var exitHideAndSeekButton: String { tr("退出捉迷藏", en: "Exit Game", ja: "ゲーム終了") }
+    static var exitPetPinballButton: String { tr("退出弹珠台", en: "Exit Pinball", ja: "ピンボール終了") }
 
     static var nestDropHint: String {
         tr("🏠 松手送回宠物空间休息（不关软件）",

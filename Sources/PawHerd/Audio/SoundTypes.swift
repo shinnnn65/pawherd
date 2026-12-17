@@ -24,6 +24,34 @@ enum SoundEffect: String, CaseIterable, Hashable {
     case hideSeekWin
     case hideSeekTimeout
 
+    // 团子弹珠台小游戏
+    case pinballStart
+    case pinballWaveIn
+    case pinballPaddleCatch
+    case pinballClutchSave
+    case pinballPetBonk
+    case pinballCornerCrit
+    case pinballStarBoost
+    case pinballCloudSlow
+    case pinballGameOver
+    case pinballBounce1
+    case pinballBounce2
+    case pinballBounce3
+    case pinballBounce4
+    case pinballBounce5
+    case pinballBounce6
+
+    static func pinballBounce(combo: Int) -> SoundEffect {
+        switch max(1, combo) {
+        case 1: return .pinballBounce1
+        case 2: return .pinballBounce2
+        case 3: return .pinballBounce3
+        case 4: return .pinballBounce4
+        case 5: return .pinballBounce5
+        default: return .pinballBounce6
+        }
+    }
+
     static func achievementClaim(for rarity: AchievementRarity) -> SoundEffect {
         switch rarity {
         case .bronze: return .achievementClaimBronze

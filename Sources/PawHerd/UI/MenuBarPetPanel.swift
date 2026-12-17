@@ -8,6 +8,7 @@ enum MenuBarPetAction {
     case respawnAll
     case toggleLaserPointer
     case toggleHideAndSeek
+    case togglePetPinball
     case showGames
 }
 
@@ -21,6 +22,7 @@ final class MenuBarPetPanelViewController: NSViewController {
     private let hasResetAutoAction: Bool
     private let isLaserActive: Bool
     private let isHideAndSeekActive: Bool
+    private let isPetPinballActive: Bool
     private var currentPage: Page
     private let onAction: (MenuBarPetAction) -> Void
     var onSizeChanged: ((NSSize) -> Void)?
@@ -32,12 +34,14 @@ final class MenuBarPetPanelViewController: NSViewController {
         hasResetAutoAction: Bool,
         isLaserActive: Bool = false,
         isHideAndSeekActive: Bool = false,
+        isPetPinballActive: Bool = false,
         initialPage: Page = .main,
         onAction: @escaping (MenuBarPetAction) -> Void
     ) {
         self.hasResetAutoAction = hasResetAutoAction
         self.isLaserActive = isLaserActive
         self.isHideAndSeekActive = isHideAndSeekActive
+        self.isPetPinballActive = isPetPinballActive
         self.currentPage = initialPage
         self.onAction = onAction
         super.init(nibName: nil, bundle: nil)
@@ -98,6 +102,9 @@ final class MenuBarPetPanelViewController: NSViewController {
             if isHideAndSeekActive {
                 addAction(L10n.tr("退出窗口捉迷藏", en: "Exit Hide & Seek", ja: "かくれんぼ終了"), action: .toggleHideAndSeek, style: .primary, to: stack)
             }
+            if isPetPinballActive {
+                addAction(L10n.radialExitPetPinball, action: .togglePetPinball, style: .primary, to: stack)
+            }
             addAction(L10n.tr("宠物图鉴…", en: "Pet Dex…", ja: "ペット図鑑…"), action: .showPetDex, style: .mint, to: stack)
             addNavigationButton(L10n.tr("玩具箱…", en: "Toybox…", ja: "おもちゃ箱…"), style: .primary, selector: #selector(openToyBoxPage), to: stack)
             addAction(L10n.tr("游戏战绩…", en: "Game Stats…", ja: "ゲーム戦績…"), action: .showGames, style: .secondary, to: stack)
@@ -133,6 +140,8 @@ final class MenuBarPetPanelViewController: NSViewController {
                       action: .toggleLaserPointer, style: .primary, to: stack)
             addAction(isHideAndSeekActive ? L10n.tr("退出窗口捉迷藏", en: "Exit Hide & Seek", ja: "かくれんぼ終了") : L10n.radialHideAndSeek,
                       action: .toggleHideAndSeek, style: .mint, to: stack)
+            addAction(isPetPinballActive ? L10n.radialExitPetPinball : L10n.radialPetPinball,
+                      action: .togglePetPinball, style: .mint, to: stack)
             addSeparator(to: stack)
             addAction(L10n.tr("游戏战绩与排行…", en: "Stats & Leaderboards…", ja: "戦績とランキング…"), action: .showGames, style: .secondary, to: stack)
         }

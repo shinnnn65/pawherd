@@ -107,6 +107,8 @@ final class MetalEngine {
         case laserDot
         case laserBeam
         case hideBorderSegment(surface: BorderSurface, style: HidePatchStyle, cols: Int, depthCols: Int, phaseOffset: Int, isChristmas: Bool, leftTaper: Bool, rightTaper: Bool)
+        case pinballBumper(PinballBumperKind, flashing: Bool)
+        case pinballTelegraphArrow
         case cabin(step: Int, scene: CabinScene)
         case cabinWeather(kind: ResolvedWeather, frame: Int, isNight: Bool)
         case atmosphere(DesktopAtmosphereSpriteKey, isNight: Bool)
@@ -120,6 +122,9 @@ final class MetalEngine {
         case hideHud(text: String, scale: Int)
         case hideEmptyTag(text: String, scale: Int)
         case hideSummaryCard(title: String, detail: String, badge: String, lang: String, hovered: Int, pressed: Int, width: Int, scale: Int)
+        case pinballHud(text: String, exitLabel: String, hovered: Bool, pressed: Bool, width: Int, scale: Int)
+        case pinballPaddle(width: Int, compressionBucket: Int, clutchGlow: Bool, scale: Int)
+        case pinballSummaryCard(title: String, detail: String, highlight: String, lang: String, hovered: Int, pressed: Int, width: Int, scale: Int)
         case roomBubble(text: String, isSpeech: Bool, isDark: Bool, scale: Int)
         case roomZzz(isDark: Bool, scale: Int)
     }

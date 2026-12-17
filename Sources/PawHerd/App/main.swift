@@ -67,6 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         world.onHideAndSeekRecordSaved = { [weak self] in
             self?.handleHideAndSeekRecordSaved()
         }
+        world.onPetPinballRecordSaved = { [weak self] in
+            self?.handlePetPinballRecordSaved()
+        }
         world.onOpenGamesTab = { [weak self] in
             self?.showGames()
         }
@@ -237,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let screens = NSScreen.screens
         let dockEdges = screens.map { Self.detectDockEdge(for: $0) }
-        world.updateScreens(screens.map { $0.visibleFrame }, dockEdges: dockEdges)
+        world.updateScreens(screens.map { $0.visibleFrame }, screenFrames: screens.map { $0.frame }, dockEdges: dockEdges)
 
         for s in screens {
             let f = s.frame
@@ -554,6 +557,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func handlePetPinballRecordSaved() {
+        mainWindow?.reloadGames()
+        var newlyReady: [AchievementID] = []
+        if let record = world.pinballLastRecord {
+            newlyReady.append(contentsOf: achievementStore.recordPetPinballRound(record, stats: miniGameRecords.petPinball))
+        }
+        newlyReady.append(contentsOf: achievementStore.sync(rosterStore: rosterStore, miniGameRecords: miniGameRecords))
+        syncAchievementUI()
+        if !newlyReady.isEmpty {
+            showNewAchievementToast()
+        }
+    }
+
     private func syncAchievements(notifyToast: Bool) {
         let newlyReady = achievementStore.sync(rosterStore: rosterStore, miniGameRecords: miniGameRecords)
         syncAchievementUI()
@@ -772,6 +788,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 world.startHideAndSeek()
                 return true
             }
+            if (event.keyCode == 36 || event.keyCode == 76),
+               world.isPetPinballActive, world.pinballPhase == .summary {
+                world.startPetPinball()
+                return true
+            }
             guard event.keyCode == 53 else { return false }
             let hadPopover = menuBarPopover?.isShown == true
             let hadRadialMenu = world.radialMenuOpen
@@ -816,7 +837,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let vc = MenuBarPetPanelViewController(
             hasResetAutoAction: world.pets.contains(where: { $0.mode != .auto }),
             isLaserActive: world.isLaserActive,
-            isHideAndSeekActive: world.isHideAndSeekActive
+            isHideAndSeekActive: world.isHideAndSeekActive,
+            isPetPinballActive: world.isPetPinballActive
         ) { [weak self] action in
             self?.menuBarPopover?.performClose(nil)
             self?.menuBarPopover = nil
@@ -846,6 +868,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             world.toggleLaserPointer()
         case .toggleHideAndSeek:
             world.toggleHideAndSeek()
+        case .togglePetPinball:
+            world.togglePetPinball(preferredPoint: NSEvent.mouseLocation)
         case .showGames:
             showGames()
         }
@@ -922,6 +946,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.onStartHideAndSeek = { [weak self] in
                 self?.mainWindow?.window?.orderOut(nil)
                 self?.world.startHideAndSeek()
+            }
+            controller.onStartPetPinball = { [weak self] in
+                let anchor = self?.mainWindow?.window.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+                    ?? NSEvent.mouseLocation
+                self?.mainWindow?.window?.orderOut(nil)
+                self?.world.startPetPinball(preferredPoint: anchor)
             }
             controller.onCaptureEncounter = { [weak self] enc in
                 self?.captureWildEncounter(enc)

@@ -164,6 +164,147 @@ enum SoundCatalog {
                     SynthNote(start: 0.20, duration: 0.22, freq: Pitch.e4, gain: 0.16, wave: .triangle),
                 ]
             )
+
+        // MARK: - Pet Pinball Mini-Game
+        case .pinballStart:
+            return SoundCueSpec(
+                resourceName: "pinball_start",
+                category: .sfx,
+                volume: 0.84,
+                minInterval: 0.25,
+                synthNotes: [
+                    SynthNote(start: 0.00, duration: 0.06, freq: Pitch.c5, gain: 0.18, wave: .warmPulse),
+                    SynthNote(start: 0.06, duration: 0.06, freq: Pitch.e5, gain: 0.19, wave: .warmPulse),
+                    SynthNote(start: 0.12, duration: 0.07, freq: Pitch.g5, gain: 0.20, wave: .triangle),
+                    SynthNote(start: 0.19, duration: 0.18, freq: Pitch.c6, freqEnd: Pitch.e6, gain: 0.22, wave: .bell, attack: 0.003),
+                ]
+            )
+
+        case .pinballWaveIn:
+            return SoundCueSpec(
+                resourceName: "pinball_wave_in",
+                category: .sfx,
+                volume: 0.78,
+                minInterval: 0.20,
+                synthNotes: [
+                    SynthNote(start: 0.00, duration: 0.07, freq: Pitch.g4, freqEnd: Pitch.d5, gain: 0.18, wave: .triangle, attack: 0.004),
+                    SynthNote(start: 0.07, duration: 0.12, freq: Pitch.g5, gain: 0.20, wave: .bell),
+                ]
+            )
+
+        case .pinballPaddleCatch:
+            return SoundCueSpec(
+                resourceName: "pinball_paddle_catch",
+                category: .sfx,
+                volume: 0.82,
+                minInterval: 0.07,
+                synthNotes: [
+                    SynthNote(start: 0.00, duration: 0.08, freq: Pitch.c4, freqEnd: Pitch.e5, gain: 0.22, wave: .triangle, attack: 0.003),
+                    SynthNote(start: 0.045, duration: 0.07, freq: Pitch.g5, gain: 0.16, wave: .bell),
+                ]
+            )
+
+        case .pinballClutchSave:
+            return SoundCueSpec(
+                resourceName: "pinball_clutch_save",
+                category: .sfx,
+                volume: 0.90,
+                minInterval: 0.12,
+                synthNotes: [
+                    SynthNote(start: 0.00, duration: 0.06, freq: Pitch.e5, freqEnd: Pitch.b5, gain: 0.21, wave: .warmPulse, attack: 0.003),
+                    SynthNote(start: 0.05, duration: 0.07, freq: Pitch.b5, gain: 0.22, wave: .bell),
+                    SynthNote(start: 0.11, duration: 0.16, freq: Pitch.e6, gain: 0.23, wave: .bell),
+                ]
+            )
+
+        case .pinballPetBonk:
+            return SoundCueSpec(
+                resourceName: "pinball_pet_bonk",
+                category: .sfx,
+                volume: 0.82,
+                minInterval: 0.08,
+                synthNotes: [
+                    SynthNote(start: 0.00, duration: 0.05, freq: Pitch.d5, freqEnd: Pitch.a4, gain: 0.20, wave: .woodblock, attack: 0.002),
+                    SynthNote(start: 0.04, duration: 0.08, freq: Pitch.g5, freqEnd: Pitch.c6, gain: 0.18, wave: .triangle, attack: 0.002),
+                ]
+            )
+
+        case .pinballCornerCrit:
+            return SoundCueSpec(
+                resourceName: "pinball_corner_crit",
+                category: .sfx,
+                volume: 0.88,
+                minInterval: 0.10,
+                synthNotes: [
+                    SynthNote(start: 0.00, duration: 0.05, freq: Pitch.g5, gain: 0.20, wave: .warmPulse),
+                    SynthNote(start: 0.045, duration: 0.06, freq: Pitch.b5, gain: 0.21, wave: .bell),
+                    SynthNote(start: 0.095, duration: 0.14, freq: Pitch.d6, gain: 0.23, wave: .bell),
+                ]
+            )
+
+        case .pinballStarBoost:
+            return SoundCueSpec(
+                resourceName: "pinball_star_boost",
+                category: .sfx,
+                volume: 0.88,
+                minInterval: 0.10,
+                synthNotes: [
+                    SynthNote(start: 0.00, duration: 0.05, freq: Pitch.e5, freqEnd: Pitch.a5, gain: 0.20, wave: .bell, attack: 0.002),
+                    SynthNote(start: 0.045, duration: 0.06, freq: Pitch.a5, freqEnd: Pitch.c6, gain: 0.21, wave: .bell, attack: 0.002),
+                    SynthNote(start: 0.095, duration: 0.13, freq: Pitch.e6, gain: 0.22, wave: .bell),
+                ]
+            )
+
+        case .pinballCloudSlow:
+            return SoundCueSpec(
+                resourceName: "pinball_cloud_slow",
+                category: .sfx,
+                volume: 0.74,
+                minInterval: 0.12,
+                synthNotes: [
+                    SynthNote(start: 0.00, duration: 0.09, freq: Pitch.a5, freqEnd: Pitch.e5, gain: 0.16, wave: .triangle, attack: 0.008),
+                    SynthNote(start: 0.075, duration: 0.14, freq: Pitch.e5, freqEnd: Pitch.c5, gain: 0.15, wave: .triangle, attack: 0.008),
+                ]
+            )
+
+        case .pinballGameOver:
+            return SoundCueSpec(
+                resourceName: "pinball_game_over",
+                category: .sfx,
+                volume: 0.82,
+                minInterval: 0.30,
+                synthNotes: [
+                    SynthNote(start: 0.00, duration: 0.10, freq: Pitch.e5, gain: 0.19, wave: .triangle),
+                    SynthNote(start: 0.09, duration: 0.10, freq: Pitch.c5, gain: 0.18, wave: .triangle),
+                    SynthNote(start: 0.18, duration: 0.12, freq: Pitch.a4, gain: 0.17, wave: .triangle),
+                    SynthNote(start: 0.29, duration: 0.26, freq: Pitch.e4, freqEnd: Pitch.c4, gain: 0.17, wave: .triangle),
+                ]
+            )
+
+        case .pinballBounce1:
+            return Self.pinballBounceSpec(step: 1, freq: Pitch.c5)
+        case .pinballBounce2:
+            return Self.pinballBounceSpec(step: 2, freq: Pitch.d5)
+        case .pinballBounce3:
+            return Self.pinballBounceSpec(step: 3, freq: Pitch.e5)
+        case .pinballBounce4:
+            return Self.pinballBounceSpec(step: 4, freq: Pitch.g5)
+        case .pinballBounce5:
+            return Self.pinballBounceSpec(step: 5, freq: Pitch.a5)
+        case .pinballBounce6:
+            return Self.pinballBounceSpec(step: 6, freq: Pitch.c6)
         }
+    }
+
+    private static func pinballBounceSpec(step: Int, freq: Double) -> SoundCueSpec {
+        SoundCueSpec(
+            resourceName: "pinball_bounce_\(step)",
+            category: .sfx,
+            volume: 0.74,
+            minInterval: 0.06,
+            synthNotes: [
+                SynthNote(start: 0.00, duration: 0.07, freq: freq, gain: 0.18, wave: .bell, attack: 0.002),
+            ]
+        )
     }
 }

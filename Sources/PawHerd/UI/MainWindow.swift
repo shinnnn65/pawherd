@@ -40,6 +40,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var onSkipEncounter: ((WildEncounter) -> Void)?
     var onEncounterSettingsChanged: (() -> Void)?
     var onStartHideAndSeek: (() -> Void)?
+    var onStartPetPinball: (() -> Void)?
 
     init(world: PetWorld,
          rosterStore: PetRosterStore? = nil,
@@ -184,6 +185,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         games.onStartHideAndSeek = { [weak self] in
             self?.onStartHideAndSeek?()
+        }
+        games.onStartPetPinball = { [weak self] in
+            self?.onStartPetPinball?()
         }
     }
 

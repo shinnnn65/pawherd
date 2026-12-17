@@ -1,7 +1,7 @@
 import AppKit
 
 enum StackAction { case none, playOnly, launchApp }
-enum ActiveDesktopToy: Equatable { case laserPointer, hideAndSeek }
+enum ActiveDesktopToy: Equatable { case laserPointer, hideAndSeek, petPinball }
 enum NestRadialSubmenu: Equatable { case root, toyBox }
 
 struct EdgeAttachment {
@@ -77,6 +77,7 @@ final class PetWorld {
 
     var pets: [Pet] = []
     var visibleScreens: [CGRect] = []
+    var screenFrames: [CGRect] = []
     var screenDockEdges: [BorderSurface?] = []
     var windows: [Int: WindowOutline] = [:]
     let windowFrames: (() -> WindowFrames?)?
@@ -136,6 +137,7 @@ final class PetWorld {
     var activeToy: ActiveDesktopToy?
     var isLaserActive: Bool { activeToy == .laserPointer }
     var isHideAndSeekActive: Bool { activeToy == .hideAndSeek }
+    var isPetPinballActive: Bool { activeToy == .petPinball }
     var hasActiveToy: Bool { activeToy != nil }
     var desktopProps: [DesktopProp] = []
     var recentEvents: [WorldEvent] = []
@@ -160,7 +162,42 @@ final class PetWorld {
     var hoveredHideSummaryAction: HideSummaryAction?
     var pressedHideSummaryAction: HideSummaryAction?
     var onHideAndSeekRecordSaved: (() -> Void)?
+    var onPetPinballRecordSaved: (() -> Void)?
     var onOpenGamesTab: (() -> Void)?
+    var pinballSessionID = 0
+    var pinballPhase: PetPinballPhaseState = .idle
+    var pinballDifficulty: PetPinballDifficulty = .standard
+    var pinballArenaScreen: CGRect = .zero
+    var pinballElapsed: Double = 0
+    var pinballIntroTimer: Double = 0
+    var pinballWaveTimer: Double = 0
+    var pinballBouncesSinceWave: Int = 0
+    var pinballCombo = 0
+    var pinballMaxCombo = 0
+    var pinballWindowHits = 0
+    var pinballPetCollisions = 0
+    var pinballClutchSaves = 0
+    var pinballPeakAirborne = 0
+    var pinballFullAirborneSeconds: Double = 0
+    var pinballPaddleX: CGFloat = 0
+    var pinballPaddleVx: CGFloat = 0
+    var pinballPaddleWidth: CGFloat = 138
+    var pinballPaddleCompression: CGFloat = 0
+    var pinballPaddleClutchGlow: Double = 0
+    var pinballBumpers: [PinballBumper] = []
+    var pinballEdgeFlashes: [PinballEdgeFlash] = []
+    var pinballSparks: [PinballSpark] = []
+    var pinballRings: [PinballRingEffect] = []
+    var pinballTelegraph: PinballTelegraph? = nil
+    var pinballPairCooldowns: [String: Double] = [:]
+    var pinballPropPetCooldowns: [String: Double] = [:]
+    var pinballLastRecord: PetPinballRoundRecord?
+    var pinballParticipantIDs: [String] = []
+    var hoveredPinballHudExit = false
+    var pressedPinballHudExit = false
+    var hoveredPinballSummaryCard = false
+    var hoveredPinballSummaryAction: HideSummaryAction?
+    var pressedPinballSummaryAction: HideSummaryAction?
     var laserSessionID = 0
     var laserPersistentQuota = 1
     var laserElapsed: Double = 0
@@ -478,7 +515,7 @@ final class PetWorld {
     var desktopAnimationTier: DesktopAnimationTier {
         let radialAnimating = radialProgress > 0.001 && radialProgress < 0.999
         let expandAnimating = expandProgress > 0.001 && expandProgress < 0.999
-        if isDragging || nestFalling || radialAnimating || expandAnimating || isLaserActive || isHideAndSeekActive {
+        if isDragging || nestFalling || radialAnimating || expandAnimating || isLaserActive || isHideAndSeekActive || isPetPinballActive {
             return .high
         }
 
@@ -661,8 +698,13 @@ final class PetWorld {
 
     // MARK: - 屏幕布局同步
 
-    func updateScreens(_ screens: [CGRect], dockEdges: [BorderSurface?]? = nil) {
+    func updateScreens(_ screens: [CGRect], screenFrames: [CGRect]? = nil, dockEdges: [BorderSurface?]? = nil) {
         visibleScreens = screens.isEmpty ? [CGRect(x: 0, y: 0, width: 1440, height: 900)] : screens
+        if let screenFrames, screenFrames.count == visibleScreens.count {
+            self.screenFrames = screenFrames
+        } else {
+            self.screenFrames = visibleScreens
+        }
         if let dockEdges, dockEdges.count == visibleScreens.count {
             screenDockEdges = dockEdges
         } else {
@@ -679,6 +721,17 @@ final class PetWorld {
             let screen = screenForNestDrop(cursor: center, nestFrame: frame)
             placeNestAtBottom(proposedX: nestPos.x, on: screen)
         }
+        if isPetPinballActive && !pinballArenaScreen.isEmpty {
+            let updatedArena = screenContaining(CGPoint(x: pinballArenaScreen.midX, y: pinballArenaScreen.midY))
+            pinballArenaScreen = updatedArena
+            let halfW = pinballPaddleWidth / 2
+            pinballPaddleX = min(max(updatedArena.minX + halfW + 4, pinballPaddleX), updatedArena.maxX - halfW - 4)
+            for p in activePets where p.pinball.sessionID == pinballSessionID && (p.pinball.phase == .airborne || p.pinball.phase == .telegraph) {
+                p.x = min(max(updatedArena.minX + 2, p.x), updatedArena.maxX - p.w - 2)
+                p.y = min(max(pinballPaddleTopY + 4, p.y), updatedArena.maxY - p.h - 2)
+            }
+            syncPinballBumpersIfNeeded(force: true)
+        }
         // 防止显示器拔插后宠物悬在屏幕外
         for p in activePets where p.state != .drag {
             let anyContains = visibleScreens.contains { $0.insetBy(dx: -40, dy: -40).contains(CGPoint(x: p.cx, y: p.cy)) }
@@ -690,6 +743,14 @@ final class PetWorld {
                 p.nestRoute = nil
             }
         }
+    }
+
+    /// Maps a global point (including Menu Bar / Dock regions outside `visibleFrame`) to its display's `visibleFrame`.
+    func screenForPoint(_ pt: CGPoint) -> CGRect {
+        if let idx = screenFrames.firstIndex(where: { $0.contains(pt) }), idx < visibleScreens.count {
+            return visibleScreens[idx]
+        }
+        return screenContaining(pt)
     }
 
     func screenContaining(_ pt: CGPoint) -> CGRect {
@@ -1021,6 +1082,7 @@ final class PetWorld {
         updateSnowballPlay(dt: dt, active: active)
         updateLaserPointer(dt: dt, active: active)
         updateHideAndSeek(dt: dt, active: active)
+        updatePetPinball(dt: dt, active: active)
 
         let fdt = CGFloat(dt)
         for p in active {
@@ -1156,6 +1218,10 @@ final class PetWorld {
         if dragPet === p, !dragMoved, !hasStackPassenger { return }
         if p.laser.pileupTimer > 0 && p.state != .fall { return }
         if isHideAndSeekActive && p.hideSeek.phase != .none && p.hideSeek.phase != .caught && p.hideSeek.phase != .escaped {
+            return
+        }
+        if isPetPinballActive && p.pinball.sessionID == pinballSessionID
+            && (p.pinball.phase == .waiting || p.pinball.phase == .telegraph || p.pinball.phase == .airborne) {
             return
         }
 
@@ -1340,7 +1406,8 @@ final class PetWorld {
         case .idle:
             let hideSilenced = isHideAndSeekActive && p.hideSeek.sessionID == hideSeekSessionID
                 && p.hideSeek.phase != .none && p.hideSeek.phase != .caught && p.hideSeek.phase != .escaped
-            if p.bubble == nil && !(isLaserActive && p.laser.interested) && !hideSilenced {
+            let pinballSilenced = isPetPinballActive && p.pinball.sessionID == pinballSessionID && p.pinball.phase != .none
+            if p.bubble == nil && !(isLaserActive && p.laser.interested) && !hideSilenced && !pinballSilenced {
                 if p.activity == .work && chance(0.16, dt: dt) {
                     p.say(pickRandom(workLines))
                 } else if p.hunger == .skinny && chance(0.06, dt: dt) {

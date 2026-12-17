@@ -201,13 +201,23 @@ struct DesktopSceneBatcher {
             appendNestTag(tagText, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
         }
 
+        // 2b. Pinball hot-ball afterimage trails (behind pets)
+        let pinballSnap = PetPinballRenderSnapshot(world: world, screen: screen, scale: scale)
+        if let pinballSnap {
+            appendPinballTrails(pinballSnap, screenOrigin: screenOrigin, atlas: atlas)
+        }
+
         // 3. Active desktop pets (depth-sorted) + level 3+ crowns
         world.fillSortedActivePets(into: &activeScratch)
         for p in activeScratch {
             if world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID && p.hideSeek.isConcealed {
                 continue
             }
-            let region = p.rect.insetBy(dx: -12, dy: -max(10, p.h * 0.14 + 10)).integral
+            if world.isPetPinballActive && p.pinball.sessionID == world.pinballSessionID && p.pinball.phase == .waiting {
+                continue
+            }
+            let expand: CGFloat = world.isPetPinballActive ? 24 : 12
+            let region = p.rect.insetBy(dx: -expand, dy: -max(expand, p.h * 0.14 + 10)).integral
             guard screen.intersects(region) else { continue }
             appendPet(p, world: world, screenOrigin: screenOrigin, scale: scale, atlas: atlas)
         }
@@ -235,9 +245,17 @@ struct DesktopSceneBatcher {
             appendHideCovers(hideSnap, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
         }
 
+        // 5c. Pinball paddle, bumpers, edge flashes, sparks, and telegraph arrow
+        if let pinballSnap {
+            appendPinballElements(pinballSnap, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
+        }
+
         // 6. Speech bubbles
         for p in activeScratch where world.radialMenuPet !== p {
             if world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID && p.hideSeek.isConcealed {
+                continue
+            }
+            if world.isPetPinballActive && p.pinball.sessionID == world.pinballSessionID && p.pinball.phase == .waiting {
                 continue
             }
             if let text = p.bubble {
@@ -253,6 +271,11 @@ struct DesktopSceneBatcher {
         // 7b. Hide-and-seek HUD pill & summary card
         if let hideSnap {
             appendHideUI(hideSnap, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
+        }
+
+        // 7c. Pinball HUD pill & summary card
+        if let pinballSnap {
+            appendPinballUI(pinballSnap, world: world, screenOrigin: screenOrigin, scale: scale, scaleKey: scaleKey, atlas: atlas)
         }
 
         // 8. Persistent exit button for active desktop toy
@@ -1128,6 +1151,258 @@ struct DesktopSceneBatcher {
                     title: snap.summaryTitle,
                     detail: snap.summaryDetail,
                     badgeLine: badgeLine,
+                    hoverCode: hoverCode,
+                    pressCode: pressCode
+                )
+            }) {
+                let dest = CGRect(
+                    x: card.minX - screenOrigin.x - cardPad,
+                    y: card.minY - screenOrigin.y - cardPad,
+                    width: entry.logicalSize.width,
+                    height: entry.logicalSize.height
+                )
+                uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+            }
+        }
+    }
+
+    // MARK: - Pet Pinball Rendering
+
+    private mutating func appendPinballTrails(
+        _ snap: PetPinballRenderSnapshot,
+        screenOrigin: CGPoint,
+        atlas: DesktopAtlasProvider
+    ) {
+        for ghost in snap.trails {
+            let s = ghost.petSnapshot
+            let override: ((Character) -> NSColor?)? = s.cursorColor.map { c in { ch in ch == "C" ? c : nil } }
+            guard let entry = atlas.spriteLookup(
+                s.atlasKey,
+                { s.makeRows() },
+                { s.sprite.palette },
+                false,
+                { .white },
+                false,
+                0,
+                override
+            ) else { continue }
+            let w = entry.logicalSize.width * s.px * ghost.scaleX
+            let h = entry.logicalSize.height * s.px * ghost.scaleY
+            let dest = CGRect(
+                x: ghost.center.x - w / 2 - screenOrigin.x,
+                y: ghost.center.y - h / 2 - screenOrigin.y,
+                width: w,
+                height: h
+            )
+            spriteBatch.appendTexturedQuad(
+                destRect: dest,
+                uvRect: entry.uvRect,
+                tint: SIMD4<Float>(1, 1, 1, ghost.opacity)
+            )
+        }
+    }
+
+    private mutating func appendPinballElements(
+        _ snap: PetPinballRenderSnapshot,
+        world: PetWorld,
+        screenOrigin: CGPoint,
+        scale: CGFloat,
+        scaleKey: Int,
+        atlas: DesktopAtlasProvider
+    ) {
+        for flash in snap.edgeFlashes {
+            let alpha = Float(min(1, max(0, flash.life / max(0.01, flash.maxLife))))
+            let color = flash.isCornerCrit
+                ? SIMD4<Float>(0.992, 0.878, 0.278, alpha)
+                : SIMD4<Float>(0.369, 0.918, 0.831, alpha)
+            let minX = min(flash.start.x, flash.end.x) - 2
+            let minY = min(flash.start.y, flash.end.y) - 2
+            let w = max(4, abs(flash.end.x - flash.start.x) + 4)
+            let h = max(4, abs(flash.end.y - flash.start.y) + 4)
+            spriteBatch.appendSolidRect(
+                destRect: CGRect(x: minX - screenOrigin.x, y: minY - screenOrigin.y, width: w, height: h),
+                color: color
+            )
+        }
+
+        for bumper in snap.bumpers {
+            let flashing = bumper.hitTimer > 0
+            if let entry = atlas.spriteLookup(
+                .pinballBumper(bumper.kind, flashing: flashing),
+                { PetPinballArtwork.bumperRows(for: bumper.kind) },
+                { PetPinballArtwork.bumperPalette(for: bumper.kind, flashing: flashing) },
+                true,
+                { flashing ? hex("FEF08A") : .white },
+                true,
+                0,
+                nil
+            ) {
+                let anim = bumper.animationMetrics()
+                let w = entry.logicalSize.width * PetPinballArtwork.bumperPixel * anim.scaleX
+                let h = entry.logicalSize.height * PetPinballArtwork.bumperPixel * anim.scaleY
+                let dest = CGRect(
+                    x: bumper.center.x - w / 2 - screenOrigin.x,
+                    y: bumper.center.y - h / 2 - screenOrigin.y,
+                    width: w,
+                    height: h
+                )
+                spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect, tint: SIMD4<Float>(1, 1, 1, anim.opacity))
+            }
+        }
+
+        for ring in snap.rings {
+            let progress = CGFloat(min(1, max(0, 1 - ring.life / max(0.01, ring.maxLife))))
+            let alpha = Float(min(1, max(0, ring.life / max(0.01, ring.maxLife))))
+            let radius = ring.startRadius + (ring.endRadius - ring.startRadius) * progress
+            let color: SIMD4<Float> = {
+                switch ring.kind {
+                case .star: return SIMD4<Float>(0.992, 0.878, 0.278, alpha)
+                case .mushroom: return SIMD4<Float>(0.984, 0.443, 0.522, alpha)
+                case .cloud: return SIMD4<Float>(0.729, 0.902, 0.992, alpha)
+                }
+            }()
+            let sz: CGFloat = ring.kind == .cloud ? 4.5 : 3.5
+            for idx in 0..<12 {
+                let angle = CGFloat(idx) * (2 * .pi / 12) + progress * 0.4
+                let rx = ring.center.x + cos(angle) * radius - sz / 2 - screenOrigin.x
+                let ry = ring.center.y + sin(angle) * radius - sz / 2 - screenOrigin.y
+                spriteBatch.appendSolidRect(destRect: CGRect(x: rx, y: ry, width: sz, height: sz), color: color)
+            }
+        }
+
+        if !snap.paddleRect.isEmpty {
+            let compBucket = Int((snap.paddleCompression * 8).rounded())
+            let glowFlag = snap.paddleClutchGlow > 0.05
+            let pad: CGFloat = 4
+            let boxSize = CGSize(width: snap.paddleRect.width + pad * 2, height: snap.paddleRect.height + pad * 2)
+            let key = MetalEngine.UIAtlasKey.pinballPaddle(
+                width: Int(snap.paddleRect.width.rounded()),
+                compressionBucket: compBucket,
+                clutchGlow: glowFlag,
+                scale: scaleKey
+            )
+            if let entry = atlas.uiLookup(key, boxSize, scale, { ctx in
+                let localRect = CGRect(x: pad, y: pad, width: snap.paddleRect.width, height: snap.paddleRect.height)
+                PetPinballArtwork.drawPaddle(in: localRect, compression: CGFloat(compBucket) / 8.0, clutchGlow: glowFlag ? 1 : 0, ctx: ctx)
+            }) {
+                let dest = CGRect(
+                    x: snap.paddleRect.minX - screenOrigin.x - pad,
+                    y: snap.paddleRect.minY - screenOrigin.y - pad,
+                    width: entry.logicalSize.width,
+                    height: entry.logicalSize.height
+                )
+                uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+            }
+        }
+
+        for spark in snap.sparks {
+            let alpha = Float(min(1, max(0, spark.life / max(0.01, spark.maxLife))))
+            let color: SIMD4<Float>
+            let sz: CGFloat
+            switch spark.style {
+            case .gold: color = SIMD4<Float>(0.992, 0.878, 0.278, alpha); sz = 4
+            case .cyan: color = SIMD4<Float>(0.369, 0.918, 0.831, alpha); sz = 3
+            case .coral: color = SIMD4<Float>(0.984, 0.443, 0.522, alpha); sz = 4
+            case .cloud: color = SIMD4<Float>(0.878, 0.949, 0.996, alpha); sz = 5
+            }
+            spriteBatch.appendSolidRect(
+                destRect: CGRect(x: spark.x - sz / 2 - screenOrigin.x, y: spark.y - sz / 2 - screenOrigin.y, width: sz, height: sz),
+                color: color
+            )
+        }
+
+        if let tele = snap.telegraph,
+           let entry = atlas.spriteLookup(
+               .pinballTelegraphArrow,
+               { PetPinballArtwork.telegraphArrowRows },
+               { PetPinballArtwork.telegraphArrowPalette },
+               true,
+               { .white },
+               true,
+               0,
+               nil
+           ) {
+            let pulse = Float(0.55 + 0.45 * abs(sin(world.t * 10)))
+            let bob = CGFloat(sin(world.t * 12) * 3)
+            let px: CGFloat = 2.0
+            let w = entry.logicalSize.width * px
+            let h = entry.logicalSize.height * px
+            let dest = CGRect(
+                x: tele.origin.x - w / 2 - screenOrigin.x,
+                y: tele.origin.y + 26 + bob - screenOrigin.y,
+                width: w,
+                height: h
+            )
+            spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect, tint: SIMD4<Float>(1, 1, 1, pulse))
+        }
+    }
+
+    private mutating func appendPinballUI(
+        _ snap: PetPinballRenderSnapshot,
+        world: PetWorld,
+        screenOrigin: CGPoint,
+        scale: CGFloat,
+        scaleKey: Int,
+        atlas: DesktopAtlasProvider
+    ) {
+        let hudPad: CGFloat = 3
+        let hudBox = CGSize(width: snap.hudRect.width + hudPad * 2, height: snap.hudRect.height + hudPad * 2)
+        let hudHovered = world.hoveredPinballHudExit
+        let hudPressed = world.pressedPinballHudExit && hudHovered
+        let hudKey = MetalEngine.UIAtlasKey.pinballHud(
+            text: snap.hudText,
+            exitLabel: snap.hudExitLabel,
+            hovered: hudHovered,
+            pressed: hudPressed,
+            width: Int(snap.hudRect.width),
+            scale: scaleKey
+        )
+        if let entry = atlas.uiLookup(hudKey, hudBox, scale, { ctx in
+            PetPinballArtwork.drawHudPill(
+                ctx: ctx,
+                boxOrigin: CGPoint(x: hudPad, y: hudPad),
+                hudRect: snap.hudRect,
+                exitRect: snap.hudExitRect,
+                hudText: snap.hudText,
+                exitLabel: snap.hudExitLabel,
+                exitHovered: hudHovered,
+                exitPressed: hudPressed
+            )
+        }) {
+            let dest = CGRect(
+                x: snap.hudRect.minX - screenOrigin.x - hudPad,
+                y: snap.hudRect.minY - screenOrigin.y - hudPad,
+                width: entry.logicalSize.width,
+                height: entry.logicalSize.height
+            )
+            uiBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+        }
+
+        if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
+            let hoverCode = world.hoveredPinballSummaryAction == .playAgain ? 1 : (world.hoveredPinballSummaryAction == .exit ? 2 : 0)
+            let pressCode = world.pressedPinballSummaryAction == .playAgain ? 1 : (world.pressedPinballSummaryAction == .exit ? 2 : 0)
+            let cardPad: CGFloat = 4
+            let cardBox = CGSize(width: card.width + cardPad * 2, height: card.height + cardPad * 2)
+            let key = MetalEngine.UIAtlasKey.pinballSummaryCard(
+                title: snap.summaryTitle,
+                detail: snap.summaryDetail,
+                highlight: snap.summaryHighlightLine,
+                lang: L10n.current.rawValue,
+                hovered: hoverCode,
+                pressed: pressCode,
+                width: Int(card.width),
+                scale: scaleKey
+            )
+            if let entry = atlas.uiLookup(key, cardBox, scale, { ctx in
+                PetPinballArtwork.drawSummaryCard(
+                    ctx: ctx,
+                    boxOrigin: CGPoint(x: cardPad, y: cardPad),
+                    card: card,
+                    playRect: playRect,
+                    exitRect: exitRect,
+                    title: snap.summaryTitle,
+                    detail: snap.summaryDetail,
+                    highlightLine: snap.summaryHighlightLine,
                     hoverCode: hoverCode,
                     pressCode: pressCode
                 )

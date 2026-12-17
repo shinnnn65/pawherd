@@ -196,11 +196,11 @@ final class AchievementStoreTests: XCTestCase {
         XCTAssertTrue(savedText.contains("futureMedalV2"))
     }
 
-    func testAll21MedalAssetsLoadAndAchievementsTabRenders() {
+    func testAll29MedalAssetsLoadAndAchievementsTabRenders() {
         let dir = makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        XCTAssertEqual(AchievementID.allCases.count, 21)
+        XCTAssertEqual(AchievementID.allCases.count, 29)
         for id in AchievementID.allCases {
             XCTAssertNotNil(AchievementArtworkLibrary.shared.image(for: id), "Missing art for \(id.assetName)")
             XCTAssertNotNil(AchievementArtworkLibrary.shared.lockedImage(for: id, isDark: false), "Failed light silhouette for \(id)")
@@ -259,5 +259,105 @@ final class AchievementStoreTests: XCTestCase {
         world.handleMouseDown(globalPt: rightPt)
         world.handleMouseUp(globalPt: rightPt)
         XCTAssertEqual(openedEncounters, 1)
+    }
+
+    func testPetPinballAchievementsEvaluateClaimSyncAndSurviveReset() {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let roster = PetRosterStore(storageURL: dir.appendingPathComponent("roster.json"))
+        let games = MiniGameRecordStore(fileURL: dir.appendingPathComponent("minigame-records.json"))
+        let achURL = dir.appendingPathComponent("achievements.json")
+        let store = AchievementStore(fileURL: achURL)
+
+        let participations = [
+            PetPinballPetParticipation(petID: "claude", airborneSeconds: 32.0, windowHits: 10, petCollisions: 6, paddleSaves: 7, dropped: false),
+            PetPinballPetParticipation(petID: "codex", airborneSeconds: 26.0, windowHits: 7, petCollisions: 4, paddleSaves: 5, dropped: false),
+            PetPinballPetParticipation(petID: "gemini", airborneSeconds: 21.0, windowHits: 5, petCollisions: 2, paddleSaves: 3, dropped: true),
+        ]
+
+        // 1. Single Master round earning 7 of 8 Pet Pinball medals (all except 5-streak)
+        let richRecord = games.recordPetPinballRound(
+            difficulty: .master,
+            totalPets: 3,
+            peakAirbornePets: 3,
+            fullAirborneSeconds: 10.5,
+            survivalSeconds: 32.0,
+            maxCombo: 22,
+            windowHits: 22,
+            petCollisions: 6,
+            clutchSaves: 1,
+            droppedPetID: "gemini",
+            participations: participations
+        )
+        XCTAssertEqual(richRecord.grade, .s)
+
+        let firstReady = store.recordPetPinballRound(richRecord, stats: games.petPinball)
+        let expectedSeven: [AchievementID] = [
+            .pbFirstBounce, .pbClutchSaver, .pbTripleJuggle,
+            .pbBumperChaos, .pbComboMaster, .pbGradeS, .pbMasterLegend,
+        ]
+        for medal in expectedSeven {
+            XCTAssertTrue(firstReady.contains(medal), "Expected \(medal) to become readyToClaim")
+            XCTAssertEqual(store.state(for: medal), .readyToClaim)
+        }
+        XCTAssertEqual(store.state(for: .pbStreakMaster), .locked)
+
+        // 2. Four more qualifying Master rounds (>= 26s) bring streak to 5 and unlock pbStreakMaster
+        var latestRecord = richRecord
+        for _ in 0..<4 {
+            latestRecord = games.recordPetPinballRound(
+                difficulty: .master,
+                totalPets: 2,
+                peakAirbornePets: 2,
+                fullAirborneSeconds: 6.0,
+                survivalSeconds: 26.5,
+                maxCombo: 10,
+                windowHits: 8,
+                petCollisions: 2,
+                clutchSaves: 0,
+                droppedPetID: "gemini",
+                participations: Array(participations.prefix(2))
+            )
+        }
+        XCTAssertEqual(games.petPinball.bestStreak, 5)
+        let streakReady = store.recordPetPinballRound(latestRecord, stats: games.petPinball)
+        XCTAssertTrue(streakReady.contains(.pbStreakMaster))
+        XCTAssertEqual(store.state(for: .pbStreakMaster), .readyToClaim)
+
+        // 3. Claim selected medals, reset Pet Pinball records -> medals must survive intact
+        XCTAssertTrue(store.claim(.pbMasterLegend))
+        XCTAssertTrue(store.claim(.pbFirstBounce))
+        games.resetPetPinballRecords()
+        XCTAssertEqual(games.petPinball.totalRounds, 0)
+
+        let afterReset = store.sync(rosterStore: roster, miniGameRecords: games)
+        XCTAssertTrue(afterReset.isEmpty)
+        XCTAssertEqual(store.state(for: .pbMasterLegend), .claimed)
+        XCTAssertEqual(store.state(for: .pbFirstBounce), .claimed)
+        XCTAssertEqual(store.state(for: .pbStreakMaster), .readyToClaim)
+        XCTAssertEqual(store.state(for: .pbGradeS), .readyToClaim)
+
+        // 4. Retroactive startup sync unlocks earned medals on a fresh AchievementStore
+        let freshGames = MiniGameRecordStore(fileURL: dir.appendingPathComponent("minigame-records-retro.json"))
+        _ = freshGames.recordPetPinballRound(
+            difficulty: .master,
+            totalPets: 3,
+            peakAirbornePets: 3,
+            fullAirborneSeconds: 10.5,
+            survivalSeconds: 31.0,
+            maxCombo: 21,
+            windowHits: 18,
+            petCollisions: 7,
+            clutchSaves: 2,
+            droppedPetID: "gemini",
+            participations: participations
+        )
+        let freshAchStore = AchievementStore(fileURL: dir.appendingPathComponent("achievements-retro.json"))
+        let retroReady = freshAchStore.sync(rosterStore: roster, miniGameRecords: freshGames)
+        for medal in expectedSeven {
+            XCTAssertTrue(retroReady.contains(medal), "Expected retroactive sync to unlock \(medal)")
+        }
+        XCTAssertEqual(freshAchStore.state(for: .pbStreakMaster), .locked)
     }
 }

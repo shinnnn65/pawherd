@@ -54,6 +54,9 @@ extension Pet {
             return heldFor < 1.5 ? .nervous : .sad
         }
         if isFainting || pokeSpinTimer > 0 || laser.pileupTimer > 0 { return .dizzy }
+        if pinball.phase == .dropped || pinball.dizzyTimer > 0 { return .dizzy }
+        if pinball.phase == .airborne && pinball.isHotBall { return .surprised }
+        if pinball.phase == .airborne && pinball.happyTimer > 0 { return .happy }
         if isBeingPetted { return petHoldDuration < 0.18 ? .happy : .content }
         if let weatherFrame { return weatherFrame.expression }
         if hideSeek.phase == .flushedPanic { return .surprised }

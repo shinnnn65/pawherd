@@ -142,6 +142,8 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         case laserDot
         case laserBeam
         case hideBorderSegment(BorderSurface, HidePatchStyle, Int, Int, Int, Bool, Bool, Bool)
+        case pinballBumper(PinballBumperKind, Bool)
+        case pinballTelegraphArrow
     }
 
     private struct PetDrawing: Equatable {
@@ -164,6 +166,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         case bubble(String)
         case laser
         case hideSeek
+        case petPinball
         case exitToy
         case menu
     }
@@ -280,6 +283,9 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
     private func petDrawingBounds(_ pet: Pet) -> CGRect {
         // Allow for the sticker outline, tickle shake, stretch, level crown and floating badge.
         var r = pet.rect.insetBy(dx: -12, dy: -max(10, pet.h * 0.14 + 10))
+        if world.isPetPinballActive && pet.pinball.sessionID == world.pinballSessionID && pet.pinball.phase == .airborne {
+            r = pet.rect.insetBy(dx: -24, dy: -24)
+        }
         if pet.weather.play != nil || WeatherFrame.snowball(pet.weather) != nil || WeatherFrame.laser(pet.laser) != nil {
             let margin = CGFloat(pet.variant.weatherInset + pet.variant.height / 4) * pet.px
             r = r.insetBy(dx: -margin, dy: 0)
@@ -335,8 +341,17 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                 self.drawSimpleTag(layout)
             })
         }
+        let pinballSnap = PetPinballRenderSnapshot(world: world, screen: screen, scale: window?.backingScaleFactor ?? 2)
+        if let pinballSnap, !pinballSnap.trails.isEmpty {
+            items.append(DrawItem(bounds: screen, artwork: .petPinball) { [weak self] ctx in
+                self?.drawPinballTrails(pinballSnap, ctx: ctx)
+            })
+        }
         for pet in active {
             if world.isHideAndSeekActive && pet.hideSeek.sessionID == world.hideSeekSessionID && pet.hideSeek.isConcealed {
+                continue
+            }
+            if world.isPetPinballActive && pet.pinball.sessionID == world.pinballSessionID && pet.pinball.phase == .waiting {
                 continue
             }
             let region = petDrawingBounds(pet).integral
@@ -357,8 +372,16 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                 self?.drawHideCovers(hideSnap, ctx: ctx)
             })
         }
+        if let pinballSnap {
+            items.append(DrawItem(bounds: screen, artwork: .petPinball) { [weak self] ctx in
+                self?.drawPinballElements(pinballSnap, ctx: ctx)
+            })
+        }
         for pet in active where world.radialMenuPet !== pet {
             if world.isHideAndSeekActive && pet.hideSeek.sessionID == world.hideSeekSessionID && pet.hideSeek.isConcealed {
+                continue
+            }
+            if world.isPetPinballActive && pet.pinball.sessionID == world.pinballSessionID && pet.pinball.phase == .waiting {
                 continue
             }
             if let text = pet.bubble { items.append(bubbleItem(text, over: pet)) }
@@ -373,6 +396,11 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         if let hideSnap = HideAndSeekRenderSnapshot(world: world, screen: screen) {
             items.append(DrawItem(bounds: screen, artwork: .hideSeek) { [weak self] ctx in
                 self?.drawHideUI(hideSnap, ctx: ctx)
+            })
+        }
+        if let pinballSnap {
+            items.append(DrawItem(bounds: screen, artwork: .petPinball) { [weak self] ctx in
+                self?.drawPinballUI(pinballSnap, ctx: ctx)
             })
         }
         if let exitBtn = world.activeToyExitButton(),
@@ -1276,6 +1304,180 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                 title: snap.summaryTitle,
                 detail: snap.summaryDetail,
                 badgeLine: snap.summaryBadgeLine ?? "",
+                hoverCode: hoverCode,
+                pressCode: pressCode
+            )
+        }
+    }
+
+    // MARK: - Pet Pinball Rendering
+
+    private func drawPinballTrails(_ snap: PetPinballRenderSnapshot, ctx: CGContext) {
+        let scale = window?.backingScaleFactor ?? 2
+        for ghost in snap.trails {
+            let s = ghost.petSnapshot
+            let colorOverride = s.cursorColor.map { c in { (ch: Character) -> NSColor? in ch == "C" ? c : nil } }
+            guard let sprite = spriteCache.sprite(
+                key: s.spriteKey,
+                rows: s.makeRows(),
+                palette: s.sprite.palette,
+                scale: scale,
+                stickerOutline: true,
+                override: colorOverride
+            ) else { continue }
+            let drawW = sprite.size.width * s.px * ghost.scaleX
+            let drawH = sprite.size.height * s.px * ghost.scaleY
+            let dest = CGRect(
+                x: ghost.center.x - drawW / 2,
+                y: ghost.center.y - drawH / 2,
+                width: drawW,
+                height: drawH
+            )
+            ctx.saveGState()
+            ctx.interpolationQuality = .none
+            ctx.setAlpha(CGFloat(ghost.opacity))
+            ctx.draw(sprite.image, in: dest)
+            ctx.restoreGState()
+        }
+    }
+
+    private func drawPinballElements(_ snap: PetPinballRenderSnapshot, ctx: CGContext) {
+        let scale = window?.backingScaleFactor ?? 2
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+
+        for flash in snap.edgeFlashes {
+            let alpha = CGFloat(min(1, max(0, flash.life / max(0.01, flash.maxLife))))
+            let color = (flash.isCornerCrit ? hex("FDE047") : hex("5EEAD4")).withAlphaComponent(alpha)
+            ctx.setFillColor(color.cgColor)
+            let minX = min(flash.start.x, flash.end.x) - 2
+            let minY = min(flash.start.y, flash.end.y) - 2
+            let w = max(4, abs(flash.end.x - flash.start.x) + 4)
+            let h = max(4, abs(flash.end.y - flash.start.y) + 4)
+            ctx.fill(CGRect(x: minX, y: minY, width: w, height: h))
+        }
+
+        for bumper in snap.bumpers {
+            let flashing = bumper.hitTimer > 0
+            let anim = bumper.animationMetrics()
+            let px = PetPinballArtwork.bumperPixel
+            let rows = PetPinballArtwork.bumperRows(for: bumper.kind)
+            let palette = PetPinballArtwork.bumperPalette(for: bumper.kind, flashing: flashing)
+            let sprite = staticSprite(
+                key: .pinballBumper(bumper.kind, flashing),
+                rows: rows,
+                palette: palette,
+                px: px,
+                stickerOutline: true,
+                outlineColor: flashing ? hex("FEF08A") : .white,
+                connectOutlineCorners: true,
+                bleed: 0,
+                scale: scale
+            )
+            if let sprite {
+                let drawW = sprite.size.width * anim.scaleX
+                let drawH = sprite.size.height * anim.scaleY
+                let dest = CGRect(
+                    x: bumper.center.x - drawW / 2,
+                    y: bumper.center.y - drawH / 2,
+                    width: drawW,
+                    height: drawH
+                )
+                ctx.saveGState()
+                ctx.interpolationQuality = .none
+                ctx.setAlpha(CGFloat(anim.opacity))
+                ctx.draw(sprite.image, in: dest)
+                ctx.restoreGState()
+            } else {
+                let sz = PetPinballArtwork.bumperSize(for: bumper.kind)
+                let ox = bumper.center.x - sz.width / 2
+                let oy = bumper.center.y - sz.height / 2
+                Self.drawGrid(rows, palette: palette, x: ox, y: oy, px: px, stickerOutline: true, outlineColor: flashing ? hex("FEF08A") : .white, connectOutlineCorners: true, ctx: ctx)
+            }
+        }
+
+        for ring in snap.rings {
+            let progress = CGFloat(min(1, max(0, 1 - ring.life / max(0.01, ring.maxLife))))
+            let alpha = CGFloat(min(1, max(0, ring.life / max(0.01, ring.maxLife))))
+            let radius = ring.startRadius + (ring.endRadius - ring.startRadius) * progress
+            let baseColor: NSColor = {
+                switch ring.kind {
+                case .star: return hex("FDE047")
+                case .mushroom: return hex("FB7185")
+                case .cloud: return hex("BAE6FD")
+                }
+            }()
+            ctx.setFillColor(baseColor.withAlphaComponent(alpha).cgColor)
+            let sz: CGFloat = ring.kind == .cloud ? 4.5 : 3.5
+            for idx in 0..<12 {
+                let angle = CGFloat(idx) * (2 * .pi / 12) + progress * 0.4
+                let rx = ring.center.x + cos(angle) * radius - sz / 2
+                let ry = ring.center.y + sin(angle) * radius - sz / 2
+                ctx.fill(CGRect(x: rx, y: ry, width: sz, height: sz))
+            }
+        }
+
+        if !snap.paddleRect.isEmpty {
+            PetPinballArtwork.drawPaddle(in: snap.paddleRect, compression: snap.paddleCompression, clutchGlow: snap.paddleClutchGlow, ctx: ctx)
+        }
+
+        for spark in snap.sparks {
+            let alpha = CGFloat(min(1, max(0, spark.life / max(0.01, spark.maxLife))))
+            let baseColor: NSColor
+            let sz: CGFloat
+            switch spark.style {
+            case .gold: baseColor = hex("FDE047"); sz = 4
+            case .cyan: baseColor = hex("5EEAD4"); sz = 3
+            case .coral: baseColor = hex("FB7185"); sz = 4
+            case .cloud: baseColor = hex("E0F2FE"); sz = 5
+            }
+            ctx.setFillColor(baseColor.withAlphaComponent(alpha).cgColor)
+            ctx.fill(CGRect(x: spark.x - sz / 2, y: spark.y - sz / 2, width: sz, height: sz))
+        }
+
+        if let tele = snap.telegraph {
+            let pulse = CGFloat(0.55 + 0.45 * abs(sin(world.t * 10)))
+            let bob = CGFloat(sin(world.t * 12) * 3)
+            let px: CGFloat = 2.0
+            let rows = PetPinballArtwork.telegraphArrowRows
+            let cols = rows.map(\.count).max() ?? 11
+            let ox = tele.origin.x - CGFloat(cols) * px / 2
+            let oy = tele.origin.y + 26 + bob
+            ctx.saveGState()
+            ctx.setAlpha(pulse)
+            Self.drawGrid(rows, palette: PetPinballArtwork.telegraphArrowPalette, x: ox, y: oy, px: px, stickerOutline: true, outlineColor: .white, connectOutlineCorners: true, ctx: ctx)
+            ctx.restoreGState()
+        }
+
+        ctx.restoreGState()
+    }
+
+    private func drawPinballUI(_ snap: PetPinballRenderSnapshot, ctx: CGContext) {
+        let hudHovered = world.hoveredPinballHudExit
+        let hudPressed = world.pressedPinballHudExit && hudHovered
+        PetPinballArtwork.drawHudPill(
+            ctx: ctx,
+            boxOrigin: snap.hudRect.origin,
+            hudRect: snap.hudRect,
+            exitRect: snap.hudExitRect,
+            hudText: snap.hudText,
+            exitLabel: snap.hudExitLabel,
+            exitHovered: hudHovered,
+            exitPressed: hudPressed
+        )
+
+        if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
+            let hoverCode = world.hoveredPinballSummaryAction == .playAgain ? 1 : (world.hoveredPinballSummaryAction == .exit ? 2 : 0)
+            let pressCode = world.pressedPinballSummaryAction == .playAgain ? 1 : (world.pressedPinballSummaryAction == .exit ? 2 : 0)
+            PetPinballArtwork.drawSummaryCard(
+                ctx: ctx,
+                boxOrigin: card.origin,
+                card: card,
+                playRect: playRect,
+                exitRect: exitRect,
+                title: snap.summaryTitle,
+                detail: snap.summaryDetail,
+                highlightLine: snap.summaryHighlightLine,
                 hoverCode: hoverCode,
                 pressCode: pressCode
             )
