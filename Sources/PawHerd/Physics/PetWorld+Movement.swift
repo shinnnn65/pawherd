@@ -336,6 +336,13 @@ extension PetWorld {
     func updateActivity(_ p: Pet, _ dt: CGFloat) {
         if p.weather.play != nil { return }
         if p.stackLoad > 0 {
+            p.stackRestRemaining = nil
+        } else if p.standingOn != nil {
+            // 新成为塔顶时先坐稳，之后恢复普通行为选择。
+            p.stackRestRemaining = max(0, (p.stackRestRemaining ?? .random(in: 45...90)) - dt)
+        }
+        let restingOnPet = p.standingOn != nil && (p.stackRestRemaining ?? 0) > 0 && p.petSprintTimer <= 0
+        if p.stackLoad > 0 || restingOnPet {
             p.state = .idle
             p.activity = .idle
             p.activityDuration = 0

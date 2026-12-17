@@ -1001,10 +1001,11 @@ final class PetWorld {
         }
 
         for p in active { p.stackLoad = 0 }
-        for p in active {
+        for p in active where p.standingOn != nil {
+            let weight = p.stackWeight
             var base = p.standingOn
             while let support = base, !support.inNest, support.grounded {
-                support.stackLoad += 1
+                support.stackLoad += weight
                 base = support.standingOn
             }
         }
@@ -1029,10 +1030,11 @@ final class PetWorld {
     }
 
     private func updateStackCompression(_ p: Pet, _ dt: CGFloat) {
-        let target: CGFloat = p.stackLoad > 0 ? min(0.22, 0.12 + CGFloat(p.stackLoad - 1) * 0.06) : 0
+        // 逐层递减形变增量，让高塔底部仍能看清五官。
+        let target = min(Pet.maxStackCompression, 0.68 * p.stackLoad / (1.3 + p.stackLoad))
         guard p.compression != target else { return }
         let centerX = p.cx
-        let step = dt * (target > p.compression ? 1.25 : 0.88)
+        let step = dt * (target > p.compression ? 2.1 : 1.6)
         p.compression += max(-step, min(step, target - p.compression))
         p.x = centerX - p.w / 2
     }

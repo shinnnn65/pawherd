@@ -196,7 +196,7 @@ final class PetBehaviorTests: XCTestCase {
 
                 XCTAssertEqual(base.state, .idle, def.id)
                 XCTAssertEqual(base.cx, originalCenter, accuracy: 0.001)
-                XCTAssertEqual(base.h, base.spriteH * 0.88, accuracy: 0.001)
+                XCTAssertEqual(base.h, base.spriteH * (1 - 0.68 / 2.3), accuracy: 0.001)
                 XCTAssertEqual(top.y, base.top, accuracy: 0.001)
                 XCTAssertTrue(top.standingOn === base)
                 world.clickPet(base)
@@ -563,8 +563,8 @@ final class PetBehaviorTests: XCTestCase {
         world.pets = [base, middle, top]
         tick(world, frames: 24)
 
-        XCTAssertEqual(base.compression, 0.18, accuracy: 0.001)
-        XCTAssertEqual(middle.compression, 0.12, accuracy: 0.001)
+        XCTAssertEqual(base.compression, 0.412, accuracy: 0.001)
+        XCTAssertEqual(middle.compression, 0.296, accuracy: 0.001)
         XCTAssertEqual(top.y, middle.top, accuracy: 0.001)
         world.handleMouseDown(globalPt: CGPoint(x: base.cx, y: base.cy))
         world.handleMouseDragged(globalPt: CGPoint(x: 400, y: 150))
@@ -575,7 +575,7 @@ final class PetBehaviorTests: XCTestCase {
         world.handleMouseDragged(globalPt: CGPoint(x: 500, y: 330))
         XCTAssertEqual(top.state, .drag)
         tick(world, frames: 16)
-        XCTAssertEqual(base.compression, 0.12, accuracy: 0.001)
+        XCTAssertEqual(base.compression, 0.296, accuracy: 0.001)
         XCTAssertEqual(middle.compression, 0, accuracy: 0.001)
         world.handleMouseUp(globalPt: CGPoint(x: 500, y: 330))
 
@@ -583,6 +583,77 @@ final class PetBehaviorTests: XCTestCase {
         tick(world, frames: 12)
         XCTAssertEqual(base.compression, 0, accuracy: 0.001)
         XCTAssertEqual(base.state, .idle)
+    }
+
+    func testStackWeightTracksBuildAndGrowthThroughEveryLayer() {
+        let world = PetWorld { [] }
+        world.updateScreens([screen])
+        let base = Pet(def: Catalog.all[0])
+        base.state = .idle
+        base.x = 180
+        let middle = pet(on: base)
+        let top = pet(on: middle)
+        world.pets = [top, middle, base]
+        tick(world, frames: 24)
+        let light = base.compression
+        top.stats = AgentStats(sessions: 1, tokens: 100, lastActive: Date())
+        top.x = middle.cx - top.w / 2
+        tick(world, frames: 24)
+        let plump = base.compression
+        XCTAssertGreaterThan(plump, light)
+        top.level = 12
+        top.x = middle.cx - top.w / 2
+        tick(world, frames: 24)
+        XCTAssertGreaterThan(base.compression, plump)
+        XCTAssertGreaterThan(base.compression, middle.compression)
+        XCTAssertEqual(top.y, middle.top, accuracy: 0.001)
+        XCTAssertEqual(base.h / base.spriteH, 1 - base.compression, accuracy: 0.001)
+    }
+
+    func testHeavyStackSpreadsOutAndStopsAtCompressionLimit() {
+        let world = PetWorld { [] }
+        world.updateScreens([screen])
+        let base = Pet(def: Catalog.all[0])
+        base.state = .idle
+        base.x = 180
+        let center = base.cx
+        world.pets = [base]
+        var support = base
+        for _ in 0..<5 {
+            let passenger = pet(on: support)
+            passenger.level = 12
+            passenger.stats = AgentStats(sessions: 1, tokens: 100, lastActive: Date())
+            passenger.x = center - passenger.w / 2
+            world.pets.append(passenger)
+            support = passenger
+        }
+        tick(world, frames: 30)
+        XCTAssertEqual(base.h / base.spriteH, 0.38, accuracy: 0.001)
+        XCTAssertEqual(base.w / base.spriteW, 1.341, accuracy: 0.001)
+        for (lower, upper) in zip(world.pets, world.pets.dropFirst()) {
+            XCTAssertEqual(upper.y, lower.top, accuracy: 0.001)
+            XCTAssertEqual(upper.cx, center, accuracy: 0.001)
+        }
+    }
+
+    func testStackTopRestsBeforeResumingAutonomousMovement() {
+        let rules = Dictionary(uniqueKeysWithValues: PetActivity.allCases.map {
+            ($0, PetActivityRule(duration: 2...4, weight: $0 == .walk ? 1 : 0))
+        })
+        let world = PetWorld(behavior: PetBehavior(globalOverrides: rules)) { [] }
+        world.updateScreens([screen])
+        let base = Pet(def: Catalog.all[0])
+        base.state = .idle
+        base.x = 180
+        let top = pet(on: base)
+        top.stateTimer = 0
+        world.pets = [base, top]
+        tick(world, frames: 60 * 44)
+        XCTAssertTrue(top.standingOn === base)
+        XCTAssertEqual(top.state, .idle)
+        XCTAssertEqual(top.cx, base.cx, accuracy: 0.001)
+        tick(world, frames: 60 * 52)
+        XCTAssertNil(top.standingOn)
     }
 
     func testStackMovesWithWindowAndDropsWhenItCloses() {

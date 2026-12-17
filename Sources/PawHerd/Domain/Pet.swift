@@ -172,8 +172,23 @@ final class Pet {
 
     var bubble: String?
     var bubbleTimer: Double = 0
-    weak var standingOn: Pet?
-    var stackLoad = 0
+    weak var standingOn: Pet? {
+        didSet {
+            if standingOn !== oldValue { stackRestRemaining = nil }
+        }
+    }
+    var stackRestRemaining: CGFloat?
+    var stackLoad: CGFloat = 0
+    // 用成长倍率和胖瘦估重，避免画布留白、像素密度和压扁动画改变重量。
+    var stackWeight: CGFloat {
+        let size = Self.stagePixels[stage]
+        switch hunger {
+        case .skinny: return size
+        case .normal: return size * 1.25
+        case .chubby: return size * 1.6
+        }
+    }
+    static let maxStackCompression: CGFloat = 0.62
     var compression: CGFloat = 0
     // 摸头揉扁状态、弹簧回弹与随机情绪参数
     var petSquish: CGFloat = 0
@@ -312,8 +327,8 @@ final class Pet {
     var spriteW: CGFloat { CGFloat(variant.width) * px }
     var spriteH: CGFloat { CGFloat(variant.height) * px }
 
-    private var effectiveSquish: CGFloat { min(0.36, max(-0.08, compression + petSquish)) }
-    var w: CGFloat { spriteW * (1 + effectiveSquish * 0.42) }
+    private var effectiveSquish: CGFloat { min(max(0.36, compression), max(-0.08, compression + petSquish)) }
+    var w: CGFloat { spriteW * (1 + effectiveSquish * 0.42 + compression * 0.13) }
     var h: CGFloat { spriteH * (1 - effectiveSquish) }
 
     var cx: CGFloat { x + w / 2 }
