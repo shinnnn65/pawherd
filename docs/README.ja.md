@@ -3,12 +3,12 @@
 <p align="center"><strong>普段使っている Mac アプリや AI コーディングエージェントが、一緒に遊んで育つピクセルペットに。</strong></p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>日本語</strong> · <a href="CHANGE.md">変更履歴</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>ダウンロード</strong></a>
+  <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>日本語</strong> · <a href="CHANGE.ja.md">変更履歴</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>ダウンロード</strong></a>
 </p>
 
 <p align="center">macOS 13+ · ネイティブ Swift / AppKit · MIT · 1.2.9</p>
 
-![PawHerd デスクトッププレビュー：小さなログハウスのそばを歩く2匹のピクセルパートナー](docs/assets/preview.png)
+![PawHerd デスクトッププレビュー：小さなログハウスのそばを歩く2匹のピクセルパートナー](assets/preview.png)
 
 PawHerd は、macOS 向けのネイティブ・ピクセルアートデスクトップペットアプリです。毎日使うアプリや手元のコーディングエージェントが、それぞれ個性を持った小さなピクセルパートナーになって画面上を歩き回ります。最初の起動では 1 匹のパートナーと出会い、普段どおり作業や開発を続けるうちに、思いがけないタイミングで新しい仲間が姿を見せます。
 
@@ -57,7 +57,7 @@ swift test
 open dist/PawHerd.app
 ```
 
-`./scripts/package-release.sh` を実行すると、インストーラー用の `.dmg` とアプリ内アップデート用の `.zip` を生成できます。設計方針、インタラクション仕様、成長ルール、リリース手順の詳細は [プロジェクトドキュメント](docs/README.md) をご覧ください。
+`./scripts/package-release.sh` を実行すると、インストーラー用の `.dmg` とアプリ内アップデート用の `.zip` を生成できます。設計方針、インタラクション仕様、成長ルール、リリース手順の詳細は [プロジェクトドキュメント](README.md) をご覧ください。
 
 ## インスピレーション・参考プロジェクト
 
@@ -71,6 +71,6 @@ open dist/PawHerd.app
 
 ## ライセンスとコントリビューション
 
-PawHerd は [MIT License](LICENSE) のもとで公開されており、リリースビルドはこのリポジトリから直接生成されます。記載されている各アプリ名およびブランドロゴの権利は各所有者に帰属します。
+PawHerd は [MIT License](../LICENSE) のもとで公開されており、リリースビルドはこのリポジトリから直接生成されます。記載されている各アプリ名およびブランドロゴの権利は各所有者に帰属します。
 
-バグ報告やアイデアは [Issues](https://github.com/shinnnn65/pawherd/issues) へ、Pull Request も歓迎します。コントリビュート前に [AGENTS.md](AGENTS.md) をご確認のうえ、`swift test` を実行してください。
+バグ報告やアイデアは [Issues](https://github.com/shinnnn65/pawherd/issues) へ、Pull Request も歓迎します。コントリビュート前に [AGENTS.md](../AGENTS.md) をご確認のうえ、`swift test` を実行してください。

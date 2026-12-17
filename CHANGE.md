@@ -1,157 +1,66 @@
 # Changelog
 
-所有针对 **PawHerd** 的重要功能新增、性能优化、架构调整与问题修复均记录于此。
-版本格式遵循 [Semantic Versioning](https://semver.org/)。
+Notable changes to **PawHerd** are documented in this file.
+Format follows [Semantic Versioning](https://semver.org/).
+
+English · [简体中文](docs/CHANGE.zh-CN.md) · [日本語](docs/CHANGE.ja.md)
 
 ---
 
 ## [1.2.9] - 2026-12-17
 
-### Added
-- **成就勋章系统与响应式勋章墙**：新增 21 枚独立绘制的像素勋章（铜/银/金/炫彩 4 档），覆盖伙伴偶遇、成长陪伴与捉迷藏挑战；主窗口新增「成就」标签页，支持响应式多列网格、待领取状态影子轮廓 + 敞开像素锁 + 晃动提示、点击领取星爆动画与详情弹窗，以及小屋成就角标和标签红点联动。
-- **复古 8-bit 合成音效系统**：新增 `SoundEffectsManager` 与 `RetroSoundSynth`，支持 `Bundle.main` 音频文件覆盖与纯代码 PCM16 WAV 合成兜底；为不同稀有度勋章领取及捉迷藏开局、掀窗、抓捕、空抓与结算提供专属音效，并在设置中支持一键开关。
-
-### Improved
-- **设置页侧边栏分组重构**：将设置页拆分为「外观与氛围」「通用」「伙伴与出行」「数据与更新」四个分组，新增左侧像素导航栏与滚动位置双向锚点同步。
-
----
+- **Achievements & Medal Wall**: Added 21 pixel medals and a responsive Achievements tab to unlock and collect milestones.
+- **Retro Sound Effects**: Added toggleable 8-bit sound effects for medal unlocks and Hide-and-Seek.
+- **Settings Sidebar**: Reorganized Settings with a section navigation sidebar.
 
 ## [1.2.8] - 2026-12-16
 
-### Added
-- **内置三语界面（English / 简体中文 / 日本語）**：新增 `LocalizationManager` 与 `L10n`，默认跟随 macOS 系统语言，支持在「设置 → 语言」中一键无重启实时切换；覆盖主窗口四栏、菜单栏面板、右键轮盘、桌面提示与捉迷藏 HUD、预置应用显示名及全部宠物互动台词，并修复多语言下捉迷藏 HUD 实测宽度与纹理缓存失效逻辑。
-- **多语言文档与发版校验**：默认 `README.md` 切换为英文主页，拆出 `README.zh-CN.md` 并新增 `README.ja.md`，同步更新发布脚本与 CI 脱敏/版本校验规则。
-
----
+- **Trilingual UI**: Added English, Simplified Chinese, and Japanese interface localization with instant switching.
+- **Multilingual Docs**: Added English, Simplified Chinese, and Japanese READMEs.
 
 ## [1.2.7] - 2026-12-16
 
-### Added
-- **窗口捉迷藏小游戏**：从菜单栏或小木屋「玩具箱」一键开局，固定 20 秒跨全显示器寻宠。开局闭眼隐身就位（不暴露躲藏路线），内置按连胜自动递增的 3 档难度底座（轻松入门 / 进阶藏匿 / 躲猫猫大师），支持深度藏匿在桌面窗口及台前调度斜边小卡后方（三端统一可见边缘裁切与严格露头判定）；拖动或最小化藏身窗口可触发「掀盖子」惊慌停顿与二段逃窜；每局结束弹出「再来一局 / 退出」悬浮卡片并支持 `Enter` / `Esc` 快捷操作。
-- **多风格分段像素掩体与顶边避让**：在全显示器避开 Dock 所在边的四周生成多风格分段像素掩体（森林主题：草丛 / 林木蘑菇 / 莓果丛 / 苔石；圣诞主题：雪松 / 礼盒雪堆 / 冬青 / 霜木），支持掩体内潜行与局部晃动露馅，且屏幕顶边严格避让窗口标题栏区域，不遮挡窗口移动与最小化操作。
-- **主窗口「游戏」Tab 与战绩档案**：主窗口新增可扩展的「游戏」标签页，持久化记录最近 20 局战绩、最快全清、胜率、当前/最高连胜、5 枚成就徽章及单宠躲藏排行榜（含「躲猫猫之王」「露馅王」称号）。
-
----
+- **Window Hide-and-Seek**: Added a 20-second full-desktop hide-and-seek mini-game where pets hide behind windows and pixel cover.
+- **Games Tab**: Added a Games tab to track Hide-and-Seek records, streaks, and badges.
 
 ## [1.2.6] - 2026-12-16
 
-### 红点激光笔、小木屋互动与界面优化
-
-- **红点激光笔与玩具箱**：菜单栏左键面板与小木屋右键轮盘新增「玩具箱」子菜单。开启红点激光笔后光标旁叠显像素激光笔，红点沿屏幕和窗口可达边缘投影（带切边滞回防抖）；多只伙伴按性格和体型差异步频冲刺、直攀窗口侧边、绕窗包抄或飞扑追逐，急转折时后仰急刹，撞墙或追尾时压扁冒星；随照射时长积极性递减并触发状态台词，每局随机保留执着追灯宠与底线，红点扫过低积极性或放弃的伙伴附近可重新调起追灯兴致；追到红点时触发开心/惊讶表情、星与爱心粒子、轻弹与兴奋台词；小木屋上方常驻一键「退出激光笔」按钮，PawHerd 前台按 Esc 也可退出。
-- **小木屋右键轮盘与重力下落**：支持桌面小木屋右键轮盘快捷控制及拖拽后的自然重力下落与边界落地。
-- **菜单与滚动体验优化**：为图鉴与设置界面补齐自定义像素滚动条，打磨菜单栏面板与交互细节。
+- **Laser Pointer Toy**: Added a pixel laser pointer toy that pets chase across the desktop and window edges.
+- **Cabin Controls**: Added a right-click radial menu and natural gravity drop for the desktop cabin.
 
 ## [1.2.5] - 2026-12-15
 
-### 桌面伙伴的表情与视线
-
-- 伙伴有了 12 种表情。摸头时会开心地眯眼，拎起来时会从惊讶变得紧张，悬空久了还会露出委屈的表情。
-- 鼠标在附近移动时，伙伴会先用眼睛跟随。鼠标在身后稍作停留，空闲的伙伴就会转身。偶尔，它们也会看看身边的同伴。
-- 追落叶和打雪仗时，伙伴会看向叶子、对手或飞来的雪球。攀爬、踩水花和晒太阳时，眼神和嘴型也会随动作变化。
-- 拎起伙伴、被风吹起或被雪球击中时，会短暂冒出像素感叹号。
+- **Expressions & Gaze Tracking**: Added 12 pet expressions and live eye tracking toward the cursor and nearby companions.
 
 ## [1.2.4] - 2026-12-15
 
-### 每日更新检查与完整开源构建
-
-- 在「设置 → 更新」开启「每天自动检查更新」，伙伴常驻桌面时也能提醒你有新版本。启动检查与每日检查可以分别开启，两项默认关闭。
-- 自动检查只提示正式版。查看更新说明并确认后，PawHerd 会下载、校验并重启。下载期间会阻止重复安装。
-- 36 只宠物、素材和玩法都随公开源码一起构建。发布包直接从本仓库生成，继续采用 MIT 许可证。
+- **Daily Update Checks**: Added optional daily automatic update checks alongside launch checks.
 
 ## [1.2.3] - 2026-12-15
 
-### 桌面天气互动
-
-- 在「设置 → 外观」开启桌面天气氛围后，右键点击伙伴，雨天可以跳进水洼踩水花，风天可以追落叶，晴天可以伸懒腰、晒太阳打盹。
-- 打雪仗时，伙伴会蓄力抬手、挥臂投球、蹬腿追球，被击中时会闭眼后仰再回弹。雪球会跟随手臂移动直到出手。
-- 修复 DeepSeek 等伙伴举手时腹部两侧出现缺口的问题。
+- **Desktop Weather Play**: Added puddle splashing, leaf chasing, and snowball fights when desktop weather is enabled.
 
 ## [1.2.2] - 2026-12-15
 
-### 桌面攀爬动作
-
-- 伙伴在左右墙面交替抓握和蹬墙，身体随发力轻微起伏。小体型伙伴会根据脸部位置和四肢长度调整抬手高度。
-- 攀爬节奏跟随移动速度，上下行共用同一组动作帧，减少重复生成的动画。
+- **Edge Climbing**: Added alternating-hand climbing animations along screen and window edges.
 
 ## [1.2.1] - 2026-12-15
 
-### 菜单栏爪印
-
-- 左键点击爪印，打开伙伴面板。可以查看图鉴、安排伙伴出行或居家，也可以恢复跟随、重新集合。
-- 右键点击爪印，打开系统菜单。可以进入宠物空间、查看版本、检查更新、打开设置或退出 PawHerd。
+- **Menu Bar Paw**: Added a menu bar paw popover for quick pet, toybox, and settings controls.
 
 ## [1.2.0] - 2026-12-15
 
-### 森林木屋与冬日圣诞
-
-- 在「设置 → 外观 → 全局主题」切换森林木屋和冬日圣诞。桌面小屋和宠物空间同步换装，记住上次的选择。
-- 两款小屋采用相同的视角和家具比例。绿色森林或雪松林景铺满窗口，宠物随房间缩放，脚下的阴影和身上的暖光随环境变化。
-- 点击屋内窗户，选择「自定义时段」即可拖动时间，或开启「随实时时间」。窗外日月、云层和地板上的窗格光斑随时段和天气变化。
-
-### 偶遇节奏
-
-- 从收录初始伙伴当天起，首日最多偶遇 3 只，前两天累计最多 5 只，之后每天最多新增 1 只。
-- 待处理的偶遇保留 8 小时。主动跳过后，同一只宠物在 48 小时后可再次出现。
+- **Forest Cabin & Winter Holiday Themes**: Added synchronized Forest Cabin and Winter Holiday themes with dynamic day-night lighting.
+- **Encounter Pacing**: Added gentle daily encounter pacing for new companions.
 
 ## [1.1.0] - 2026-12-14
 
-### 更新机制修复
-
-- **检查更新时自动切换备用渠道**。GitHub API 限流、超时或未返回有效版本时，PawHerd 会尝试读取最新正式版的更新清单。手动检查和启动时自动检查均支持此功能。
-- **按版本下载并校验安装包**。备用清单提供版本、更新说明和 ZIP 的 SHA-256 摘要。用户确认后，应用下载对应版本并校验摘要、应用标识、版本和签名。
-- **兼容缺少清单的旧版本**。清单返回 404 时，应用会尝试从最新发布页识别版本，并提供手动下载入口。
-
-如果 1.0.0 或 1.0.1 提示无法获取版本列表，请从本页下载 `PawHerd-1.1.0-macos.dmg` 手动安装一次，即可使用备用更新渠道。
+- **Resilient Updates**: Added fallback update manifest support when the GitHub API is rate-limited.
 
 ## [1.0.1] - 2026-12-14
 
-- **新增 14 只应用伙伴**。使用 Safari、访达、终端、音乐、QQ 音乐、邮件、密码、Figma、Numbers 表格、Pages 文稿、计算器、地图、腾讯会议和腾讯文档时，都有机会遇见对应的宠物。
-- **下雪时可以打雪仗了**。右键宠物选择「打雪仗」，一只宠物会追着雪球跑，附近的伙伴也能加入。积雪过半后，宠物还会自己发起游戏。
-- **雨水和落叶会留在桌面上**。切换天气时，雨雪和风中的叶片逐渐淡出，水洼、落叶和积雪也会慢慢消退。宠物在雨中偶尔打滑，迎风走得慢，顺风走得快。
-- **调整右键菜单和鼠标指针**。移除「启动软件」入口，修复悬停和拖拽时的指针切换，PawHerd 在后台时保留系统指针。
-- **加强应用内更新校验**。安装前核对更新包摘要、应用标识、版本和签名。手动检查遇到 GitHub 限流时，可从提示直接前往发布页。
+- **More App Companions & Snowball Fights**: Added 14 new app companions, snowball fights, and persistent weather effects.
 
 ## [1.0.0] - 2026-12-13
 
-PawHerd 首个公开版本。安装包适用于搭载 Apple 芯片且运行 macOS 13 或更新版本的 Mac。
-
-- **普通应用也会成为桌宠**。加入 Chrome、微信、备忘录、Obsidian 等精选应用宠物。首次启动获得一只初始伙伴，使用对应软件会逐渐遇见更多伙伴，再从图鉴收养。
-- **活跃日成长与出行控制**。依据前台使用时长或 Agent 新会话累计活跃日，等级保存在本机。图鉴支持查看出行和居家状态，设置提供同时出行上限和偶遇提示开关。
-- **桌面天气和像素动作**。新增可选的桌面天气氛围，支持窗口避让与积雪。更新宠物像素造型和动作适配，改善 Retina 像素显示，并同步桌面小木屋和宠物空间的光照。
-- **安装与维护**。修复 macOS 应用激活，安装包内加入应用图标与 MIT 许可证。更新中英文 README 和离屏预览。
-
-## [0.1.0-alpha.3] - 2026-12-08
-
-### 性能与资源占用重构
-- **桌面零 GPU 常驻渲染层（`SpriteLayerOverlayView`）**：桌面覆盖层默认采用直接复用 `CALayer` 位图槽位的最近邻像素通道与全屏 Diff 脏跳过机制，空屏幕维持 0 个子图层；在双 5K（`5120×2880`）环境下，物理内存从 `617 MB` 降至 `~28 MB`，GPU 占比降至 `0.0%`，并保留 `MetalEngine` 按需延迟初始化。
-- **统一主时钟与四档自适应变频（`DisplayClock`）**：移除宠物空间独立的 60Hz `Timer`，合并由统一的 `DisplayClock` 分档驱动（静止 4Hz / 桌面空闲 12Hz / 走动或开窗 30Hz / 拖拽掉落 60Hz VSync，带 1.5s 防抖回落），并在宠物空间窗口隐藏、最小化或被完全遮挡时自动跳过渲染，闲置唤醒由 `131` 降至 `0`～`13`。
-- **消除主线程阻塞与高频轮询**：移除 3 秒周期的同步 LaunchServices XPC（`NSRunningApplication.isTerminated`），改由 `NSWorkspace` 启停通知 + 异步兜底刷新；非窗口吸附状态下，窗口几何扫描自动降频至 1Hz。
-- **本地只读扫描器百倍加速（`ScannerEngine` / `Agents`）**：新增零拷贝流式字节 Token 扫描（`ByteTokenScanner`）、文件 inode/size/offset 增量索引缓存（`ScanIndexStore`）、路径级 `FSEvents` 聚合防抖监听，以及基于 POSIX `opendir`/`readdir` 与工作区 mtime 缓存的快速目录扫描，消除高会话量下的后台 CPU 扫描风暴。
-
-### 原生 Metal 2D 引擎底座（面向百宠 / 小游戏扩展）
-- **新增 Metal 渲染核心（`MetalEngine` / `MetalShaders` / `MetalTypes`）**：支持 `ShelfAtlasPacker` 纹理图集打包与 GPU Instancing 合批渲染。
-- **2.5D 宠物空间 GPU 着色管线（`MetalRoomRenderer`）**：将 96 档昼夜天光、窗格投影光斑、空气体积光束、台灯/传送门辉光及雨/风/雪粒子移至片段着色器，并加入签名级脏跳过机制。
-- **稀疏分块桌面合批能力（`MetalOverlayView` / `DesktopTileBinner`）**：支持 `256×256` 稀疏分块与单 `CommandBuffer` 合批提交、惰性调色板求值及 CoreText 排版尺寸缓存。
-
-### 架构模块化与稳定性
-- **核心模块解耦拆分**：按单一职责重构 `PetWorld`（主状态、运动物理、窗口边缘、输入交互 4 文件）与 `PetSpace`（主控制器、房间画布、等距背景、UI 面板 4 文件），为后续拓展小游戏与家园系统提供清晰底座。
-- **原子热更新**：优化 [Updater.swift](Sources/PawHerd/App/Updater.swift) 应用内替换脚本，采用备份目录原子替换并在失败时自动回滚，杜绝路径插值风险。
-- **测试与基准工程化**：新增 `--bench` 内置性能基准套件（[Benchmark.swift](Sources/PawHerd/CLI/Benchmark.swift)）以及 39 项单元测试覆盖物理行为、增量扫描、缓存驱逐与 Metal 管线。
-- **规范与文档**：新增 `CHANGE.md` 与 `docs/release-process.md` 标准化发版打包流程。
-
----
-
-## [0.1.0-alpha.2] - 2026-12-07
-
-### 新增特性
-- **2.5D 宠物空间**：新增可切换的满画幅等距像素小屋、昼夜/自动 96 档时段光影与晴/雨/风/雪动态天气窗景。
-- **桌面宠物右键像素环形菜单**：支持快捷触发交互、开关自动/溜达/补觉状态以及一键唤醒对应 Agent 软件。
-- **交互与行为完善**：新增软件关闭后小跑回小窝的动画、宠物互动表情粒子，以及屏幕/窗口四周边框攀爬与边缘跳跃物理。
-
----
-
-## [0.1.0-alpha.1] - 2026-12-03
-
-### 首个 Alpha 版本
-- **一 Agent 一宠同台互动**：自动检测 Claude、Codex、Antigravity、Cursor、CodeBuddy、WorkBuddy、Trae 并孵化对应像素宠物。
-- **多屏漫游与养成**：多显示器穿透置顶面板、会话与 Token 等级曲线、24h 活跃胖瘦三态、右下角像素小窝展开交互、开机自启与一键打包脚本。
+- **First Public Release**: Launched PawHerd with everyday app pets, coding agent pets, active-day growth, and desktop weather.

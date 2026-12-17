@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Desensitization check
         run: |
-          if grep -rnE "(/Users/|/home/)[A-Za-z0-9._-]+" Sources/ Tests/ scripts/ docs/ AGENTS.md README.md README.zh-CN.md README.ja.md .github/; then
+          if grep -rnE "(/Users/|/home/)[A-Za-z0-9._-]+" Sources/ Tests/ scripts/ docs/ AGENTS.md README.md CHANGE.md .github/; then
             echo "Found forbidden absolute local home path!"
             exit 1
           fi

@@ -3,12 +3,12 @@
 <p align="center"><strong>把常用的 Mac 应用与 AI 编程助手，变成会陪你玩耍与成长的像素桌宠。</strong></p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="README.ja.md">日本語</a> · <a href="CHANGE.md">更新日志</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>下载安装包</strong></a>
+  <a href="../README.md">English</a> · <strong>简体中文</strong> · <a href="README.ja.md">日本語</a> · <a href="CHANGE.zh-CN.md">更新日志</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>下载安装包</strong></a>
 </p>
 
 <p align="center">macOS 13+ · 原生 Swift / AppKit · MIT · 1.2.9</p>
 
-![PawHerd 桌面预览，两只像素伙伴在小木屋旁出行](docs/assets/preview.png)
+![PawHerd 桌面预览，两只像素伙伴在小木屋旁出行](assets/preview.png)
 
 PawHerd 是一款原生 macOS 像素桌宠应用。日常使用的软件和手边的 Coding Agent，都会化作性格各异的像素伙伴常驻桌面。首次启动时，你会先遇见一位初始伙伴；随着每天打开常用软件或启动新的编程会话，更多伙伴会在不经意间悄然现身，等待你把它们收养进自己的牧群。
 
@@ -57,7 +57,7 @@ swift test
 open dist/PawHerd.app
 ```
 
-使用 `./scripts/package-release.sh` 可生成 `.dmg` 安装包与供应用内热更新使用的 `.zip` 产物。架构约定、互动规范、成长规则与发版流程详见 [项目文档](docs/README.md)。
+使用 `./scripts/package-release.sh` 可生成 `.dmg` 安装包与供应用内热更新使用的 `.zip` 产物。架构约定、互动规范、成长规则与发版流程详见 [项目文档](README.md)。
 
 ## 灵感来源与参考项目
 
@@ -71,6 +71,6 @@ open dist/PawHerd.app
 
 ## 许可与贡献
 
-PawHerd 采用 [MIT License](LICENSE)，发布包由本仓库源码直接构建。应用名称及品牌标识归各自权利人所有。
+PawHerd 采用 [MIT License](../LICENSE)，发布包由本仓库源码直接构建。应用名称及品牌标识归各自权利人所有。
 
-欢迎通过 [Issues](https://github.com/shinnnn65/pawherd/issues) 反馈问题或分享想法，也欢迎提交 Pull Request。提交前请阅读 [AGENTS.md](AGENTS.md) 并运行 `swift test`。
+欢迎通过 [Issues](https://github.com/shinnnn65/pawherd/issues) 反馈问题或分享想法，也欢迎提交 Pull Request。提交前请阅读 [AGENTS.md](../AGENTS.md) 并运行 `swift test`。
