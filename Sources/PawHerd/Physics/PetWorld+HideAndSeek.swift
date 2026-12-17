@@ -86,6 +86,7 @@ extension PetWorld {
             p.say(pickRandom(startLines), 1.5)
         }
 
+        SoundEffectsManager.shared.play(.hideSeekStart)
         recordEvent(.hideAndSeekStarted(difficulty: hideSeekDifficulty.rawValue))
         recordEvent(.toyStarted("hideAndSeek"))
         onActiveToyChanged?()
@@ -995,6 +996,7 @@ extension PetWorld {
 
     func flushPetFromWindow(_ p: Pet) {
         guard p.hideSeek.phase == .hidden || p.hideSeek.phase == .peeking else { return }
+        SoundEffectsManager.shared.play(.hideSeekWindowFlush)
         p.hideSeek.phase = .flushedPanic
         p.hideSeek.flushStunTimer = 0.72
         p.hideSeek.wasWindowFlushed = true
@@ -1174,6 +1176,7 @@ extension PetWorld {
             hideSeekCombo = 0
             hideSeekCovers[coverIdx].rustleTimer = 0.45
             hideSeekCovers[coverIdx].emptyTagTimer = 1.15
+            SoundEffectsManager.shared.play(.hideSeekMiss)
             let penalty = hideSeekDifficulty.missTimePenalty
             if penalty > 0 {
                 hideSeekTimer = max(0, hideSeekTimer - penalty)
@@ -1226,12 +1229,15 @@ extension PetWorld {
         let participants = pets.filter { $0.hideSeek.sessionID == hideSeekSessionID && $0.hideSeek.phase != .none }
         if participants.allSatisfy({ $0.hideSeek.phase == .caught }) {
             finishHideAndSeekRound(cleared: true, participants: participants)
+        } else {
+            SoundEffectsManager.shared.play(.hideSeekCatch)
         }
     }
 
     private func finishHideAndSeekRound(cleared: Bool, participants: [Pet]) {
         guard hideSeekPhase == .seeking else { return }
         hideSeekPhase = .summary
+        SoundEffectsManager.shared.play(cleared ? .hideSeekWin : .hideSeekTimeout)
         let roundElapsed = cleared ? max(0.1, hideSeekSeekElapsed) : 20.0
 
         var participations: [HideAndSeekPetParticipation] = []

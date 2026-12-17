@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 @testable import PawHerd
@@ -18,12 +19,47 @@ final class SoundEffectsTests: XCTestCase {
             XCTAssertEqual(String(data: wav.subdata(in: 8..<12), encoding: .ascii), "WAVE")
             XCTAssertEqual(String(data: wav.subdata(in: 12..<16), encoding: .ascii), "fmt ")
             XCTAssertEqual(String(data: wav.subdata(in: 36..<40), encoding: .ascii), "data")
+            XCTAssertNotNil(NSSound(data: wav), "NSSound should parse WAV for \(effect)")
+        }
+    }
+
+    func testCatalogResourceNamesAreUniqueAndVolumesInRange() {
+        let specs = SoundEffect.allCases.map(SoundCatalog.spec(for:))
+        let names = specs.map(\.resourceName)
+        XCTAssertEqual(Set(names).count, names.count, "Every SoundEffect should have a unique resourceName")
+        for spec in specs {
+            XCTAssertFalse(spec.resourceName.isEmpty)
+            XCTAssertGreaterThan(spec.volume, 0)
+            XCTAssertLessThanOrEqual(spec.volume, 1)
         }
     }
 
     func testRarityMapsToDistinctUnlockSounds() {
         let mapped = AchievementRarity.allCases.map(SoundEffect.achievementClaim(for:))
         XCTAssertEqual(Set(mapped).count, AchievementRarity.allCases.count)
+    }
+
+    func testBundledFileOverrideTakesPrecedenceOverSynthFallback() throws {
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("pawherd-sound-override-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let customWAV = RetroSoundSynth.synthesizeWAV(notes: [
+            SynthNote(start: 0, duration: 0.05, freq: Pitch.a4, gain: 0.15, wave: .triangle),
+        ])
+        let spec = SoundCatalog.spec(for: .hideSeekCatch)
+        let overrideURL = tempDir.appendingPathComponent("\(spec.resourceName).wav")
+        try customWAV.write(to: overrideURL)
+
+        let manager = SoundEffectsManager(
+            defaults: defaults,
+            resourceSearchRoots: [tempDir],
+            playbackHandler: { _, _, _ in }
+        )
+        XCTAssertEqual(manager.audioData(for: .hideSeekCatch), customWAV)
     }
 
     func testEnabledDefaultsTruePersistsAndGatesPlayback() {
@@ -34,19 +70,20 @@ final class SoundEffectsTests: XCTestCase {
         var played: [SoundEffect] = []
         let manager = SoundEffectsManager(
             defaults: defaults,
+            resourceSearchRoots: [],
             nowProvider: { now },
-            playbackHandler: { effect, _ in played.append(effect) }
+            playbackHandler: { effect, _, _ in played.append(effect) }
         )
 
         XCTAssertTrue(manager.isEnabled)
-        XCTAssertTrue(manager.play(.achievementClaimGold))
-        XCTAssertEqual(played, [.achievementClaimGold])
+        XCTAssertTrue(manager.play(.hideSeekCatch))
+        XCTAssertEqual(played, [.hideSeekCatch])
 
         // Cooldown prevents immediate duplicate playback
-        XCTAssertFalse(manager.play(.achievementClaimGold))
+        XCTAssertFalse(manager.play(.hideSeekCatch))
         now += 0.5
-        XCTAssertTrue(manager.play(.achievementClaimPrismatic))
-        XCTAssertEqual(played, [.achievementClaimGold, .achievementClaimPrismatic])
+        XCTAssertTrue(manager.play(.hideSeekWin))
+        XCTAssertEqual(played, [.hideSeekCatch, .hideSeekWin])
 
         // Disabling persists and suppresses playback
         manager.isEnabled = false
@@ -57,7 +94,7 @@ final class SoundEffectsTests: XCTestCase {
         XCTAssertEqual(played.count, 2)
 
         // New instance reads persisted disabled state
-        let reloaded = SoundEffectsManager(defaults: defaults, playbackHandler: { _, _ in })
+        let reloaded = SoundEffectsManager(defaults: defaults, resourceSearchRoots: [], playbackHandler: { _, _, _ in })
         XCTAssertFalse(reloaded.isEnabled)
     }
 }

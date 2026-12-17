@@ -38,6 +38,9 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BUILD_DIR/$BUILD_CONFIG/PawHerd" "$APP_DIR/Contents/MacOS/PawHerd"
 cp -R "$ROOT_DIR/Sources/PawHerd/Resources/Props" "$APP_DIR/Contents/Resources/Props"
 cp -R "$ROOT_DIR/Sources/PawHerd/Resources/Achievements" "$APP_DIR/Contents/Resources/Achievements"
+if [[ -d "$ROOT_DIR/Sources/PawHerd/Resources/Sounds" ]]; then
+  cp -R "$ROOT_DIR/Sources/PawHerd/Resources/Sounds" "$APP_DIR/Contents/Resources/Sounds"
+fi
 cp "$ROOT_DIR/LICENSE" "$APP_DIR/Contents/Resources/LICENSE"
 "$ROOT_DIR/scripts/build-app-icon.sh" \
   "$ROOT_DIR/Sources/PawHerd/Resources/AppIconSource.png" \
