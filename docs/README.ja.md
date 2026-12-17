@@ -6,7 +6,7 @@
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>日本語</strong> · <a href="CHANGE.ja.md">変更履歴</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>ダウンロード</strong></a>
 </p>
 
-<p align="center">macOS 13+ · ネイティブ Swift / AppKit · MIT · 1.2.9</p>
+<p align="center">macOS 13+ · ネイティブ Swift / AppKit · MIT · 1.3.0</p>
 
 ![PawHerd デスクトッププレビュー：小さなログハウスのそばを歩く2匹のピクセルパートナー](assets/preview.png)
 

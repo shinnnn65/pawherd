@@ -6,7 +6,7 @@
   <a href="../README.md">English</a> · <strong>简体中文</strong> · <a href="README.ja.md">日本語</a> · <a href="CHANGE.zh-CN.md">更新日志</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>下载安装包</strong></a>
 </p>
 
-<p align="center">macOS 13+ · 原生 Swift / AppKit · MIT · 1.2.9</p>
+<p align="center">macOS 13+ · 原生 Swift / AppKit · MIT · 1.3.0</p>
 
 ![PawHerd 桌面预览，两只像素伙伴在小木屋旁出行](assets/preview.png)
 

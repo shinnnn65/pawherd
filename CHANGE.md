@@ -7,6 +7,11 @@ English · [简体中文](docs/CHANGE.zh-CN.md) · [日本語](docs/CHANGE.ja.md
 
 ---
 
+## [1.3.0] - 2026-12-17
+
+- **Pet Pinball**: Added a survival desktop pinball mini-game where pets bounce across windows and floating props above a mouse-controlled trampoline.
+- **Pinball Records & Medals**: Added Pet Pinball stats, pet leaderboards, and 8 new pixel medals in the Achievements wall.
+
 ## [1.2.9] - 2026-12-17
 
 - **Achievements & Medal Wall**: Added 21 pixel medals and a responsive Achievements tab to unlock and collect milestones.
