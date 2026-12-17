@@ -2,13 +2,14 @@ import AppKit
 
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     enum Page: Int, CaseIterable {
-        case pets, dex, games, settings
+        case pets, dex, games, achievements, settings
 
         var title: String {
             switch self {
             case .pets: return L10n.tr("宠物空间", en: "Pet Space", ja: "ペットスペース")
             case .dex: return L10n.tr("宠物图鉴", en: "Pet Dex", ja: "ペット図鑑")
             case .games: return L10n.tr("游戏", en: "Games", ja: "ゲーム")
+            case .achievements: return L10n.tr("成就", en: "Achievements", ja: "実績")
             case .settings: return L10n.tr("设置", en: "Settings", ja: "設定")
             }
         }
@@ -20,13 +21,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let petsTab: PixelTabButton
     private let dexTab: PixelTabButton
     private let gamesTab: PixelTabButton
+    private let achievementsTab: PixelTabButton
     private let settingsTab: PixelTabButton
 
     private let world: PetWorld
     private let rosterStore: PetRosterStore?
+    private let achievementStore: AchievementStore?
     private let petSpace: PetSpaceViewController
     private let petDex: PetDexViewController
     private let games: GamesViewController
+    private let achievements: AchievementsViewController
     private let settings: SettingsViewController
     private var currentPage: Page = .pets
     private var appearanceObserver: NSObjectProtocol?
@@ -40,17 +44,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     init(world: PetWorld,
          rosterStore: PetRosterStore? = nil,
          miniGameRecords: MiniGameRecordStore? = nil,
+         achievementStore: AchievementStore? = nil,
          useMetal: Bool = MetalEngine.isAvailable,
          refreshStats: @escaping (@escaping () -> Void) -> Void) {
         self.world = world
         self.rosterStore = rosterStore
+        let resolvedAchievements = achievementStore ?? AchievementStore(persist: false)
+        self.achievementStore = resolvedAchievements
         petSpace = PetSpaceViewController(world: world, useMetal: useMetal)
         petDex = PetDexViewController(world: world)
         games = GamesViewController(world: world, recordStore: miniGameRecords ?? world.miniGameRecords)
+        achievements = AchievementsViewController(store: resolvedAchievements)
         settings = SettingsViewController(world: world, refreshStats: refreshStats)
         petsTab = PixelTabButton(title: Page.pets.title, target: nil, action: nil)
         dexTab = PixelTabButton(title: Page.dex.title, target: nil, action: nil)
         gamesTab = PixelTabButton(title: Page.games.title, target: nil, action: nil)
+        achievementsTab = PixelTabButton(title: Page.achievements.title, target: nil, action: nil)
         settingsTab = PixelTabButton(title: Page.settings.title, target: nil, action: nil)
 
         let size = NSSize(width: 780, height: 650)
@@ -125,12 +134,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         refreshPets()
         petSpace.setActive(currentPage == .pets)
+        achievements.setActive(currentPage == .achievements)
     }
 
     func showPetDexEncounters(selectingID: String? = nil) {
         syncRosterUI()
         show(.dex)
         petDex.openEncountersTab(selectingID: selectingID)
+    }
+
+    func showAchievements() {
+        reloadAchievements()
+        show(.achievements)
     }
 
     var isShowingPets: Bool {
@@ -198,10 +213,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         petsTab.title = Page.pets.title
         dexTab.title = Page.dex.title
         gamesTab.title = Page.games.title
+        achievementsTab.title = Page.achievements.title
         settingsTab.title = Page.settings.title
         petSpace.reloadLanguage()
         petDex.reloadLanguage()
         games.reloadLanguage()
+        achievements.reloadLanguage()
         settings.reloadLanguage()
         rootView.layoutSubtreeIfNeeded()
     }
@@ -210,35 +227,54 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         games.reloadData()
     }
 
+    func reloadAchievements() {
+        let readyCount = achievementStore?.readyToClaimCount ?? 0
+        achievementsTab.showsAlertDot = readyCount > 0
+        achievements.reloadData()
+    }
+
     func refreshPets() {
         syncRosterUI()
+        achievementsTab.showsAlertDot = (achievementStore?.readyToClaimCount ?? 0) > 0
         guard window?.isVisible == true else { return }
         switch currentPage {
         case .pets: petSpace.reloadPets()
         case .dex: petDex.reloadPets()
         case .games: games.reloadData()
+        case .achievements: achievements.reloadData()
         case .settings: settings.reloadPreferences()
         }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        achievementsTab.showsAlertDot = (achievementStore?.readyToClaimCount ?? 0) > 0
         switch currentPage {
         case .settings:
+            petSpace.setActive(false)
+            achievements.setActive(false)
             settings.reloadPreferences()
         case .pets:
+            achievements.setActive(false)
             petSpace.setActive(true)
             petSpace.reloadPets()
         case .dex:
             petSpace.setActive(false)
+            achievements.setActive(false)
             petDex.reloadPets()
         case .games:
             petSpace.setActive(false)
+            achievements.setActive(false)
             games.reloadData()
+        case .achievements:
+            petSpace.setActive(false)
+            achievements.setActive(true)
+            achievements.reloadData()
         }
     }
 
     func windowWillClose(_ notification: Notification) {
         petSpace.setActive(false)
+        achievements.setActive(false)
     }
 
     private func configureContent(in window: NSWindow) {
@@ -247,6 +283,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         root.addChild(petSpace)
         root.addChild(petDex)
         root.addChild(games)
+        root.addChild(achievements)
         root.addChild(settings)
         window.contentViewController = root
 
@@ -256,10 +293,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         dexTab.action = #selector(selectDexTab)
         gamesTab.target = self
         gamesTab.action = #selector(selectGamesTab)
+        achievementsTab.target = self
+        achievementsTab.action = #selector(selectAchievementsTab)
         settingsTab.target = self
         settingsTab.action = #selector(selectSettingsTab)
 
-        let tabStack = NSStackView(views: [petsTab, dexTab, gamesTab, settingsTab])
+        let tabStack = NSStackView(views: [petsTab, dexTab, gamesTab, achievementsTab, settingsTab])
         tabStack.orientation = .horizontal
         tabStack.spacing = 6
         tabStack.alignment = .centerY
@@ -294,6 +333,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         petsTab.isSelected = (page == .pets)
         dexTab.isSelected = (page == .dex)
         gamesTab.isSelected = (page == .games)
+        achievementsTab.isSelected = (page == .achievements)
         settingsTab.isSelected = (page == .settings)
 
         let controller: NSViewController
@@ -301,6 +341,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case .pets: controller = petSpace
         case .dex: controller = petDex
         case .games: controller = games
+        case .achievements: controller = achievements
         case .settings: controller = settings
         }
         let pageView = controller.view
@@ -318,22 +359,32 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         switch page {
         case .pets:
+            achievements.setActive(false)
             petSpace.reloadPets()
             petSpace.setActive(window?.isVisible == true)
         case .dex:
             petSpace.setActive(false)
+            achievements.setActive(false)
             petDex.reloadPets()
         case .games:
             petSpace.setActive(false)
+            achievements.setActive(false)
             games.reloadData()
+        case .achievements:
+            petSpace.setActive(false)
+            achievements.reloadData()
+            achievements.setActive(window?.isVisible == true)
         case .settings:
             petSpace.setActive(false)
+            achievements.setActive(false)
             settings.reloadPreferences()
         }
         updateSummary()
     }
 
-    private func updateSummary() {}
+    private func updateSummary() {
+        achievementsTab.showsAlertDot = (achievementStore?.readyToClaimCount ?? 0) > 0
+    }
 
     func renderSnapshot(page: Page = .pets, size: NSSize = NSSize(width: 780, height: 650)) -> NSBitmapImageRep? {
         syncRosterUI()
@@ -344,6 +395,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case .pets: petSpace.reloadPets()
         case .dex: petDex.reloadPets()
         case .games: games.reloadData()
+        case .achievements: achievements.reloadData()
         case .settings: settings.reloadPreferences()
         }
         rootView.layoutSubtreeIfNeeded()
@@ -361,16 +413,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         petsTab.needsDisplay = true
         dexTab.needsDisplay = true
         gamesTab.needsDisplay = true
+        achievementsTab.needsDisplay = true
         settingsTab.needsDisplay = true
         petSpace.applyTheme()
         petDex.applyTheme()
         games.applyTheme()
+        achievements.applyTheme()
         settings.applyTheme()
     }
 
     @objc private func selectPetsTab() { display(.pets) }
     @objc private func selectDexTab() { display(.dex) }
     @objc private func selectGamesTab() { display(.games) }
+    @objc private func selectAchievementsTab() { display(.achievements) }
     @objc private func selectSettingsTab() { display(.settings) }
 }
 

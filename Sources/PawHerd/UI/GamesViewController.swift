@@ -19,10 +19,6 @@ final class GamesViewController: NSViewController {
     private let kpiStack = NSStackView()
     private var kpiCards: [(panel: PixelPanelView, title: NSTextField, value: NSTextField, sub: NSTextField)] = []
 
-    private let badgePanel = PixelPanelView()
-    private let badgeTitleLabel = NSTextField(labelWithString: L10n.tr("成就徽章", en: "Achievements", ja: "実績バッジ"))
-    private let badgeStack = NSStackView()
-
     private let scrollView = NSScrollView()
     private let docView = FlippedGamesDocumentView()
     private let scrollStack = NSStackView()
@@ -147,25 +143,6 @@ final class GamesViewController: NSViewController {
             kpiStack.addArrangedSubview(panel)
         }
 
-        badgePanel.translatesAutoresizingMaskIntoConstraints = false
-        badgeTitleLabel.font = .systemFont(ofSize: 12.5, weight: .bold)
-        badgeStack.orientation = .horizontal
-        badgeStack.distribution = .fillEqually
-        badgeStack.spacing = 8
-        let badgeWrap = NSStackView(views: [badgeTitleLabel, badgeStack])
-        badgeWrap.orientation = .vertical
-        badgeWrap.alignment = .leading
-        badgeWrap.spacing = 8
-        badgeWrap.translatesAutoresizingMaskIntoConstraints = false
-        badgePanel.addSubview(badgeWrap)
-        NSLayoutConstraint.activate([
-            badgeWrap.leadingAnchor.constraint(equalTo: badgePanel.leadingAnchor, constant: 14),
-            badgeWrap.trailingAnchor.constraint(equalTo: badgePanel.trailingAnchor, constant: -14),
-            badgeWrap.topAnchor.constraint(equalTo: badgePanel.topAnchor, constant: 10),
-            badgeWrap.bottomAnchor.constraint(equalTo: badgePanel.bottomAnchor, constant: -10),
-            badgeStack.widthAnchor.constraint(equalTo: badgeWrap.widthAnchor),
-        ])
-
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
@@ -194,7 +171,6 @@ final class GamesViewController: NSViewController {
         view.addSubview(gameSelector)
         view.addSubview(headerCard)
         view.addSubview(kpiStack)
-        view.addSubview(badgePanel)
         view.addSubview(scrollView)
 
         NSLayoutConstraint.activate([
@@ -210,11 +186,7 @@ final class GamesViewController: NSViewController {
             kpiStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             kpiStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
 
-            badgePanel.topAnchor.constraint(equalTo: kpiStack.bottomAnchor, constant: 10),
-            badgePanel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            badgePanel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-
-            scrollView.topAnchor.constraint(equalTo: badgePanel.bottomAnchor, constant: 10),
+            scrollView.topAnchor.constraint(equalTo: kpiStack.bottomAnchor, constant: 10),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -14),
@@ -243,7 +215,6 @@ final class GamesViewController: NSViewController {
         updateDifficultySegmentLabels()
         startButton.title = L10n.tr("开始窗口捉迷藏", en: "Play Hide & Seek", ja: "かくれんぼを始める")
         resetButton.title = L10n.tr("清空纪录", en: "Reset Stats", ja: "記録を消去")
-        badgeTitleLabel.stringValue = L10n.tr("成就徽章", en: "Achievements", ja: "実績バッジ")
         reloadData()
     }
 
@@ -294,39 +265,8 @@ final class GamesViewController: NSViewController {
             kpiCards[idx].sub.stringValue = item.2
         }
 
-        rebuildBadges(stats: stats)
         rebuildScrollSections(stats: stats)
         applyTheme()
-    }
-
-    private func rebuildBadges(stats: HideAndSeekStats) {
-        badgeStack.arrangedSubviews.forEach {
-            badgeStack.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        let p = AppearanceManager.shared.palette
-        for badge in HideAndSeekBadge.allCases {
-            let unlocked = stats.unlockedBadges.contains(badge)
-            let pill = PixelPanelView()
-            pill.usesCardBackground = false
-            pill.showsDropShadow = false
-            pill.customFill = unlocked ? p.primaryBtnBg.withAlphaComponent(0.16) : p.panelBg.withAlphaComponent(0.55)
-            pill.customBorder = unlocked ? p.primaryBtnBg : p.border.withAlphaComponent(0.30)
-            pill.toolTip = badge.detail
-
-            let iconTitle = NSTextField(labelWithString: (unlocked ? "🏅 " : "🔒 ") + badge.title)
-            iconTitle.font = .systemFont(ofSize: 11, weight: .bold)
-            iconTitle.textColor = unlocked ? p.textPrimary : p.textSecondary
-            iconTitle.translatesAutoresizingMaskIntoConstraints = false
-            pill.addSubview(iconTitle)
-            NSLayoutConstraint.activate([
-                iconTitle.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 8),
-                iconTitle.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -8),
-                iconTitle.topAnchor.constraint(equalTo: pill.topAnchor, constant: 6),
-                iconTitle.bottomAnchor.constraint(equalTo: pill.bottomAnchor, constant: -6),
-            ])
-            badgeStack.addArrangedSubview(pill)
-        }
     }
 
     private func rebuildScrollSections(stats: HideAndSeekStats) {
@@ -528,7 +468,6 @@ final class GamesViewController: NSViewController {
         subtitleLabel.textColor = p.primaryBtnBg
         summaryLabel.textColor = p.textSecondary
         difficultyLabel.textColor = p.textSecondary
-        badgeTitleLabel.textColor = p.textPrimary
 
         for sub in gameSelector.arrangedSubviews where sub.tag == 901 {
             (sub as? NSTextField)?.textColor = p.textSecondary
@@ -540,7 +479,6 @@ final class GamesViewController: NSViewController {
             card.panel.needsDisplay = true
         }
         headerCard.needsDisplay = true
-        badgePanel.needsDisplay = true
     }
 
     @objc private func selectGameClicked(_ sender: PixelActionButton) {
@@ -568,9 +506,9 @@ final class GamesViewController: NSViewController {
         let alert = NSAlert()
         alert.messageText = L10n.tr("清空「窗口捉迷藏」战绩？", en: "Reset Hide & Seek Stats?", ja: "「ウィンドウかくれんぼ」の記録を消去しますか？")
         alert.informativeText = L10n.tr(
-            "将重置所有最快全清时间、连胜记录、成就徽章和宠物躲藏排行榜，且不可恢复。",
-            en: "This will permanently clear all best times, win streaks, badges, and pet leaderboards.",
-            ja: "最速クリア記録、連勝記録、実績バッジ、ペットランキングがすべて完全にリセットされます。"
+            "将重置所有最快全清时间、连胜记录和宠物躲藏排行榜，且不可恢复。已获得的永久成就勋章将被保留。",
+            en: "This will permanently clear best times, win streaks, and pet leaderboards. Unlocked achievement medals are kept.",
+            ja: "最速クリア記録、連勝記録、ペットランキングがリセットされます。獲得済みの実績メダルは保持されます。"
         )
         alert.alertStyle = .warning
         alert.addButton(withTitle: L10n.tr("确认清空", en: "Reset", ja: "消去"))

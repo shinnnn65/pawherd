@@ -751,8 +751,16 @@ extension PetWorld {
                 let screen = screenForNestDrop(cursor: pt, nestFrame: draggedFrame)
                 beginNestFall(from: proposedOrigin, on: screen)
             } else {
-                if showsCabinEncounterAlert {
+                if showsCabinEncounterAlert && showsCabinAchievementAlert {
+                    if pt.x < nestPos.x + nestW * 0.5 {
+                        onOpenAchievements?()
+                    } else {
+                        onOpenPetDexEncounters?()
+                    }
+                } else if showsCabinEncounterAlert {
                     onOpenPetDexEncounters?()
+                } else if showsCabinAchievementAlert {
+                    onOpenAchievements?()
                 } else {
                     onOpenPetSpace?()
                 }

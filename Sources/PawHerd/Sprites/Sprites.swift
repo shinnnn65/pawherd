@@ -417,4 +417,25 @@ enum Sprites {
         "Y": hex("FCD34D"),
         "S": hex("E59E22"),
     ]
+    static let achievementAlert = [
+        ".KK....KK.",
+        "KRRK..KRRK",
+        "KRDKKKKDRK",
+        ".KLLLLLLK.",
+        "KLYYWWYYLK",
+        "KYYWWWWYYK",
+        "KYYWYYWYYK",
+        "KSSYYYYSSK",
+        ".KSSSSSSK.",
+        "..KKKKKK..",
+    ]
+    static let achievementAlertPalette: [Character: NSColor] = [
+        "K": hex("32221D"),
+        "R": hex("E05252"),
+        "D": hex("A83232"),
+        "L": hex("FFF3B0"),
+        "Y": hex("F5B82E"),
+        "S": hex("C98218"),
+        "W": hex("FFFDF2"),
+    ]
 }

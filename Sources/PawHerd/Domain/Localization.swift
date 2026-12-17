@@ -219,6 +219,18 @@ enum L10n {
            ja: "✨ 新しい仲間を \(count) 匹発見！クリックで図鑑へ")
     }
 
+    static func nestAchievementHint(count: Int) -> String {
+        tr("🏅 有 \(count) 枚新成就勋章待解锁！点击前往成就",
+           en: "🏅 \(count) new achievement medal(s) ready to claim! Click to open Achievements",
+           ja: "🏅 新しい実績メダルが \(count) 個解放可能！クリックで実績へ")
+    }
+
+    static func nestWildAndAchievementHint(wildCount: Int, achievementCount: Int) -> String {
+        tr("✨ 发现 \(wildCount) 只新伙伴 · 🏅 \(achievementCount) 枚新勋章待解锁",
+           en: "✨ \(wildCount) new companion(s) · 🏅 \(achievementCount) medal(s) ready",
+           ja: "✨ 新しい仲間 \(wildCount) 匹 · 🏅 新メダル \(achievementCount) 個")
+    }
+
     static func nestOpenSpaceHint(sleepers: Int, weatherLabel: String) -> String {
         if sleepers == 0 {
             return tr("🏠 打开宠物空间（全员都在桌面 · \(weatherLabel)）",

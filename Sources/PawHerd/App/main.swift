@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let usageTracker = AppUsageTracker()
     let rosterStore = PetRosterStore()
     let miniGameRecords = MiniGameRecordStore()
+    let achievementStore = AchievementStore()
     let scanQueue = DispatchQueue(label: "pawherd.scan", qos: .utility)
     var lastTick = CACurrentMediaTime()
     var runtimeCheckTimer = 0.0
@@ -51,15 +52,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         world.onNestArrival = { [weak self] in self?.rebuildMenu() }
         world.onOpenPetSpace = { [weak self] in self?.showMainWindow(.pets) }
         world.onOpenPetDexEncounters = { [weak self] in self?.showPetDexEncounters() }
+        world.onOpenAchievements = { [weak self] in self?.showAchievements() }
         world.onLetAllOut = { [weak self] in self?.letAllOut() }
         world.onSleepAllInNest = { [weak self] in self?.sleepAllInNest() }
         world.onResetAllAuto = { [weak self] in self?.resetAllAuto() }
         world.wildEncounterCount = rosterStore.wildEncounters.count
         world.wildEncounterAlertsEnabled = rosterStore.settings.wildEncounterAlertsEnabled
+        world.readyAchievementCount = achievementStore.readyToClaimCount
         world.maxDesktopPets = rosterStore.settings.maxDesktopPets
         world.miniGameRecords = miniGameRecords
+        achievementStore.onChange = { [weak self] in
+            self?.syncAchievementUI()
+        }
         world.onHideAndSeekRecordSaved = { [weak self] in
-            self?.mainWindow?.reloadGames()
+            self?.handleHideAndSeekRecordSaved()
         }
         world.onOpenGamesTab = { [weak self] in
             self?.showGames()
@@ -474,6 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func syncUsageStatsToPets(now: Date = Date()) {
+        var anyGrowthUpdated = false
         for pet in world.pets {
             let usage = usageTracker.mergedUsage(forBundleIDs: pet.def.bundleIDs, now: now)
             pet.isForegroundActive = usage.isForeground
@@ -493,6 +500,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 hasNewSession = false
             }
 
+            let prevXP = pet.growthXP
+            let prevDays = pet.activeDays
             let growth = rosterStore.creditGrowth(
                 for: pet.def.id,
                 todayActiveSeconds: usage.todaySeconds,
@@ -501,10 +510,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 now: now
             )
             syncPetFromProfile(pet)
+            if growth.didLevelUp || pet.growthXP != prevXP || pet.activeDays != prevDays {
+                anyGrowthUpdated = true
+            }
             if growth.didLevelUp && !pet.inNest {
                 pet.say(L10n.tr("升级啦! Lv.\(pet.level)", en: "Level Up! Lv.\(pet.level)", ja: "レベルアップ! Lv.\(pet.level)"), 4)
                 pet.hearts(6)
             }
+        }
+        if anyGrowthUpdated {
+            syncAchievements(notifyToast: true)
         }
     }
 
@@ -521,8 +536,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         rebuildPetsFromRoster(results: results, now: now)
         evaluateWildEncounters(now: now)
+        syncAchievements(notifyToast: !initial)
         if initial { syncRunningStates(initial: false) }
         rebuildMenu()
+    }
+
+    private func handleHideAndSeekRecordSaved() {
+        mainWindow?.reloadGames()
+        var newlyReady: [AchievementID] = []
+        if let record = world.hideSeekLastRecord {
+            newlyReady.append(contentsOf: achievementStore.recordHideAndSeekRound(record, stats: miniGameRecords.hideAndSeek))
+        }
+        newlyReady.append(contentsOf: achievementStore.sync(rosterStore: rosterStore, miniGameRecords: miniGameRecords))
+        syncAchievementUI()
+        if !newlyReady.isEmpty {
+            showNewAchievementToast()
+        }
+    }
+
+    private func syncAchievements(notifyToast: Bool) {
+        let newlyReady = achievementStore.sync(rosterStore: rosterStore, miniGameRecords: miniGameRecords)
+        syncAchievementUI()
+        if notifyToast && !newlyReady.isEmpty {
+            showNewAchievementToast()
+        }
+    }
+
+    private func syncAchievementUI() {
+        world.readyAchievementCount = achievementStore.readyToClaimCount
+        mainWindow?.reloadAchievements()
+        updateDisplayClockPace()
+    }
+
+    private func showNewAchievementToast() {
+        world.showNestToast(L10n.tr(
+            "🏅 解锁了新的成就勋章！点小木屋查看",
+            en: "🏅 New achievement medal ready! Click the cabin to view",
+            ja: "🏅 新しい実績メダルを獲得！小屋をクリックして確認"
+        ), duration: 8.0)
     }
 
     private func rebuildPetsFromRoster(results: [(AgentDef, AgentStats)], now: Date) {
@@ -650,6 +701,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         world.pets.append(pet)
         world.wildEncounterCount = rosterStore.wildEncounters.count
+        syncAchievements(notifyToast: true)
         rebuildMenu()
     }
 
@@ -678,6 +730,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu(title: "PawHerd")
         menu.addItem(withTitle: L10n.tr("宠物空间…", en: "Pet Space…", ja: "ペットスペース…"), action: #selector(showPetSpace), keyEquivalent: "").target = self
         menu.addItem(withTitle: L10n.tr("游戏战绩…", en: "Game Stats…", ja: "ゲーム戦績…"), action: #selector(showGames), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.tr("成就勋章…", en: "Achievements…", ja: "実績メダル…"), action: #selector(showAchievements), keyEquivalent: "").target = self
         menu.addItem(.separator())
 
         let version = menu.addItem(withTitle: L10n.tr("版本 \(AppVersion.current)", en: "Version \(AppVersion.current)", ja: "バージョン \(AppVersion.current)"), action: nil, keyEquivalent: "")
@@ -692,6 +745,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             (L10n.tr("一键触发随机偶遇", en: "Trigger Random Encounter", ja: "ランダム遭遇を発生"), #selector(debugTriggerRandomEncounter)),
             (L10n.tr("一键偶遇全部预置宠物", en: "Encounter All Preset Pets", ja: "定義済みペットをすべて遭遇"), #selector(debugTriggerAllEncounters)),
             (L10n.tr("全员 +1 活跃日（+100 XP）", en: "Grant +1 Active Day (+100 XP) All", ja: "全員 +1 アクティブ日（+100 XP）"), #selector(debugGrantActiveDayAll)),
+            (L10n.tr("模拟待解锁勋章", en: "Simulate Ready Medal", ja: "未受取メダルをシミュレート"), #selector(debugUnlockNextAchievement)),
+            (L10n.tr("重置成就勋章", en: "Reset Achievements", ja: "実績メダルをリセット"), #selector(debugResetAchievements)),
             (L10n.tr("重置图鉴", en: "Reset Roster", ja: "図鑑をリセット"), #selector(debugResetRoster)),
         ]
         for (title, action) in debugActions {
@@ -844,6 +899,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showPetSpace() { showMainWindow(.pets) }
     @objc func showPetDex() { showMainWindow(.dex) }
     @objc func showGames() { showMainWindow(.games) }
+    @objc func showAchievements() { showMainWindow(.achievements) }
     @objc func showSettings() { showMainWindow(.settings) }
     @objc private func checkForUpdates() { AutoUpdater.shared.checkForUpdates(silent: false) }
     @objc func quit() { NSApp.terminate(nil) }
@@ -858,7 +914,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let controller = MainWindowController(
                 world: world,
                 rosterStore: rosterStore,
-                miniGameRecords: miniGameRecords
+                miniGameRecords: miniGameRecords,
+                achievementStore: achievementStore
             ) { [weak self] completion in
                 self?.refreshStats(initial: false, completion: completion)
             }
@@ -921,7 +978,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 p.hearts(6)
             }
         }
+        syncAchievements(notifyToast: true)
         rebuildMenu()
+    }
+
+    @objc private func debugUnlockNextAchievement() {
+        if let id = achievementStore.debugMarkNextReadyToClaim() {
+            syncAchievementUI()
+            world.showNestToast(L10n.tr(
+                "🛠 [Debug] 勋章「\(id.title)」已就绪！点小木屋前往成就页",
+                en: "🛠 [Debug] Medal '\(id.title)' ready! Click the cabin for Achievements",
+                ja: "🛠 [Debug] メダル「\(id.title)」準備完了！小屋から実績へ"
+            ), duration: 6.0)
+        }
+    }
+
+    @objc private func debugResetAchievements() {
+        achievementStore.debugResetAll()
+        syncAchievementUI()
     }
 
     @objc private func debugResetRoster() {

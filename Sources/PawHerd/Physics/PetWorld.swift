@@ -179,18 +179,21 @@ final class PetWorld {
     var onNestArrival: (() -> Void)?
     var onOpenPetSpace: (() -> Void)?
     var onOpenPetDexEncounters: (() -> Void)?
+    var onOpenAchievements: (() -> Void)?
     var onLetAllOut: (() -> Void)?
     var onSleepAllInNest: (() -> Void)?
     var onResetAllAuto: (() -> Void)?
     var radialMenuOpen: Bool { radialMenuPet != nil || radialMenuNest }
     var wildEncounterCount: Int = 0
     var wildEncounterAlertsEnabled: Bool = true
+    var readyAchievementCount: Int = 0
     var maxDesktopPets: Int? = EncounterSettings.defaultMaxDesktopPets
     var reachedDesktopPetLimit: Int? {
         guard let limit = maxDesktopPets else { return nil }
         return pets.lazy.filter { !$0.inNest }.count >= limit ? limit : nil
     }
     var showsCabinEncounterAlert: Bool { wildEncounterCount > 0 && wildEncounterAlertsEnabled }
+    var showsCabinAchievementAlert: Bool { readyAchievementCount > 0 }
     var dragPet: Pet?
     var grabStartedAt = 0.0
     var dragOffset = CGPoint.zero
@@ -356,7 +359,7 @@ final class PetWorld {
     var nestW: CGFloat { CGFloat(PortalArtwork.width) * PortalArtwork.pixel }
     var nestH: CGFloat { CGFloat(PortalArtwork.height) * PortalArtwork.pixel }
     var nestContentH: CGFloat { nestH }
-    var nestHitRect: CGRect { CGRect(x: nestPos.x - 4, y: nestPos.y - 2, width: nestW + 8, height: nestContentH + 4) }
+    var nestHitRect: CGRect { CGRect(x: nestPos.x - 4, y: nestPos.y - 2, width: nestW + 8, height: nestContentH + ((showsCabinEncounterAlert || showsCabinAchievementAlert) ? 16 : 4)) }
     var nestDropRect: CGRect { CGRect(x: nestPos.x, y: nestPos.y, width: nestW, height: nestH + 12).insetBy(dx: -20, dy: -16) }
 
     let gravity: CGFloat = 1400
@@ -499,7 +502,7 @@ final class PetWorld {
         if hasMediumMotion {
             tier = .medium
         } else {
-            tier = (hasAnyDesktopPet || showsCabinEncounterAlert) ? .low : .idle
+            tier = (hasAnyDesktopPet || showsCabinEncounterAlert || showsCabinAchievementAlert) ? .low : .idle
         }
 
         if cabinEnv.desktopAtmosphereEnabled {
@@ -516,6 +519,7 @@ final class PetWorld {
     var hasActiveDesktopAnimation: Bool {
         pets.contains(where: { !$0.inNest })
             || showsCabinEncounterAlert
+            || showsCabinAchievementAlert
             || cabinEnv.hasVisibleAtmosphere
             || expandProgress > 0
             || radialProgress > 0

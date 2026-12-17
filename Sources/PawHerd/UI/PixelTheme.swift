@@ -769,6 +769,11 @@ final class PixelTabButton: NSControl {
     var isSelected: Bool = false {
         didSet { needsDisplay = true }
     }
+    var showsAlertDot: Bool = false {
+        didSet {
+            if showsAlertDot != oldValue { needsDisplay = true }
+        }
+    }
     private var isHovered = false
     private var isPressed = false
     private var tracking: NSTrackingArea?
@@ -845,6 +850,21 @@ final class PixelTabButton: NSControl {
         let sz = attr.size()
         attr.draw(at: CGPoint(x: ((bounds.width - sz.width) / 2).rounded(),
                               y: ((bounds.height - sz.height) / 2 + pressY).rounded()))
+
+        if showsAlertDot {
+            let dotSize: CGFloat = 8
+            let dotX = (boxRect.maxX - dotSize - 4).rounded()
+            let dotY = (boxRect.maxY - dotSize - 4).rounded()
+            ctx.saveGState()
+            ctx.setShouldAntialias(false)
+            ctx.setFillColor(hex("32221D").cgColor)
+            ctx.fill(CGRect(x: dotX, y: dotY, width: dotSize, height: dotSize))
+            ctx.setFillColor(hex("F59E0B").cgColor)
+            ctx.fill(CGRect(x: dotX + 1, y: dotY + 1, width: dotSize - 2, height: dotSize - 2))
+            ctx.setFillColor(hex("FFFBEB").cgColor)
+            ctx.fill(CGRect(x: dotX + 2, y: dotY + dotSize - 3, width: 2, height: 1))
+            ctx.restoreGState()
+        }
     }
 }
 

@@ -99,6 +99,7 @@ final class MetalEngine {
         case particle(ParticleKind)
         case cabinZzz
         case cabinAlert
+        case cabinAchievementAlert
         case crown
         case badge(BadgeGene)
         case radialButton(PetRadialAction, hovered: Bool, pressed: Bool)

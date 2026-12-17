@@ -330,7 +330,9 @@ struct DesktopSceneBatcher {
             }
         }
 
-        if world.showsCabinEncounterAlert && !highlighted {
+        let showEncounter = world.showsCabinEncounterAlert && !highlighted
+        let showAchievement = world.showsCabinAchievementAlert && !highlighted
+        if showEncounter {
             let bob = (CGFloat(sin(world.t * 4.2) * 2.0) * 2).rounded() / 2
             let alertPt = CGPoint(
                 x: nx + world.nestW - 14,
@@ -355,7 +357,34 @@ struct DesktopSceneBatcher {
                 )
                 spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
             }
-        } else if world.pets.contains(where: { $0.inNest }) && !highlighted && world.nestToast == nil {
+        }
+        if showAchievement {
+            let bob = (CGFloat(sin(world.t * 4.2 + 1.1) * 2.0) * 2).rounded() / 2
+            let alertPt = CGPoint(
+                x: showEncounter ? (nx - 2) : (nx + world.nestW - 14),
+                y: ((ny + world.nestH - 4 + bob) * scale).rounded() / scale
+            )
+            if let entry = atlas.spriteLookup(
+                .cabinAchievementAlert,
+                { Sprites.achievementAlert },
+                { Sprites.achievementAlertPalette },
+                true,
+                { .white },
+                true,
+                0,
+                nil
+            ) {
+                let px: CGFloat = 1.65
+                let dest = CGRect(
+                    x: alertPt.x - screenOrigin.x - entry.padding * px,
+                    y: alertPt.y - screenOrigin.y - entry.padding * px,
+                    width: entry.logicalSize.width * px,
+                    height: entry.logicalSize.height * px
+                )
+                spriteBatch.appendTexturedQuad(destRect: dest, uvRect: entry.uvRect)
+            }
+        }
+        if !showEncounter && !showAchievement && world.pets.contains(where: { $0.inNest }) && !highlighted && world.nestToast == nil {
             let bob = (CGFloat(sin(world.t * 2.1) * 1.5) * 2).rounded() / 2
             let zzzPt = CGPoint(
                 x: nx + world.nestW - 6,
@@ -552,8 +581,17 @@ struct DesktopSceneBatcher {
         }
         if let toast = world.nestToast { return toast }
         guard world.hoveredNest else { return nil }
+        if world.showsCabinEncounterAlert && world.showsCabinAchievementAlert {
+            return L10n.nestWildAndAchievementHint(
+                wildCount: world.wildEncounterCount,
+                achievementCount: world.readyAchievementCount
+            )
+        }
         if world.showsCabinEncounterAlert {
             return L10n.nestWildHint(count: world.wildEncounterCount)
+        }
+        if world.showsCabinAchievementAlert {
+            return L10n.nestAchievementHint(count: world.readyAchievementCount)
         }
         let sleepers = world.pets.reduce(0) { $0 + ($1.inNest ? 1 : 0) }
         return L10n.nestOpenSpaceHint(sleepers: sleepers, weatherLabel: world.cabinEnv.weather.label)

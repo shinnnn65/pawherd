@@ -11,6 +11,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case atmosphere(DesktopAtmosphereSpriteKey, isNight: Bool)
         case cabinZzz
         case cabinAlert
+        case cabinAchievementAlert
         case crown
         case badge(BadgeGene)
         case petSnowballAura(PetSpriteKey)
@@ -478,7 +479,9 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             }
         }
 
-        if world.showsCabinEncounterAlert && !highlighted {
+        let showEncounter = world.showsCabinEncounterAlert && !highlighted
+        let showAchievement = world.showsCabinAchievementAlert && !highlighted
+        if showEncounter {
             let bob = (CGFloat(sin(world.t * 4.2) * 2.0) * 2).rounded() / 2
             let alertPt = CGPoint(
                 x: nx + world.nestW - 14,
@@ -494,7 +497,25 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             ) {
                 appendSpriteLayer(sprite, at: alertPt, px: 1.65)
             }
-        } else if world.pets.contains(where: { $0.inNest }) && !highlighted && world.nestToast == nil {
+        }
+        if showAchievement {
+            let bob = (CGFloat(sin(world.t * 4.2 + 1.1) * 2.0) * 2).rounded() / 2
+            let alertPt = CGPoint(
+                x: showEncounter ? (nx - 2) : (nx + world.nestW - 14),
+                y: ((ny + world.nestH - 4 + bob) * scale).rounded() / scale
+            )
+            if let sprite = staticSprite(
+                key: .cabinAchievementAlert,
+                rows: { Sprites.achievementAlert },
+                palette: { Sprites.achievementAlertPalette },
+                stickerOutline: true,
+                outlineColor: { .white },
+                connectOutlineCorners: true
+            ) {
+                appendSpriteLayer(sprite, at: alertPt, px: 1.65)
+            }
+        }
+        if !showEncounter && !showAchievement && world.pets.contains(where: { $0.inNest }) && !highlighted && world.nestToast == nil {
             let bob = (CGFloat(sin(world.t * 2.1) * 1.5) * 2).rounded() / 2
             let zzzPt = CGPoint(
                 x: nx + world.nestW - 6,
@@ -673,8 +694,17 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         }
         if let toast = world.nestToast { return toast }
         guard world.hoveredNest else { return nil }
+        if world.showsCabinEncounterAlert && world.showsCabinAchievementAlert {
+            return L10n.nestWildAndAchievementHint(
+                wildCount: world.wildEncounterCount,
+                achievementCount: world.readyAchievementCount
+            )
+        }
         if world.showsCabinEncounterAlert {
             return L10n.nestWildHint(count: world.wildEncounterCount)
+        }
+        if world.showsCabinAchievementAlert {
+            return L10n.nestAchievementHint(count: world.readyAchievementCount)
         }
         let sleepers = world.pets.reduce(0) { $0 + ($1.inNest ? 1 : 0) }
         return L10n.nestOpenSpaceHint(sleepers: sleepers, weatherLabel: world.cabinEnv.weather.label)

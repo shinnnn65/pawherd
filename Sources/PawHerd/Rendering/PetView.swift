@@ -134,6 +134,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         case atmosphere(DesktopAtmosphereSpriteKey, isNight: Bool)
         case cabinZzz
         case cabinAlert
+        case cabinAchievementAlert
         case crown(Int) // quantized pixel*100
         case badge(BadgeGene, Int) // quantized pixel*100
         case radialButton(PetRadialAction, Bool, Bool)
@@ -158,7 +159,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         case pet(PetDrawing)
         case particle(ParticleKind, CGPoint, CGFloat)
         case atmosphere(DesktopAtmosphereSpriteKey, CGPoint, CGFloat, Float, Bool)
-        case cabin(CGPoint, Int, CGPoint?, Bool, CabinScene)
+        case cabin(CGPoint, Int, CGPoint?, Bool, CGPoint?, CabinScene)
         case tag(String)
         case bubble(String)
         case laser
@@ -710,19 +711,24 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         let steps = Self.cabinGlowSteps
         let step = highlighted ? steps + 1 : Int((Double(steps) * glow).rounded())
 
-        // 若有待处理偶遇，优先在屋顶右上角跳动金色 [!]；否则若屋内有宠物休息则飘小 Zzz
+        // 若有待处理偶遇或待领取成就，在屋顶跳动对应提示图标；否则若屋内有宠物休息则飘小 Zzz
         let showsAlert = world.showsCabinEncounterAlert && !highlighted
+        let showsAchievement = world.showsCabinAchievementAlert && !highlighted
         let zzzBob = CGFloat(sin(world.t * 2.1) * 1.5)
         let alertBob = CGFloat(sin(world.t * 4.2) * 2.0)
+        let achBob = CGFloat(sin(world.t * 4.2 + 1.1) * 2.0)
         let cornerBadgePt: CGPoint?
         if showsAlert {
             cornerBadgePt = CGPoint(x: nx + world.nestW - 14, y: ((ny + world.nestH - 4 + alertBob) * scale).rounded() / scale)
-        } else if world.pets.contains(where: { $0.inNest }) && !highlighted && world.nestToast == nil {
+        } else if !showsAchievement && world.pets.contains(where: { $0.inNest }) && !highlighted && world.nestToast == nil {
             cornerBadgePt = CGPoint(x: nx + world.nestW - 6, y: ((ny + world.nestH - 4 + zzzBob) * scale).rounded() / scale)
         } else {
             cornerBadgePt = nil
         }
-        return DrawItem(bounds: cabinDrawingBounds, artwork: .cabin(origin, step, cornerBadgePt, showsAlert, scene)) { [weak self] ctx in
+        let achievementBadgePt: CGPoint? = showsAchievement
+            ? CGPoint(x: showsAlert ? (nx - 2) : (nx + world.nestW - 14), y: ((ny + world.nestH - 4 + achBob) * scale).rounded() / scale)
+            : nil
+        return DrawItem(bounds: cabinDrawingBounds, artwork: .cabin(origin, step, cornerBadgePt, showsAlert, achievementBadgePt, scene)) { [weak self] ctx in
             guard let self else { return }
             ctx.setShouldAntialias(false)
             self.drawCabin(at: origin, step: step, scene: scene, ctx: ctx)
@@ -745,6 +751,17 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                 } else {
                     Self.drawGrid(Sprites.zzz, palette: ["X": Self.cabinZzzColor], x: badgePt.x, y: badgePt.y,
                                   px: 1.05, stickerOutline: true, outlineColor: Self.cabinZzzOutlineColor, ctx: ctx)
+                }
+            }
+            if let achPt = achievementBadgePt {
+                if let sprite = self.staticSprite(
+                    key: .cabinAchievementAlert, rows: Sprites.achievementAlert, palette: Sprites.achievementAlertPalette,
+                    px: 1.65, stickerOutline: true, connectOutlineCorners: true, scale: scale
+                ) {
+                    sprite.draw(at: achPt, ctx: ctx)
+                } else {
+                    Self.drawGrid(Sprites.achievementAlert, palette: Sprites.achievementAlertPalette, x: achPt.x, y: achPt.y,
+                                  px: 1.65, stickerOutline: true, connectOutlineCorners: true, ctx: ctx)
                 }
             }
         }
@@ -809,8 +826,17 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         }
         if let toast = world.nestToast { return toast }
         guard world.hoveredNest else { return nil }
+        if world.showsCabinEncounterAlert && world.showsCabinAchievementAlert {
+            return L10n.nestWildAndAchievementHint(
+                wildCount: world.wildEncounterCount,
+                achievementCount: world.readyAchievementCount
+            )
+        }
         if world.showsCabinEncounterAlert {
             return L10n.nestWildHint(count: world.wildEncounterCount)
+        }
+        if world.showsCabinAchievementAlert {
+            return L10n.nestAchievementHint(count: world.readyAchievementCount)
         }
         return L10n.nestOpenSpaceHint(sleepers: world.sleepingPets.count, weatherLabel: world.cabinEnv.weather.label)
     }
