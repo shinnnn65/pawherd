@@ -57,7 +57,7 @@
 脚本内部会依次完成：
 1. 调用 `scripts/build.sh` 执行 `swift build -c release`；
 2. 组装 `dist/PawHerd.app`（注入二进制、静态资源 `Resources/Props`、应用图标、`LICENSE` 与 `Info.plist`）；
-3. 使用 ad-hoc 签名 `codesign --force --sign - dist/PawHerd.app`；
+3. 默认使用 ad-hoc 签名。加上 `--notarize` 后使用 Developer ID Application 重新签名，启用 Hardened Runtime 和时间戳。App 公证并附票后再打 ZIP，DMG 单独签名、公证和附票。两者通过门禁检查后生成更新清单。
 4. 生成 GitHub Release 分发产物和更新清单并输出 SHA-256 校验和：
    - `dist/PawHerd-<version>-macos.dmg`：用户双击拖拽安装镜像（内含 `Applications` 快捷方式）
    - `dist/latest.json`：记录标签、CHANGE 中的本版说明和本次 ZIP 的 SHA-256，须与对应 ZIP 一起上传。
@@ -85,13 +85,18 @@ open dist/PawHerd.app
 
 ## 4. 在本地 Mac 发布
 
+首次发布前，在登录钥匙串中安装 Developer ID Application 证书和配套私钥。运行 `xcrun notarytool history --keychain-profile Apple-Notary` 检查公证授权。若尚未配置，运行 `xcrun notarytool store-credentials Apple-Notary --sync` 按提示输入凭据，跨设备同步需要开启 iCloud 钥匙串。多证书时用 `PAWHERD_SIGN_IDENTITY` 指定证书指纹。沿用原配置时设置 `PAWHERD_NOTARY_PROFILE=PawHerd`。
+
 GitHub Actions 仅在面向 `main` 的 PR 上执行单测与脱敏检查。正式版由维护者在 Apple 芯片 Mac 上使用 GitHub CLI 发布。先完成版本与变更日志同步，提交并推送到 `origin/main`。
 
 ```zsh
 # 本地演练，检查版本、运行测试与基准、打包并验证三份附件
 ./scripts/release.sh
 
-# 需要发布时直接运行此命令，包含完整本地检查
+# 向 Apple 提交公证并验收，跳过 GitHub 发布
+./scripts/release.sh --notarize
+
+# 正式发布自动执行签名与公证，任一步失败即停止
 ./scripts/release.sh --publish
 ```
 

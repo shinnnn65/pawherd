@@ -7,6 +7,19 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
+notarize=false
+case "$*" in
+  "") ;;
+  --notarize) notarize=true ;;
+  *) echo "Usage: ./scripts/package-release.sh [--notarize]" >&2; exit 2 ;;
+esac
+
+notarize_and_staple() {
+  xcrun notarytool submit "$1" --keychain-profile "${PAWHERD_NOTARY_PROFILE:-Apple-Notary}" --wait
+  xcrun stapler staple "$2"
+  xcrun stapler validate "$2"
+}
+
 BUILD_CONFIG=release "$ROOT_DIR/scripts/build.sh"
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$ROOT_DIR/dist/PawHerd.app/Contents/Info.plist")
@@ -14,8 +27,20 @@ ZIP_OUT="$ROOT_DIR/dist/PawHerd-macos.zip"
 DMG_OUT="$ROOT_DIR/dist/PawHerd-${VERSION}-macos.dmg"
 STAGE_DIR="$ROOT_DIR/dist/dmg-stage"
 
-rm -f "$ZIP_OUT" "$DMG_OUT"
+rm -f "$ZIP_OUT" "$DMG_OUT" dist/latest.json
 rm -rf "$STAGE_DIR"
+
+if $notarize; then
+  identity="${PAWHERD_SIGN_IDENTITY:-Developer ID Application:}"
+  app="$ROOT_DIR/dist/PawHerd.app"
+  codesign --force --timestamp --options runtime --sign "$identity" "$app"
+  codesign --verify --strict --deep "$app"
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  ditto -c -k --keepParent "$app" "$work/PawHerd.zip"
+  notarize_and_staple "$work/PawHerd.zip" "$app"
+  spctl --assess --type execute "$app"
+fi
 
 # 1. 打包自动更新 .zip（保留 macOS 签名与符号链接元数据）
 ditto -c -k --keepParent "$ROOT_DIR/dist/PawHerd.app" "$ZIP_OUT"
@@ -26,6 +51,13 @@ cp -R "$ROOT_DIR/dist/PawHerd.app" "$STAGE_DIR/PawHerd.app"
 ln -s /Applications "$STAGE_DIR/Applications"
 hdiutil create -volname "PawHerd" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG_OUT" >/dev/null
 rm -rf "$STAGE_DIR"
+
+if $notarize; then
+  codesign --timestamp --sign "$identity" "$DMG_OUT"
+  notarize_and_staple "$DMG_OUT" "$DMG_OUT"
+  codesign --verify --strict "$DMG_OUT"
+  spctl --assess --type open --context context:primary-signature "$DMG_OUT"
+fi
 
 # Bind the manifest to the exact ZIP uploaded alongside it.
 python3 - "$VERSION" <<'PYTHON'

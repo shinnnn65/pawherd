@@ -2,11 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 publish=false
+notarize=false
 for option in "$@"; do
   case "$option" in
     --official) : ;; # Legacy alias for the single public build
-    --publish) publish=true ;;
-    *) echo "Usage: ./scripts/release.sh [--publish]" >&2; exit 2 ;;
+    --publish) publish=true; notarize=true ;;
+    --notarize) notarize=true ;;
+    *) echo "Usage: ./scripts/release.sh [--notarize] [--publish]" >&2; exit 2 ;;
   esac
 done
 version=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/build.sh)
@@ -42,7 +44,11 @@ else
   test "$?" = 1
 fi
 swift test
-./scripts/package-release.sh
+if $notarize; then
+  ./scripts/package-release.sh --notarize
+else
+  ./scripts/package-release.sh
+fi
 dist/PawHerd.app/Contents/MacOS/PawHerd --bench
 dmg="dist/PawHerd-$version-macos.dmg"
 hdiutil verify "$dmg"
@@ -53,6 +59,10 @@ awk -v heading="[$version]" '/^## / { if (seen++) exit; if ($2 != heading) exit 
 ditto -xk dist/PawHerd-macos.zip "$work/unpacked"
 app="$work/unpacked/PawHerd.app"
 codesign --verify --deep --strict "$app"
+if $notarize; then
+  xcrun stapler validate "$app"
+  spctl --assess --type execute "$app"
+fi
 lipo "$app/Contents/MacOS/PawHerd" -verify_arch arm64
 test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
 test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$build"
