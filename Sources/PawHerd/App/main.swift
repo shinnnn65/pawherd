@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         AppearanceManager.shared.startObservingSystemAppearance()
+        setupMainMenu()
         world.refreshCabinEnvironment()
         NotificationCenter.default.addObserver(
             self, selector: #selector(appearanceChanged),
@@ -303,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func languageChanged() {
+        setupMainMenu()
         menuBarPopover?.performClose(nil)
         menuBarPopover = nil
         if world.radialMenuOpen { world.closeRadialMenu() }
@@ -740,6 +742,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             showPetActionsPanel(from: sender)
         }
+    }
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu(title: "MainMenu")
+
+        let appMenuItem = NSMenuItem(title: "PawHerd", action: nil, keyEquivalent: "")
+        let appMenu = NSMenu(title: "PawHerd")
+        appMenu.addItem(withTitle: L10n.tr("关于 PawHerd", en: "About PawHerd", ja: "PawHerd について"),
+                        action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+                        keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let settingsItem = appMenu.addItem(
+            withTitle: L10n.tr("设置…", en: "Settings…", ja: "設定…"),
+            action: #selector(showSettings),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        let updateItem = appMenu.addItem(
+            withTitle: L10n.tr("检查更新…", en: "Check for Updates…", ja: "アップデートを確認…"),
+            action: #selector(checkForUpdates),
+            keyEquivalent: ""
+        )
+        updateItem.target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: L10n.tr("隐藏 PawHerd", en: "Hide PawHerd", ja: "PawHerd を隠す"),
+                        action: #selector(NSApplication.hide(_:)),
+                        keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(
+            withTitle: L10n.tr("隐藏其他", en: "Hide Others", ja: "ほかを隠す"),
+            action: #selector(NSApplication.hideOtherApplications(_:)),
+            keyEquivalent: "h"
+        )
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: L10n.tr("全部显示", en: "Show All", ja: "すべてを表示"),
+                        action: #selector(NSApplication.unhideAllApplications(_:)),
+                        keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let quitItem = appMenu.addItem(
+            withTitle: L10n.tr("退出 PawHerd", en: "Quit PawHerd", ja: "PawHerd を終了"),
+            action: #selector(quit),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        let windowMenuItem = NSMenuItem(title: L10n.tr("窗口", en: "Window", ja: "ウインドウ"), action: nil, keyEquivalent: "")
+        let windowMenu = NSMenu(title: L10n.tr("窗口", en: "Window", ja: "ウインドウ"))
+        windowMenu.addItem(withTitle: L10n.tr("关闭窗口", en: "Close Window", ja: "ウインドウを閉じる"),
+                           action: #selector(NSWindow.performClose(_:)),
+                           keyEquivalent: "w")
+        windowMenu.addItem(withTitle: L10n.tr("最小化", en: "Minimize", ja: "しまう"),
+                           action: #selector(NSWindow.performMiniaturize(_:)),
+                           keyEquivalent: "m")
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
     }
 
     private func makeSystemMenu() -> NSMenu {
