@@ -257,6 +257,7 @@ struct SlingshotDefenseRenderSnapshot {
     let frenzyActive: Bool
     let hudText: String
     let hudRect: CGRect
+    let hudHelpRect: CGRect
     let hudExitRect: CGRect
     let hudExitLabel: String
     let summaryCardRect: CGRect?
@@ -373,8 +374,9 @@ struct SlingshotDefenseRenderSnapshot {
 
         let exitLbl = L10n.exitAction
         let exitBtnW: CGFloat = max(46, ceil((exitLbl as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .bold)]).width) + 18)
+        let helpBtnW: CGFloat = 22
         let textW = ceil((hudText as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)]).width)
-        let hudW = min(arena.width - 28, textW + exitBtnW + 34)
+        let hudW = min(arena.width - 28, textW + exitBtnW + helpBtnW + 40)
         let hudH: CGFloat = 28
         let hRect = CGRect(
             x: (arena.midX - hudW / 2).rounded(),
@@ -388,6 +390,12 @@ struct SlingshotDefenseRenderSnapshot {
             x: hRect.maxX - exitBtnW - 6,
             y: hRect.minY + 4,
             width: exitBtnW,
+            height: hudH - 8
+        )
+        hudHelpRect = CGRect(
+            x: hudExitRect.minX - helpBtnW - 6,
+            y: hRect.minY + 4,
+            width: helpBtnW,
             height: hudH - 8
         )
 
@@ -493,6 +501,9 @@ extension PetWorld {
         guard arena.width >= 320, arena.height >= 240 else { return }
 
         activeToy = .slingshotDefense
+        isMiniGameGuidePaused = false
+        hoveredSlingshotHudHelp = false
+        pressedSlingshotHudHelp = false
         slingshotSessionID += 1
         slingshotArenaScreen = arena
         slingshotPhase = .intro
@@ -568,11 +579,15 @@ extension PetWorld {
         SoundEffectsManager.shared.play(.pinballStart)
         recordEvent(.toyStarted("slingshotDefense"))
         onActiveToyChanged?()
+        maybeAutoShowMiniGameGuide(for: .slingshotDefense)
     }
 
     func stopSlingshotDefense() {
         guard isSlingshotDefenseActive else { return }
         activeToy = nil
+        isMiniGameGuidePaused = false
+        hoveredSlingshotHudHelp = false
+        pressedSlingshotHudHelp = false
         slingshotPhase = .idle
         slingshotAiming = false
         slingshotAimingPetID = nil
@@ -689,7 +704,8 @@ extension PetWorld {
     // MARK: - Input Handling (Drag Aim, Mid-Air Special, HUD & Summary)
 
     func canAimSlingshot(at point: CGPoint, modifiers: NSEvent.ModifierFlags) -> Bool {
-        guard isSlingshotDefenseActive, slingshotPhase == .intro || slingshotPhase == .playing,
+        guard isSlingshotDefenseActive, !isMiniGameGuidePaused,
+              slingshotPhase == .intro || slingshotPhase == .playing,
               slingshotArenaScreen.contains(point) else { return false }
         let keys = modifiers.intersection([.command, .control, .option, .shift])
         if keys == .option { return true }
@@ -705,6 +721,10 @@ extension PetWorld {
 
         if snap.hudExitRect.insetBy(dx: -4, dy: -4).contains(pt) {
             hoveredSlingshotHudExit = true
+            return true
+        }
+        if snap.hudHelpRect.insetBy(dx: -4, dy: -4).contains(pt) {
+            hoveredSlingshotHudHelp = true
             return true
         }
         if slingshotPhase == .summary {
@@ -726,6 +746,10 @@ extension PetWorld {
         guard isSlingshotDefenseActive else { return false }
         if hoveredSlingshotHudExit {
             pressedSlingshotHudExit = true
+            return true
+        }
+        if hoveredSlingshotHudHelp {
+            pressedSlingshotHudHelp = true
             return true
         }
         if let action = hoveredSlingshotSummaryAction {
@@ -761,7 +785,7 @@ extension PetWorld {
 
     func handleSlingshotMouseDragged(at pt: CGPoint) -> Bool {
         guard isSlingshotDefenseActive else { return false }
-        if pressedSlingshotHudExit || pressedSlingshotSummaryAction != nil {
+        if pressedSlingshotHudExit || pressedSlingshotHudHelp || pressedSlingshotSummaryAction != nil {
             updateHover(globalMouse: pt)
             return true
         }
@@ -800,6 +824,14 @@ extension PetWorld {
             updateHover(globalMouse: pt)
             if hoveredSlingshotHudExit {
                 stopSlingshotDefense()
+            }
+            return true
+        }
+        if pressedSlingshotHudHelp {
+            pressedSlingshotHudHelp = false
+            updateHover(globalMouse: pt)
+            if hoveredSlingshotHudHelp {
+                requestMiniGameGuide(for: .slingshotDefense, isFirstLaunch: false)
             }
             return true
         }

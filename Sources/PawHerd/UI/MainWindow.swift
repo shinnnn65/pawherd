@@ -42,6 +42,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var onStartHideAndSeek: (() -> Void)?
     var onStartPetPinball: ((PetPinballMode) -> Void)?
     var onStartSlingshotDefense: (() -> Void)?
+    var onShowMiniGameGuide: ((MiniGameID) -> Void)?
 
     init(world: PetWorld,
          rosterStore: PetRosterStore? = nil,
@@ -192,6 +193,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         games.onStartSlingshotDefense = { [weak self] in
             self?.onStartSlingshotDefense?()
+        }
+        games.onShowMiniGameGuide = { [weak self] game in
+            self?.onShowMiniGameGuide?(game)
         }
     }
 

@@ -144,6 +144,15 @@ final class PetWorld {
     var desktopProps: [DesktopProp] = []
     var recentEvents: [WorldEvent] = []
     var miniGameRecords: MiniGameRecordStore?
+    var miniGameGuideStore: MiniGameGuideStore?
+    var isMiniGameGuidePaused = false
+    var onRequestMiniGameGuide: ((MiniGameID, Bool) -> Void)?
+    var hoveredHideHudHelp = false
+    var pressedHideHudHelp = false
+    var hoveredPinballHudHelp = false
+    var pressedPinballHudHelp = false
+    var hoveredSlingshotHudHelp = false
+    var pressedSlingshotHudHelp = false
     var hideSeekSessionID = 0
     var hideSeekPhase: HideAndSeekPhase = .idle
     var hideSeekDifficulty: HideAndSeekDifficulty = .standard
@@ -1142,9 +1151,11 @@ final class PetWorld {
         }
         updateSnowballPlay(dt: dt, active: active)
         updateLaserPointer(dt: dt, active: active)
-        updateHideAndSeek(dt: dt, active: active)
-        updatePetPinball(dt: dt, active: active)
-        updateSlingshotDefense(dt: dt, active: active)
+        if !isMiniGameGuidePaused {
+            updateHideAndSeek(dt: dt, active: active)
+            updatePetPinball(dt: dt, active: active)
+            updateSlingshotDefense(dt: dt, active: active)
+        }
 
         let fdt = CGFloat(dt)
         for p in active {
@@ -1155,6 +1166,25 @@ final class PetWorld {
             p.dx = p.cx - previousCenterX
         }
         updateGaze(active, dt: dt)
+    }
+
+    func requestMiniGameGuide(for game: MiniGameID, isFirstLaunch: Bool) {
+        isMiniGameGuidePaused = true
+        slingshotAiming = false
+        slingshotPullVector = .zero
+        hoveredSlingshotAim = false
+        dragPet = nil
+        draggingNest = false
+        onRequestMiniGameGuide?(game, isFirstLaunch)
+    }
+
+    func maybeAutoShowMiniGameGuide(for game: MiniGameID) {
+        guard miniGameGuideStore?.shouldAutoShowIntro(for: game) == true else { return }
+        requestMiniGameGuide(for: game, isFirstLaunch: true)
+    }
+
+    func resumeFromMiniGameGuide() {
+        isMiniGameGuidePaused = false
     }
 
     private func updateStackCompression(_ p: Pet, _ dt: CGFloat) {

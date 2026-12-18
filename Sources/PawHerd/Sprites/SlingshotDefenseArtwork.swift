@@ -1127,9 +1127,12 @@ enum SlingshotDefenseArtwork {
         ctx: CGContext,
         boxOrigin: CGPoint,
         hudRect: CGRect,
+        helpRect: CGRect,
         exitRect: CGRect,
         hudText: String,
         exitLabel: String,
+        helpHovered: Bool,
+        helpPressed: Bool,
         exitHovered: Bool,
         exitPressed: Bool,
         frenzyActive: Bool
@@ -1153,6 +1156,25 @@ enum SlingshotDefenseArtwork {
         )
         let sSz = str.size()
         str.draw(at: CGPoint(x: localHud.minX + 12, y: localHud.minY + (localHud.height - sSz.height) / 2))
+
+        let localHelp = CGRect(
+            x: boxOrigin.x + (helpRect.minX - hudRect.minX),
+            y: boxOrigin.y + (helpRect.minY - hudRect.minY),
+            width: helpRect.width,
+            height: helpRect.height
+        )
+        let helpBase = hex("334155")
+        let helpFill = helpPressed ? (helpBase.blended(withFraction: 0.24, of: .black) ?? helpBase)
+            : (helpHovered ? (helpBase.blended(withFraction: 0.20, of: .white) ?? helpBase) : helpBase)
+        let helpPath = NSBezierPath(roundedRect: localHelp, xRadius: 5, yRadius: 5)
+        helpFill.setFill(); helpPath.fill()
+        (helpHovered ? hex("FEF08A") : hex("94A3B8")).setStroke(); helpPath.lineWidth = 1.25; helpPath.stroke()
+        let helpStr = NSAttributedString(
+            string: "?",
+            attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .heavy), .foregroundColor: NSColor.white]
+        )
+        let hSz = helpStr.size()
+        helpStr.draw(at: CGPoint(x: localHelp.midX - hSz.width / 2, y: localHelp.midY - hSz.height / 2))
 
         let localExit = CGRect(
             x: boxOrigin.x + (exitRect.minX - hudRect.minX),

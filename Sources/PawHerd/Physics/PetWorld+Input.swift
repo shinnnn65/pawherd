@@ -328,13 +328,16 @@ extension PetWorld {
         hoveredRadialAction = nil
         hoveredExitToyButton = false
         hoveredHideCoverID = nil
+        hoveredHideHudHelp = false
         hoveredHideSummaryCard = false
         hoveredHideSummaryAction = nil
         hoveredPinballHudExit = false
+        hoveredPinballHudHelp = false
         hoveredPinballSummaryCard = false
         hoveredPinballSummaryAction = nil
         hoveredSlingshotAim = false
         hoveredSlingshotHudExit = false
+        hoveredSlingshotHudHelp = false
         hoveredSlingshotSummaryCard = false
         hoveredSlingshotSummaryAction = nil
 
@@ -375,8 +378,9 @@ extension PetWorld {
             hoveredNest = true
             return
         }
-        if isHideAndSeekActive && (hideSeekPhase == .seeking || hideSeekPhase == .summary) {
+        if isHideAndSeekActive && (hideSeekPhase == .hiding || hideSeekPhase == .seeking || hideSeekPhase == .summary) {
             _ = updateHideAndSeekHover(at: pt)
+            if hoveredHideHudHelp { return }
         }
         if isPetPinballActive {
             let consumed = updatePetPinballHover(at: pt)
@@ -406,7 +410,7 @@ extension PetWorld {
                 }
             }
         }
-        if !isHideAndSeekActive {
+        if !isHideAndSeekActive && !isMiniGameGuidePaused {
             updatePetting(globalMouse: pt)
         }
     }
@@ -639,14 +643,17 @@ extension PetWorld {
         if dragPet != nil || (draggingNest && dragMoved) || slingshotAiming {
             return .closedHand
         }
-        if hoveredSlingshotAim && !hoveredSlingshotHudExit { return .openHand }
+        if hoveredSlingshotAim && !hoveredSlingshotHudExit && !hoveredSlingshotHudHelp { return .openHand }
         if pressedRadialAction != nil || hoveredRadialAction != nil || hoveredExitToyButton
             || pressedExitToyButton || hoveredStackPet != nil || hoveredNest
+            || hoveredHideHudHelp || pressedHideHudHelp
             || hoveredHideSummaryAction != nil || pressedHideSummaryAction != nil
             || hoveredHideCoverID != nil
             || hoveredPinballHudExit || pressedPinballHudExit
+            || hoveredPinballHudHelp || pressedPinballHudHelp
             || hoveredPinballSummaryAction != nil || pressedPinballSummaryAction != nil
             || hoveredSlingshotHudExit || pressedSlingshotHudExit
+            || hoveredSlingshotHudHelp || pressedSlingshotHudHelp
             || hoveredSlingshotSummaryAction != nil || pressedSlingshotSummaryAction != nil {
             return .pointingHand
         }
@@ -662,11 +669,14 @@ extension PetWorld {
     var shouldCaptureMouse: Bool {
         isDragging || slingshotAiming || hoveredRadialAction != nil || pressedRadialAction != nil
             || hoveredExitToyButton || pressedExitToyButton
+            || hoveredHideHudHelp || pressedHideHudHelp
             || hoveredHideSummaryCard || hoveredHideSummaryAction != nil || pressedHideSummaryAction != nil
             || hoveredHideCoverID != nil
             || hoveredPinballHudExit || pressedPinballHudExit
+            || hoveredPinballHudHelp || pressedPinballHudHelp
             || hoveredPinballSummaryCard || hoveredPinballSummaryAction != nil || pressedPinballSummaryAction != nil
             || hoveredSlingshotHudExit || pressedSlingshotHudExit
+            || hoveredSlingshotHudHelp || pressedSlingshotHudHelp
             || hoveredSlingshotSummaryCard || hoveredSlingshotSummaryAction != nil || pressedSlingshotSummaryAction != nil
             || hoveredSlingshotAim
             || hoveredPet != nil || hoveredNest || hoveredStackPet != nil
@@ -688,8 +698,16 @@ extension PetWorld {
             pressedExitToyButton = true
             return
         }
+        if hoveredHideHudHelp {
+            pressedHideHudHelp = true
+            return
+        }
         if hoveredPinballHudExit {
             pressedPinballHudExit = true
+            return
+        }
+        if hoveredPinballHudHelp {
+            pressedPinballHudHelp = true
             return
         }
         if let pinballAction = hoveredPinballSummaryAction {
@@ -762,7 +780,7 @@ extension PetWorld {
             updateHover(globalMouse: pt)
             return
         }
-        if pressedPinballHudExit || pressedPinballSummaryAction != nil {
+        if pressedHideHudHelp || pressedPinballHudExit || pressedPinballHudHelp || pressedPinballSummaryAction != nil {
             updateHover(globalMouse: pt)
             return
         }
@@ -826,11 +844,27 @@ extension PetWorld {
             }
             return
         }
+        if pressedHideHudHelp {
+            pressedHideHudHelp = false
+            updateHover(globalMouse: pt)
+            if hoveredHideHudHelp {
+                requestMiniGameGuide(for: .hideAndSeek, isFirstLaunch: false)
+            }
+            return
+        }
         if pressedPinballHudExit {
             pressedPinballHudExit = false
             updateHover(globalMouse: pt)
             if hoveredPinballHudExit {
                 stopPetPinball()
+            }
+            return
+        }
+        if pressedPinballHudHelp {
+            pressedPinballHudHelp = false
+            updateHover(globalMouse: pt)
+            if hoveredPinballHudHelp {
+                requestMiniGameGuide(for: .petPinball, isFirstLaunch: false)
             }
             return
         }

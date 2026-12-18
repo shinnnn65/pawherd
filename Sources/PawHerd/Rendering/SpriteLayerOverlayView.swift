@@ -41,13 +41,13 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case bubble(String)
         case radialBadge(String)
         case radialTooltip(String)
-        case hideHud(String)
+        case hideHud(String, Bool, Bool, Int)
         case hideEmptyTag(String)
         case hideSummary(String, String, String, String, Int, Int, Int)
-        case pinballHud(String, String, Bool, Bool, Int)
+        case pinballHud(String, String, Bool, Bool, Bool, Bool, Int)
         case pinballPaddle(Int, Int, Bool)
         case pinballSummary(String, String, String, String, String, Int, Int, Int)
-        case slingshotHud(String, String, Bool, Bool, Bool, Int)
+        case slingshotHud(String, String, Bool, Bool, Bool, Bool, Bool, Int)
         case slingshotSummary(String, String, String, String, Int, Int, Int)
         case slingshotFloatingText(String, String)
     }
@@ -1221,24 +1221,19 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
     private func appendHideUI(_ snap: HideAndSeekRenderSnapshot, screen: CGRect, scale: CGFloat) {
         let hudPad: CGFloat = 3
         let hudBox = CGSize(width: snap.hudRect.width + hudPad * 2, height: snap.hudRect.height + hudPad * 2)
-        let hudCached: CachedTextImage?
-        if let existing = textImages[.hideHud(snap.hudText)] {
-            hudCached = existing
-        } else {
-            let str = NSAttributedString(string: snap.hudText, attributes: [.font: Self.badgeFont, .foregroundColor: Self.tagTextColor])
-            let sSz = str.size()
-            hudCached = textImage(key: .hideHud(snap.hudText), logicalSize: hudBox, scale: scale) { ctx in
-                NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-                let r = CGRect(x: hudPad, y: hudPad, width: snap.hudRect.width, height: snap.hudRect.height)
-                let outer = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: 8, yRadius: 8)
-                NSColor.white.withAlphaComponent(0.9).setFill(); outer.fill()
-                let bg = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
-                Self.radialBadgeStrokeColor.setFill(); bg.fill()
-                hex("A855F7").setStroke(); bg.lineWidth = 1.5; bg.stroke()
-                str.draw(at: CGPoint(x: r.minX + max(8, (r.width - sSz.width) / 2), y: r.minY + (r.height - sSz.height) / 2))
-                NSGraphicsContext.restoreGraphicsState()
-            }
+        let helpHovered = world.hoveredHideHudHelp
+        let helpPressed = world.pressedHideHudHelp && helpHovered
+        let hudKey = TextImageKey.hideHud(snap.hudText, helpHovered, helpPressed, Int(snap.hudRect.width))
+        let hudCached = textImages[hudKey] ?? textImage(key: hudKey, logicalSize: hudBox, scale: scale) { ctx in
+            HideAndSeekArtwork.drawHudPill(
+                ctx: ctx,
+                boxOrigin: CGPoint(x: hudPad, y: hudPad),
+                hudRect: snap.hudRect,
+                helpRect: snap.hudHelpRect,
+                hudText: snap.hudText,
+                helpHovered: helpHovered,
+                helpPressed: helpPressed
+            )
         }
         if let hudCached {
             let dest = CGRect(
@@ -1571,15 +1566,20 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         let hudBox = CGSize(width: snap.hudRect.width + hudPad * 2, height: snap.hudRect.height + hudPad * 2)
         let hudHovered = world.hoveredPinballHudExit
         let hudPressed = world.pressedPinballHudExit && hudHovered
-        let hudKey = TextImageKey.pinballHud(snap.hudText, snap.hudExitLabel, hudHovered, hudPressed, Int(snap.hudRect.width))
+        let helpHovered = world.hoveredPinballHudHelp
+        let helpPressed = world.pressedPinballHudHelp && helpHovered
+        let hudKey = TextImageKey.pinballHud(snap.hudText, snap.hudExitLabel, hudHovered, hudPressed, helpHovered, helpPressed, Int(snap.hudRect.width))
         let hudImg = textImages[hudKey] ?? textImage(key: hudKey, logicalSize: hudBox, scale: scale) { ctx in
             PetPinballArtwork.drawHudPill(
                 ctx: ctx,
                 boxOrigin: CGPoint(x: hudPad, y: hudPad),
                 hudRect: snap.hudRect,
+                helpRect: snap.hudHelpRect,
                 exitRect: snap.hudExitRect,
                 hudText: snap.hudText,
                 exitLabel: snap.hudExitLabel,
+                helpHovered: helpHovered,
+                helpPressed: helpPressed,
                 exitHovered: hudHovered,
                 exitPressed: hudPressed
             )
@@ -2043,15 +2043,20 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         let hudBox = CGSize(width: snap.hudRect.width + hudPad * 2, height: snap.hudRect.height + hudPad * 2)
         let hudHovered = world.hoveredSlingshotHudExit
         let hudPressed = world.pressedSlingshotHudExit && hudHovered
-        let hudKey = TextImageKey.slingshotHud(snap.hudText, snap.hudExitLabel, hudHovered, hudPressed, snap.frenzyActive, Int(snap.hudRect.width))
+        let helpHovered = world.hoveredSlingshotHudHelp
+        let helpPressed = world.pressedSlingshotHudHelp && helpHovered
+        let hudKey = TextImageKey.slingshotHud(snap.hudText, snap.hudExitLabel, hudHovered, hudPressed, helpHovered, helpPressed, snap.frenzyActive, Int(snap.hudRect.width))
         let hudImg = textImages[hudKey] ?? textImage(key: hudKey, logicalSize: hudBox, scale: scale) { ctx in
             SlingshotDefenseArtwork.drawHudPill(
                 ctx: ctx,
                 boxOrigin: CGPoint(x: hudPad, y: hudPad),
                 hudRect: snap.hudRect,
+                helpRect: snap.hudHelpRect,
                 exitRect: snap.hudExitRect,
                 hudText: snap.hudText,
                 exitLabel: snap.hudExitLabel,
+                helpHovered: helpHovered,
+                helpPressed: helpPressed,
                 exitHovered: hudHovered,
                 exitPressed: hudPressed,
                 frenzyActive: snap.frenzyActive

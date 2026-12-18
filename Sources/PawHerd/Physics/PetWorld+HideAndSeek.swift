@@ -40,6 +40,9 @@ extension PetWorld {
         }
 
         activeToy = .hideAndSeek
+        isMiniGameGuidePaused = false
+        hoveredHideHudHelp = false
+        pressedHideHudHelp = false
         hideSeekSessionID += 1
         hideSeekDifficulty = difficultyOverride ?? miniGameRecords?.hideAndSeek.nextAutoDifficulty ?? .standard
         hideSeekPhase = .hiding
@@ -94,11 +97,13 @@ extension PetWorld {
         recordEvent(.hideAndSeekStarted(difficulty: hideSeekDifficulty.rawValue))
         recordEvent(.toyStarted("hideAndSeek"))
         onActiveToyChanged?()
+        maybeAutoShowMiniGameGuide(for: .hideAndSeek)
     }
 
     func stopHideAndSeek() {
         guard isHideAndSeekActive else { return }
         activeToy = nil
+        isMiniGameGuidePaused = false
         hideSeekPhase = .idle
         hideSeekTimer = 0
         hideSeekSeekElapsed = 0
@@ -106,6 +111,8 @@ extension PetWorld {
         hideSeekLastRecord = nil
         hideSeekNewBadges.removeAll(keepingCapacity: true)
         hoveredHideCoverID = nil
+        hoveredHideHudHelp = false
+        pressedHideHudHelp = false
         hoveredHideSummaryCard = false
         hoveredHideSummaryAction = nil
         pressedHideSummaryAction = nil
@@ -1332,6 +1339,12 @@ extension PetWorld {
 
     func updateHideAndSeekHover(at pt: CGPoint) -> Bool {
         guard isHideAndSeekActive else { return false }
+        let hudScreen = visibleScreens.first(where: { $0.contains(pt) }) ?? primaryHideSummaryScreen()
+        if let snap = HideAndSeekRenderSnapshot(world: self, screen: hudScreen),
+           snap.hudHelpRect.insetBy(dx: -4, dy: -4).contains(pt) {
+            hoveredHideHudHelp = true
+            return true
+        }
         if hideSeekPhase == .summary,
            let snap = HideAndSeekRenderSnapshot(world: self, screen: primaryHideSummaryScreen()) {
             hoveredHideSummaryCard = snap.summaryCardRect?.contains(pt) ?? false

@@ -197,6 +197,7 @@ struct PetPinballRenderSnapshot {
     let trails: [TrailGhost]
     let hudText: String
     let hudRect: CGRect
+    let hudHelpRect: CGRect
     let hudExitRect: CGRect
     let hudExitLabel: String
     let summaryCardRect: CGRect?
@@ -334,8 +335,9 @@ struct PetPinballRenderSnapshot {
 
         let exitLbl = L10n.exitAction
         let exitBtnW: CGFloat = max(46, ceil((exitLbl as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .bold)]).width) + 18)
+        let helpBtnW: CGFloat = 22
         let textW = ceil((hudText as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)]).width)
-        let hudW = min(arena.width - 28, textW + exitBtnW + 34)
+        let hudW = min(arena.width - 28, textW + exitBtnW + helpBtnW + 40)
         let hudH: CGFloat = 28
         let hRect = CGRect(
             x: (arena.midX - hudW / 2).rounded(),
@@ -349,6 +351,12 @@ struct PetPinballRenderSnapshot {
             x: hRect.maxX - exitBtnW - 6,
             y: hRect.minY + 4,
             width: exitBtnW,
+            height: hudH - 8
+        )
+        hudHelpRect = CGRect(
+            x: hudExitRect.minX - helpBtnW - 6,
+            y: hRect.minY + 4,
+            width: helpBtnW,
             height: hudH - 8
         )
 
@@ -588,16 +596,21 @@ extension PetWorld {
             first.say(L10n.tr("我要起飞啦!", en: "Ready to bounce!", ja: "とぶよっ!"), 0.8)
         }
 
+        isMiniGameGuidePaused = false
+        hoveredPinballHudHelp = false
+        pressedPinballHudHelp = false
         syncPinballBumpersIfNeeded(force: true)
         SoundEffectsManager.shared.play(.pinballStart)
         recordEvent(.petPinballStarted(difficulty: pinballDifficulty.rawValue, total: participants.count))
         recordEvent(.toyStarted("petPinball"))
         onActiveToyChanged?()
+        maybeAutoShowMiniGameGuide(for: .petPinball)
     }
 
     func stopPetPinball() {
         guard isPetPinballActive else { return }
         activeToy = nil
+        isMiniGameGuidePaused = false
         pinballPhase = .idle
         pinballElapsed = 0
         pinballIntroTimer = 0
@@ -622,6 +635,8 @@ extension PetWorld {
         pinballParticipantIDs.removeAll(keepingCapacity: true)
         hoveredPinballHudExit = false
         pressedPinballHudExit = false
+        hoveredPinballHudHelp = false
+        pressedPinballHudHelp = false
         hoveredPinballSummaryCard = false
         hoveredPinballSummaryAction = nil
         pressedPinballSummaryAction = nil
@@ -2153,6 +2168,10 @@ extension PetWorld {
 
         if snap.hudExitRect.insetBy(dx: -4, dy: -4).contains(pt) {
             hoveredPinballHudExit = true
+            return true
+        }
+        if snap.hudHelpRect.insetBy(dx: -4, dy: -4).contains(pt) {
+            hoveredPinballHudHelp = true
             return true
         }
         if pinballPhase == .summary {

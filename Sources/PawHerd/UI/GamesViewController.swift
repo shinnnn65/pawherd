@@ -99,6 +99,7 @@ final class GamesViewController: NSViewController {
     var onStartHideAndSeek: (() -> Void)?
     var onStartPetPinball: ((PetPinballMode) -> Void)?
     var onStartSlingshotDefense: (() -> Void)?
+    var onShowMiniGameGuide: ((MiniGameID) -> Void)?
 
     private let headerCard = PixelPanelView()
     private let titleLabel = NSTextField(labelWithString: "")
@@ -108,6 +109,7 @@ final class GamesViewController: NSViewController {
     private let modeSegment = NSSegmentedControl()
     private let difficultyLabel = NSTextField(labelWithString: L10n.tr("难度模式", en: "Difficulty", ja: "難易度"))
     private let difficultySegment = NSSegmentedControl()
+    private let guideButton = PixelActionButton(title: L10n.tr("? 玩法", en: "? Guide", ja: "? 遊び方"), style: .secondary, target: nil, action: nil)
     private let startButton = PixelActionButton(title: L10n.tr("开始窗口捉迷藏", en: "Play Hide & Seek", ja: "かくれんぼを始める"), style: .primary, target: nil, action: nil)
     private let resetButton = PixelActionButton(title: L10n.tr("清空纪录", en: "Reset Stats", ja: "記録を消去"), style: .secondary, target: nil, action: nil)
 
@@ -196,6 +198,12 @@ final class GamesViewController: NSViewController {
         difficultySegment.target = self
         difficultySegment.action = #selector(difficultySegmentChanged(_:))
 
+        guideButton.fontSize = 11.5
+        guideButton.minWidth = 74
+        guideButton.buttonHeight = 32
+        guideButton.target = self
+        guideButton.action = #selector(guideButtonClicked)
+
         startButton.fontSize = 12.5
         startButton.minWidth = 132
         startButton.buttonHeight = 32
@@ -217,7 +225,7 @@ final class GamesViewController: NSViewController {
 
         let controlsSpacer = NSView()
         controlsSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let controlsRow = NSStackView(views: [modeLabel, modeSegment, difficultyLabel, difficultySegment, controlsSpacer, startButton, resetButton])
+        let controlsRow = NSStackView(views: [modeLabel, modeSegment, difficultyLabel, difficultySegment, controlsSpacer, guideButton, startButton, resetButton])
         controlsRow.orientation = .horizontal
         controlsRow.spacing = 8
         controlsRow.alignment = .centerY
@@ -374,6 +382,7 @@ final class GamesViewController: NSViewController {
         modeSegment.setLabel(PetPinballMode.lastPaw.label, forSegment: 1)
         difficultyLabel.stringValue = L10n.tr("难度模式", en: "Difficulty", ja: "難易度")
         updateDifficultySegmentLabels()
+        guideButton.title = L10n.tr("? 玩法", en: "? Guide", ja: "? 遊び方")
         resetButton.title = L10n.tr("清空纪录", en: "Reset Stats", ja: "記録を消去")
         reloadData()
     }
@@ -2161,6 +2170,10 @@ final class GamesViewController: NSViewController {
             break
         }
         reloadData()
+    }
+
+    @objc private func guideButtonClicked() {
+        onShowMiniGameGuide?(selectedGame)
     }
 
     @objc private func startHideAndSeekClicked() {
