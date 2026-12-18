@@ -196,11 +196,11 @@ final class AchievementStoreTests: XCTestCase {
         XCTAssertTrue(savedText.contains("futureMedalV2"))
     }
 
-    func testAll29MedalAssetsLoadAndAchievementsTabRenders() {
+    func testAll32MedalAssetsLoadAndAchievementsTabRenders() {
         let dir = makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        XCTAssertEqual(AchievementID.allCases.count, 29)
+        XCTAssertEqual(AchievementID.allCases.count, 32)
         for id in AchievementID.allCases {
             XCTAssertNotNil(AchievementArtworkLibrary.shared.image(for: id), "Missing art for \(id.assetName)")
             XCTAssertNotNil(AchievementArtworkLibrary.shared.lockedImage(for: id, isDark: false), "Failed light silhouette for \(id)")
