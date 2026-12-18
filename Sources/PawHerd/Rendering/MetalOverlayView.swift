@@ -488,13 +488,14 @@ struct DesktopSceneBatcher {
             }
         }
 
+        let pinballOutline = snapshot.pinballOutlineColor
         if let entry = atlas.spriteLookup(
             snapshot.atlasKey,
             { snapshot.makeRows() },
             { snapshot.sprite.palette },
-            false,
-            { .white },
-            false,
+            pinballOutline != nil,
+            { pinballOutline ?? .white },
+            pinballOutline != nil,
             0,
             override
         ) {
@@ -1175,14 +1176,15 @@ struct DesktopSceneBatcher {
     ) {
         for ghost in snap.trails {
             let s = ghost.petSnapshot
-            let override: ((Character) -> NSColor?)? = s.cursorColor.map { c in { ch in ch == "C" ? c : nil } }
+            let override: (Character) -> NSColor? = { $0 == "_" ? s.cursorColor : nil }
+            let pinballOutline = s.pinballOutlineColor
             guard let entry = atlas.spriteLookup(
                 s.atlasKey,
                 { s.makeRows() },
                 { s.sprite.palette },
-                false,
-                { .white },
-                false,
+                pinballOutline != nil,
+                { pinballOutline ?? .white },
+                pinballOutline != nil,
                 0,
                 override
             ) else { continue }
@@ -1194,10 +1196,17 @@ struct DesktopSceneBatcher {
                 width: w,
                 height: h
             )
+            let tintVec: SIMD4<Float>
+            switch ghost.tint {
+            case .gold: tintVec = SIMD4<Float>(1.0, 0.85, 0.35, ghost.opacity)
+            case .coral: tintVec = SIMD4<Float>(1.0, 0.52, 0.58, ghost.opacity)
+            case .cyan: tintVec = SIMD4<Float>(0.65, 0.90, 1.0, ghost.opacity)
+            case .none: tintVec = SIMD4<Float>(1, 1, 1, ghost.opacity)
+            }
             spriteBatch.appendTexturedQuad(
                 destRect: dest,
                 uvRect: entry.uvRect,
-                tint: SIMD4<Float>(1, 1, 1, ghost.opacity)
+                tint: tintVec
             )
         }
     }
@@ -1223,6 +1232,23 @@ struct DesktopSceneBatcher {
                 destRect: CGRect(x: minX - screenOrigin.x, y: minY - screenOrigin.y, width: w, height: h),
                 color: color
             )
+        }
+
+        for line in snap.speedLines {
+            let alpha = Float(min(1, max(0, line.life / max(0.01, line.maxLife))))
+            let color = line.isGold
+                ? SIMD4<Float>(0.992, 0.878, 0.278, alpha)
+                : SIMD4<Float>(0.984, 0.443, 0.522, alpha)
+            let steps = 5
+            for step in 0..<steps {
+                let t = CGFloat(step) / CGFloat(max(1, steps - 1))
+                let lx = (line.start.x + (line.end.x - line.start.x) * t).rounded() - screenOrigin.x
+                let ly = (line.start.y + (line.end.y - line.start.y) * t).rounded() - screenOrigin.y
+                spriteBatch.appendSolidRect(
+                    destRect: CGRect(x: lx - 1, y: ly - 1, width: 3, height: 3),
+                    color: color
+                )
+            }
         }
 
         for bumper in snap.bumpers {
@@ -1268,6 +1294,20 @@ struct DesktopSceneBatcher {
                 let ry = ring.center.y + sin(angle) * radius - sz / 2 - screenOrigin.y
                 spriteBatch.appendSolidRect(destRect: CGRect(x: rx, y: ry, width: sz, height: sz), color: color)
             }
+        }
+
+        for target in snap.dangerTargets {
+            let halfW = max(10, 26 - target.progress * 14)
+            let pulse = Float(0.65 + 0.35 * abs(sin(world.t * 16)))
+            let red = SIMD4<Float>(0.984, 0.443, 0.522, pulse)
+            let bright = SIMD4<Float>(0.996, 0.804, 0.827, pulse)
+            let lx = (target.x - halfW).rounded() - screenOrigin.x
+            let rx = (target.x + halfW - 3).rounded() - screenOrigin.x
+            let fy = target.floorY - screenOrigin.y
+            spriteBatch.appendSolidRect(destRect: CGRect(x: lx, y: fy, width: (halfW * 2).rounded(), height: 3), color: red)
+            spriteBatch.appendSolidRect(destRect: CGRect(x: lx, y: fy, width: 3, height: 8), color: red)
+            spriteBatch.appendSolidRect(destRect: CGRect(x: rx, y: fy, width: 3, height: 8), color: red)
+            spriteBatch.appendSolidRect(destRect: CGRect(x: (target.x - 3).rounded() - screenOrigin.x, y: fy + 1, width: 6, height: 3), color: bright)
         }
 
         if !snap.paddleRect.isEmpty {

@@ -630,4 +630,207 @@ final class PetPinballTests: XCTestCase {
         XCTAssertLessThanOrEqual(world.pinballPaddleWidth, PetPinballDifficulty.standard.paddleMinWidth + 2.0)
         XCTAssertGreaterThanOrEqual(world.pinballPaddleWidth, PetPinballDifficulty.standard.paddleMinWidth - 0.5)
     }
+
+    func testFeaturedTuckedBallRotationAndParachuteArtwork() {
+        let pet = makePet("claude", x: 300)
+        let variant = pet.variant
+        let standing = variant.standing
+        let expectedSize = PetPinballArtwork.featuredBallCanvasSize(for: standing)
+
+        let normalBall = PetPinballArtwork.makeFeaturedTuckedBall(
+            from: standing,
+            eyeBackground: variant.eyeBackground,
+            dizzy: false
+        )
+        XCTAssertEqual(normalBall.count, expectedSize)
+        XCTAssertTrue(normalBall.allSatisfy { $0.count == expectedSize }, "Featured tucked ball must be a square pixel grid")
+        XCTAssertTrue(normalBall.joined().contains("K"), "Featured tucked ball must include 1px dark outline")
+
+        let dizzyBall = PetPinballArtwork.makeFeaturedTuckedBall(
+            from: standing,
+            eyeBackground: variant.eyeBackground,
+            dizzy: true
+        )
+        XCTAssertEqual(dizzyBall.count, expectedSize)
+        XCTAssertNotEqual(dizzyBall, normalBall, "Dizzy boost ball should replace normal eyes with >_< eyes")
+
+        // 90° integer pixel rotation invariants
+        let rot1 = PetPinballArtwork.rotate90(normalBall, steps: 1)
+        let rot4 = PetPinballArtwork.rotate90(normalBall, steps: 4)
+        XCTAssertEqual(rot4, normalBall, "4x90° rotation must return exact original grid")
+        XCTAssertEqual(rot1.count, expectedSize)
+        let sample = ["AB", "CD"]
+        XCTAssertEqual(PetPinballArtwork.rotate90(sample, steps: 1), ["CA", "DB"])
+        XCTAssertEqual(PetPinballArtwork.rotate90(sample, steps: 2), ["DC", "BA"])
+        XCTAssertEqual(PetPinballArtwork.rotate90(sample, steps: 3), ["BD", "AC"])
+
+        // Parachute pose expands canvas for outstretched arms with dark outline
+        let parachute = PetPinballArtwork.makeParachutePose(
+            withoutArms: variant.withoutArms,
+            standing: standing,
+            limbFill: variant.limbFill,
+            armRow: variant.armRow
+        )
+        XCTAssertEqual(parachute.count, standing.count + PetPinballArtwork.parachutePadTop)
+        XCTAssertEqual(parachute.first?.count, (standing.first?.count ?? 0) + PetPinballArtwork.parachutePadX * 2)
+        XCTAssertTrue(parachute.joined().contains("K"), "Parachute pose must have 1px dark outline")
+    }
+
+    func testLaunchTuckAndFourPhasePixelRollProgression() {
+        let arena = CGRect(x: 0, y: 0, width: 960, height: 600)
+        let world = makeWorld(screens: [arena], windows: { [] })
+        let pet = makePet("claude", x: 300)
+        world.pets = [pet]
+        world.startPetPinball(difficultyOverride: .standard)
+
+        // Advance just past intro (0.55s) to trigger launch
+        world.tick(0.56)
+        XCTAssertEqual(pet.pinball.phase, .airborne)
+        XCTAssertEqual(pet.pinball.visualMode, .tucking, "Pet should briefly tuck on launch")
+        XCTAssertGreaterThan(pet.pinball.tuckTimer, 0)
+
+        // Advance through tucking and rolling in a bumper-free upper-left lane, collecting observed rollPhases
+        pet.x = 120
+        pet.y = 330
+        pet.vx = 180
+        pet.vy = 40
+        pet.pinball.boostTimer = 0
+        pet.pinball.cushionTimer = 0
+        pet.pinball.spinVelocity = 16.0
+        var phases: Set<Int> = []
+        var sawBallMode = false
+        for _ in 0..<45 {
+            pet.x = 120
+            pet.y = 330
+            pet.vx = 180
+            pet.vy = 40
+            world.tick(1.0 / 60.0)
+            if pet.pinball.visualMode == .ball {
+                sawBallMode = true
+            }
+            phases.insert(pet.pinball.rollPhase)
+        }
+        XCTAssertTrue(sawBallMode, "Pet should transition from .tucking into .ball")
+        XCTAssertEqual(phases, Set([0, 1, 2, 3]), "Rolling pet should cycle through all 4 discrete 90° pixel phases")
+    }
+
+    func testStarBoostOverdriveHitstopSpeedLinesAndChromaticTrail() {
+        let arena = CGRect(x: 0, y: 0, width: 960, height: 600)
+        let world = makeWorld(screens: [arena], windows: { [] })
+        let pet = makePet("claude", x: 300)
+        world.pets = [pet]
+        world.startPetPinball(difficultyOverride: .standard)
+        world.pinballPhase = .playing
+        world.pinballTelegraph = nil
+        world.syncPinballBumpersIfNeeded(force: true)
+
+        let star = world.pinballBumpers.first { $0.kind == .star && $0.id == "bumper_mid_star" }!
+        pet.pinball.phase = .airborne
+        pet.pinball.tuckTimer = 0
+        pet.x = star.center.x - pet.w / 2 - 4
+        pet.y = star.center.y - pet.h / 2
+        pet.vx = 320
+        pet.vy = 180
+
+        world.tick(1.0 / 60.0)
+        XCTAssertGreaterThan(pet.pinball.boostTimer, 0.5, "Star bumper should activate boostTimer")
+        XCTAssertGreaterThan(world.pinballHitstopTimer, 0, "Star boost should trigger brief hitstop")
+        XCTAssertFalse(world.pinballSpeedLines.isEmpty, "Star boost should emit pixel speed lines")
+        XCTAssertEqual(pet.pinball.visualMode, .boostBall)
+
+        // Advance a few ticks after hitstop to collect chromatic boost trail samples
+        for _ in 0..<8 {
+            world.tick(1.0 / 60.0)
+        }
+        let tints = Set(pet.pinball.trail.map(\.tint))
+        XCTAssertTrue(tints.contains(.gold) || tints.contains(.coral), "Overdrive boost should emit gold/coral chromatic trails")
+
+        let renderSnap = PetRenderSnapshot(pet: pet, world: world, scale: 2)
+        XCTAssertEqual(renderSnap.pinballMode, .boostBall)
+        XCTAssertEqual(renderSnap.pinballOutlineColor, PetPinballArtwork.rimColor(for: .boostBall))
+    }
+
+    func testCloudCushionParachuteFloatAndCleanRetuck() {
+        let arena = CGRect(x: 0, y: 0, width: 960, height: 600)
+        let world = makeWorld(screens: [arena], windows: { [] })
+        let pet = makePet("claude", x: 300)
+        world.pets = [pet]
+        world.startPetPinball(difficultyOverride: .standard)
+        world.pinballPhase = .playing
+        world.pinballTelegraph = nil
+        world.syncPinballBumpersIfNeeded(force: true)
+
+        let cloud = world.pinballBumpers.first { $0.kind == .cloud }!
+        pet.pinball.phase = .airborne
+        pet.pinball.tuckTimer = 0
+        pet.x = cloud.center.x - pet.w / 2 - 4
+        pet.y = cloud.center.y - pet.h / 2
+        pet.vx = 340
+        pet.vy = -360
+
+        world.tick(1.0 / 60.0)
+        XCTAssertGreaterThan(pet.pinball.cushionTimer, 0.5, "Cloud bumper should activate cushionTimer")
+        XCTAssertEqual(pet.pinball.visualMode, .parachute, "Cloud cushion should poof pet into parachute pose")
+        XCTAssertGreaterThanOrEqual(pet.vy, -245, "Cloud parachute should clamp downward fall speed")
+
+        // Keep pet elevated while cushion runs to collect cyan trails and test clean re-tuck at expiry
+        var sawCyanTrail = false
+        var sawRetuck = false
+        for _ in 0..<65 {
+            pet.y = max(pet.y, 320)
+            world.tick(1.0 / 60.0)
+            if pet.pinball.trail.contains(where: { $0.tint == .cyan }) {
+                sawCyanTrail = true
+            }
+            if pet.pinball.cushionTimer <= 0 && pet.pinball.visualMode == .tucking {
+                sawRetuck = true
+            }
+        }
+        XCTAssertTrue(sawCyanTrail, "Cloud parachute should leave subtle cyan trails")
+        XCTAssertTrue(sawRetuck || pet.pinball.visualMode == .ball, "After cushion expires, pet should cleanly re-tuck back into a ball")
+    }
+
+    func testDangerDropStopsRollEmitsReticleAndPaddleSaveRecovers() {
+        let arena = CGRect(x: 0, y: 0, width: 960, height: 600)
+        let world = makeWorld(screens: [arena], windows: { [] })
+        let pet = makePet("claude", x: 300)
+        world.pets = [pet]
+        world.startPetPinball(difficultyOverride: .standard)
+        world.pinballPhase = .playing
+        world.pinballTelegraph = nil
+        world.pinballBumpers.removeAll()
+
+        pet.pinball.phase = .airborne
+        pet.pinball.tuckTimer = 0
+        pet.pinball.cushionTimer = 0
+        pet.pinball.boostTimer = 0
+        pet.pinball.spinVelocity = 12
+        pet.pinball.rollPhase = 2
+        // Place pet falling in lower 30% of arena (y < 180)
+        world.pinballPaddleX = 200
+        pet.x = 500
+        pet.y = 140
+        pet.vx = 20
+        pet.vy = -220
+
+        world.tick(1.0 / 60.0)
+        XCTAssertEqual(pet.pinball.visualMode, .danger, "Fast fall in lower 30% should enter danger mode")
+        XCTAssertEqual(pet.pinball.rollPhase, 0, "Danger drop should stop rolling upright")
+        XCTAssertEqual(pet.pinball.spinVelocity, 0, accuracy: 0.001)
+
+        let snap = PetPinballRenderSnapshot(world: world, screen: arena)
+        XCTAssertNotNil(snap)
+        XCTAssertFalse(snap?.dangerTargets.isEmpty ?? true, "Danger drop should project a floor landing reticle")
+
+        let petSnap = PetRenderSnapshot(pet: pet, world: world, scale: 2)
+        XCTAssertEqual(petSnap.pinballOutlineColor, PetPinballArtwork.rimColor(for: .danger))
+
+        // Catching on paddle clears danger and re-tucks cleanly
+        world.pinballPaddleX = pet.cx
+        pet.y = world.pinballPaddleTopY + 4
+        pet.vy = -380
+        world.tick(1.0 / 60.0)
+        XCTAssertGreaterThan(pet.vy, 0)
+        XCTAssertNotEqual(pet.pinball.visualMode, .danger, "Paddle save must clear danger state")
+    }
 }

@@ -42,14 +42,13 @@ struct PixelSpriteCache<Key: Hashable> {
 
     mutating func sprite(key: Key, rows: @autoclosure () -> [String], palette: [Character: NSColor],
                          pixel: CGFloat = 1, scale: CGFloat = 1, bleed: CGFloat = 0,
-                         stickerOutline: Bool = false, indoorShading: Bool = false,
+                         stickerOutline: Bool = false, outlineColor: NSColor? = nil, indoorShading: Bool = false,
                          override: ((Character) -> NSColor?)? = nil) -> Sprite? {
-        if pixel != self.pixel || scale != self.scale || bleed != self.bleed || stickerOutline != self.stickerOutline || indoorShading != self.indoorShading {
+        if pixel != self.pixel || scale != self.scale || bleed != self.bleed || indoorShading != self.indoorShading {
             entries.removeAll(keepingCapacity: true)
             self.pixel = pixel
             self.scale = scale
             self.bleed = bleed
-            self.stickerOutline = stickerOutline
             self.indoorShading = indoorShading
         }
         clock &+= 1
@@ -61,7 +60,9 @@ struct PixelSpriteCache<Key: Hashable> {
         let rows = rows()
         let columns = rows.map(\.count).max() ?? 0
         guard columns > 0 else { return nil }
-        let rawPad = stickerOutline ? (pixel + bleed) : bleed
+        let effectiveOutline = stickerOutline || outlineColor != nil
+        let effectiveOutlineColor = outlineColor ?? .white
+        let rawPad = effectiveOutline ? (pixel + bleed) : bleed
         let padding = ceil(rawPad * scale) / scale
         let width = Int(ceil((CGFloat(columns) * pixel + 2 * padding) * scale))
         let height = Int(ceil((CGFloat(rows.count) * pixel + 2 * padding) * scale))
@@ -71,7 +72,7 @@ struct PixelSpriteCache<Key: Hashable> {
         raster.scaleBy(x: scale, y: scale)
         raster.setShouldAntialias(false)
         ScreenOverlayView.drawGrid(rows, palette: palette, x: padding, y: padding, px: pixel,
-                                   stickerOutline: stickerOutline, connectOutlineCorners: true,
+                                   stickerOutline: effectiveOutline, outlineColor: effectiveOutlineColor, connectOutlineCorners: true,
                                    pixelBleed: bleed, indoorShading: indoorShading, ctx: raster, override: override)
         guard let image = raster.makeImage() else { return nil }
         let sprite = Sprite(image: image, padding: padding,
@@ -527,12 +528,14 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             ctx.translateBy(x: drawing.origin.x, y: drawing.origin.y)
             ctx.scaleBy(x: drawing.scale.width, y: drawing.scale.height)
             let colorOverride: (Character) -> NSColor? = { $0 == "_" ? cursorColor : nil }
+            let pinballOutline = snapshot.pinballOutlineColor
             if let sprite = self.spriteCache.sprite(key: drawing.spriteKey, rows: snapshot.makeRows(), palette: palette,
-                                                    override: colorOverride) {
+                                                    outlineColor: pinballOutline, override: colorOverride) {
                 sprite.draw(at: .zero, magnification: drawing.pixel, ctx: ctx)
             } else {
                 Self.drawGrid(snapshot.makeRows(), palette: palette, x: 0, y: 0, px: drawing.pixel,
-                              stickerOutline: false, connectOutlineCorners: false, ctx: ctx, override: colorOverride)
+                              stickerOutline: pinballOutline != nil, outlineColor: pinballOutline ?? .white,
+                              connectOutlineCorners: pinballOutline != nil, ctx: ctx, override: colorOverride)
             }
             ctx.restoreGState()
             if let crown = drawing.crownOrigin {
@@ -1313,16 +1316,14 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
     // MARK: - Pet Pinball Rendering
 
     private func drawPinballTrails(_ snap: PetPinballRenderSnapshot, ctx: CGContext) {
-        let scale = window?.backingScaleFactor ?? 2
         for ghost in snap.trails {
             let s = ghost.petSnapshot
-            let colorOverride = s.cursorColor.map { c in { (ch: Character) -> NSColor? in ch == "C" ? c : nil } }
+            let colorOverride: (Character) -> NSColor? = { $0 == "_" ? s.cursorColor : nil }
             guard let sprite = spriteCache.sprite(
                 key: s.spriteKey,
                 rows: s.makeRows(),
                 palette: s.sprite.palette,
-                scale: scale,
-                stickerOutline: true,
+                outlineColor: s.pinballOutlineColor,
                 override: colorOverride
             ) else { continue }
             let drawW = sprite.size.width * s.px * ghost.scaleX
@@ -1337,6 +1338,11 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             ctx.interpolationQuality = .none
             ctx.setAlpha(CGFloat(ghost.opacity))
             ctx.draw(sprite.image, in: dest)
+            if let tint = ghost.tintColor {
+                ctx.clip(to: dest, mask: sprite.image)
+                ctx.setFillColor(tint.withAlphaComponent(0.45).cgColor)
+                ctx.fill(dest)
+            }
             ctx.restoreGState()
         }
     }
@@ -1355,6 +1361,16 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
             let w = max(4, abs(flash.end.x - flash.start.x) + 4)
             let h = max(4, abs(flash.end.y - flash.start.y) + 4)
             ctx.fill(CGRect(x: minX, y: minY, width: w, height: h))
+        }
+
+        for line in snap.speedLines {
+            let alpha = CGFloat(min(1, max(0, line.life / max(0.01, line.maxLife))))
+            let color = (line.isGold ? hex("FDE047") : hex("FB7185")).withAlphaComponent(alpha)
+            ctx.setStrokeColor(color.cgColor)
+            ctx.setLineWidth(2)
+            ctx.move(to: line.start)
+            ctx.addLine(to: line.end)
+            ctx.strokePath()
         }
 
         for bumper in snap.bumpers {
@@ -1415,6 +1431,19 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
                 let ry = ring.center.y + sin(angle) * radius - sz / 2
                 ctx.fill(CGRect(x: rx, y: ry, width: sz, height: sz))
             }
+        }
+
+        for target in snap.dangerTargets {
+            let halfW = max(10, 26 - target.progress * 14)
+            let pulse = CGFloat(0.65 + 0.35 * abs(sin(world.t * 16)))
+            let red = hex("FB7185").withAlphaComponent(pulse).cgColor
+            let bright = hex("FECDD3").withAlphaComponent(pulse).cgColor
+            ctx.setFillColor(red)
+            ctx.fill(CGRect(x: (target.x - halfW).rounded(), y: target.floorY, width: (halfW * 2).rounded(), height: 3))
+            ctx.fill(CGRect(x: (target.x - halfW).rounded(), y: target.floorY, width: 3, height: 8))
+            ctx.fill(CGRect(x: (target.x + halfW - 3).rounded(), y: target.floorY, width: 3, height: 8))
+            ctx.setFillColor(bright)
+            ctx.fill(CGRect(x: (target.x - 3).rounded(), y: target.floorY + 1, width: 6, height: 3))
         }
 
         if !snap.paddleRect.isEmpty {

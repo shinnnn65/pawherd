@@ -27,10 +27,14 @@ enum HungerState {
 
 struct SpriteVariant {
     let standing: [String]
+    let withoutArms: [String]
     let resting: [String]?
     let mirrorsArtwork: Bool
     let width: Int
     let height: Int
+    let eyeBackground: Character
+    let limbFill: Character
+    let armRow: Int
     private let standingPose: SpritePose
     private let restingPose: SpritePose?
     private let sittingPose: SpritePose
@@ -52,17 +56,21 @@ struct SpriteVariant {
         self.standing = Self.padded(body.standing, width: canvasWidth, height: canvasHeight)
         self.resting = resting.map { Self.padded($0, width: canvasWidth, height: canvasHeight) }
         mirrorsArtwork = !fixedFace
+        self.eyeBackground = eyeBackground
+        self.limbFill = body.limbFill
         standingPose = SpritePose(self.standing, eyeBackground: eyeBackground)
         restingPose = self.resting.map { SpritePose($0, eyeBackground: eyeBackground) }
         let sat = Self.makeSitting(from: self.standing, footRows: body.footRows)
         sittingPose = SpritePose(sat, eyeBackground: eyeBackground)
         let paddedBody = Self.padded(body.withoutArms, width: canvasWidth, height: canvasHeight)
+        self.withoutArms = paddedBody
         let standingHeight = Self.groundedRows(body.standing).count
         // The rows cut from the standing silhouette measure the hanging paw.
         let armHeight = zip(self.standing, paddedBody).filter { standing, torso in
             zip(standing, torso).contains { $0 != "." && $1 == "." }
         }.count
         let shoulder = body.armRow + canvasHeight - standingHeight
+        self.armRow = shoulder
         let feet = body.footRows
         let fill = body.limbFill
         let density = max(1, Int(pixelDensity.rounded()))
@@ -87,6 +95,10 @@ struct SpriteVariant {
         height = rig.height
         mirrorsArtwork = true
         standing = SpriteMotionArtwork.scaleWidth(rig.rows(.idle), to: width)
+        withoutArms = standing
+        self.eyeBackground = eyeBackground
+        self.limbFill = "B"
+        self.armRow = max(1, rig.height / 2)
         resting = nil
         restingPose = nil
         standingPose = SpritePose(standing, eyeBackground: eyeBackground)

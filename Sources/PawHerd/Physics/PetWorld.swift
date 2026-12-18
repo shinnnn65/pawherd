@@ -188,6 +188,8 @@ final class PetWorld {
     var pinballEdgeFlashes: [PinballEdgeFlash] = []
     var pinballSparks: [PinballSpark] = []
     var pinballRings: [PinballRingEffect] = []
+    var pinballSpeedLines: [PinballSpeedLine] = []
+    var pinballHitstopTimer: Double = 0
     var pinballTelegraph: PinballTelegraph? = nil
     var pinballPairCooldowns: [String: Double] = [:]
     var pinballPropPetCooldowns: [String: Double] = [:]

@@ -82,6 +82,20 @@ struct PinballTelegraph: Equatable {
     let fromLeft: Bool
 }
 
+struct PinballSpeedLine: Equatable {
+    let start: CGPoint
+    let end: CGPoint
+    let isGold: Bool
+    var life: Double
+    let maxLife: Double
+}
+
+struct PinballDangerTarget: Equatable {
+    let x: CGFloat
+    let floorY: CGFloat
+    let progress: CGFloat
+}
+
 /// Shared Pet Pinball snapshot consumed uniformly by `SpriteLayerOverlayView`, `PetView`, and `MetalOverlayView`.
 struct PetPinballRenderSnapshot {
     struct TrailGhost {
@@ -90,6 +104,11 @@ struct PetPinballRenderSnapshot {
         let scaleX: CGFloat
         let scaleY: CGFloat
         let opacity: Float
+        let tint: PinballTrailTint
+
+        var tintColor: NSColor? {
+            PetPinballArtwork.trailTintColor(for: tint)
+        }
     }
 
     let phase: PetPinballPhaseState
@@ -101,6 +120,8 @@ struct PetPinballRenderSnapshot {
     let edgeFlashes: [PinballEdgeFlash]
     let sparks: [PinballSpark]
     let rings: [PinballRingEffect]
+    let speedLines: [PinballSpeedLine]
+    let dangerTargets: [PinballDangerTarget]
     let telegraph: PinballTelegraph?
     let trails: [TrailGhost]
     let hudText: String
@@ -133,6 +154,7 @@ struct PetPinballRenderSnapshot {
             edgeFlashes = world.pinballEdgeFlashes
             sparks = world.pinballSparks
             rings = world.pinballRings
+            speedLines = world.pinballSpeedLines
             telegraph = world.pinballTelegraph
         } else {
             paddleRect = .zero
@@ -142,30 +164,43 @@ struct PetPinballRenderSnapshot {
             edgeFlashes = []
             sparks = []
             rings = []
+            speedLines = []
             telegraph = nil
         }
 
-        // Build fading hot-ball trails for airborne pets on this screen
+        // Build fading chromatic trails & danger-drop landing reticles for airborne pets on this screen
         var builtTrails: [TrailGhost] = []
+        var builtTargets: [PinballDangerTarget] = []
+        let dangerThresholdY = arena.minY + arena.height * 0.30
         if isArenaScreen && (world.pinballPhase == .playing || world.pinballPhase == .intro) {
-            for pet in world.pets where !pet.inNest && pet.pinball.sessionID == world.pinballSessionID && pet.pinball.phase == .airborne && !pet.pinball.trail.isEmpty {
-                let snap = PetRenderSnapshot(pet: pet, world: world, scale: scale)
-                for sample in pet.pinball.trail {
-                    let norm = max(0, min(1, 1 - sample.age / 0.14))
-                    let alpha = Float(0.36 * norm)
-                    if alpha > 0.03 {
-                        builtTrails.append(TrailGhost(
-                            petSnapshot: snap,
-                            center: sample.center,
-                            scaleX: sample.scaleX,
-                            scaleY: sample.scaleY,
-                            opacity: alpha
-                        ))
+            for pet in world.pets where !pet.inNest && pet.pinball.sessionID == world.pinballSessionID && pet.pinball.phase == .airborne {
+                if !pet.pinball.trail.isEmpty {
+                    let baseSnap = PetRenderSnapshot(pet: pet, world: world, scale: scale)
+                    for sample in pet.pinball.trail {
+                        let maxAge = sample.tint == .cyan ? 0.16 : 0.18
+                        let norm = max(0, min(1, 1 - sample.age / maxAge))
+                        let baseAlpha: Double = (sample.tint == .gold || sample.tint == .coral) ? 0.44 : 0.30
+                        let alpha = Float(baseAlpha * norm)
+                        if alpha > 0.03 {
+                            builtTrails.append(TrailGhost(
+                                petSnapshot: baseSnap.withPinballTrail(mode: sample.mode, rollPhase: sample.rollPhase),
+                                center: sample.center,
+                                scaleX: sample.scaleX,
+                                scaleY: sample.scaleY,
+                                opacity: alpha,
+                                tint: sample.tint
+                            ))
+                        }
                     }
+                }
+                if world.pinballPhase == .playing && pet.pinball.visualMode == .danger {
+                    let frac = max(0, min(1, 1 - (pet.y - arena.minY) / max(1, dangerThresholdY - arena.minY)))
+                    builtTargets.append(PinballDangerTarget(x: pet.cx, floorY: arena.minY + 4, progress: frac))
                 }
             }
         }
         trails = builtTrails
+        dangerTargets = builtTargets
 
         let participants = world.pets.filter { $0.pinball.sessionID == world.pinballSessionID && $0.pinball.phase != .none }
         let airborneCount = participants.count { $0.pinball.phase == .airborne }
@@ -373,6 +408,8 @@ extension PetWorld {
         pinballEdgeFlashes.removeAll(keepingCapacity: true)
         pinballSparks.removeAll(keepingCapacity: true)
         pinballRings.removeAll(keepingCapacity: true)
+        pinballSpeedLines.removeAll(keepingCapacity: true)
+        pinballHitstopTimer = 0
         pinballTelegraph = nil
         pinballPairCooldowns.removeAll(keepingCapacity: true)
         pinballPropPetCooldowns.removeAll(keepingCapacity: true)
@@ -453,6 +490,8 @@ extension PetWorld {
         pinballEdgeFlashes.removeAll(keepingCapacity: true)
         pinballSparks.removeAll(keepingCapacity: true)
         pinballRings.removeAll(keepingCapacity: true)
+        pinballSpeedLines.removeAll(keepingCapacity: true)
+        pinballHitstopTimer = 0
         pinballTelegraph = nil
         pinballPairCooldowns.removeAll(keepingCapacity: true)
         pinballPropPetCooldowns.removeAll(keepingCapacity: true)
@@ -571,25 +610,41 @@ extension PetWorld {
                 p.pinball.windowIgnoreTimer = max(0, p.pinball.windowIgnoreTimer - dt)
                 p.pinball.dizzyTimer = max(0, p.pinball.dizzyTimer - dt)
                 p.pinball.happyTimer = max(0, p.pinball.happyTimer - dt)
+                p.pinball.tuckTimer = max(0, p.pinball.tuckTimer - dt)
+                p.pinball.boostTimer = max(0, p.pinball.boostTimer - dt)
+                p.pinball.cushionTimer = max(0, p.pinball.cushionTimer - dt)
+                p.pinball.dangerTimer = max(0, p.pinball.dangerTimer - dt)
+                p.pinball.dangerSweatCooldown = max(0, p.pinball.dangerSweatCooldown - dt)
+                p.pinball.cushionPuffCooldown = max(0, p.pinball.cushionPuffCooldown - dt)
             }
 
-            // Sub-stepped physics integration so high-speed pets never tunnel through paddle or edges
-            let steps = max(1, min(14, Int(ceil(pinballEffectiveMaxSpeed * dt / 10.0))))
-            let subDt = dt / Double(steps)
-            let arenaObstacles = pinballArenaObstacles(in: arena)
+            // Brief hitstop freeze-frame on Star Boost & Corner Crit impacts
+            var simDt = dt
+            if pinballHitstopTimer > 0 {
+                let consumed = min(simDt, pinballHitstopTimer)
+                pinballHitstopTimer = max(0, pinballHitstopTimer - consumed)
+                simDt -= consumed
+            }
 
-            for _ in 0..<steps {
-                guard pinballPhase == .playing else { break }
-                for p in airbornePets {
-                    stepPinballPet(p, subDt: subDt, arena: arena, obstacles: arenaObstacles)
+            if simDt > 0.0001 {
+                // Sub-stepped physics integration so high-speed pets never tunnel through paddle or edges
+                let steps = max(1, min(14, Int(ceil(pinballEffectiveMaxSpeed * simDt / 10.0))))
+                let subDt = simDt / Double(steps)
+                let arenaObstacles = pinballArenaObstacles(in: arena)
+
+                for _ in 0..<steps {
+                    guard pinballPhase == .playing else { break }
+                    for p in airbornePets {
+                        stepPinballPet(p, subDt: subDt, arena: arena, obstacles: arenaObstacles)
+                        if pinballPhase != .playing { break }
+                    }
                     if pinballPhase != .playing { break }
+                    resolvePinballPetCollisions(airbornePets)
                 }
-                if pinballPhase != .playing { break }
-                resolvePinballPetCollisions(airbornePets)
             }
 
             if pinballPhase == .playing {
-                updatePinballHotBallAndTrails(airbornePets, dt: dt)
+                updatePinballHotBallAndTrails(airbornePets, dt: dt, arena: arena)
             }
         }
     }
@@ -621,6 +676,10 @@ extension PetWorld {
         for i in pinballRings.indices {
             pinballRings[i].life -= dt
         }
+        pinballSpeedLines.removeAll { $0.life <= dt }
+        for i in pinballSpeedLines.indices {
+            pinballSpeedLines[i].life -= dt
+        }
         for (k, v) in pinballPairCooldowns {
             if v <= dt { pinballPairCooldowns.removeValue(forKey: k) }
             else { pinballPairCooldowns[k] = v - dt }
@@ -645,7 +704,7 @@ extension PetWorld {
                 for idx in p.pinball.trail.indices {
                     p.pinball.trail[idx].age += dt
                 }
-                p.pinball.trail.removeAll { $0.age > 0.14 }
+                p.pinball.trail.removeAll { $0.age > 0.18 }
             }
         }
     }
@@ -760,13 +819,23 @@ extension PetWorld {
         pet.pinball.scaleX = 0.80
         pet.pinball.scaleY = 1.24
         pet.pinball.happyTimer = 0.65
+        pet.pinball.tuckTimer = 0.14
+        pet.pinball.visualMode = .tucking
+        pet.pinball.spinAngle = 0
+        pet.pinball.rollPhase = 0
+        let spd = hypot(pet.vx, pet.vy)
+        pet.pinball.spinVelocity = (pet.vx >= 0 ? 1 : -1) * max(11.0, spd / 34.0)
         spawnPinballSparks(at: tele.origin, count: 6, style: .gold)
     }
 
     private func stepPinballPet(_ p: Pet, subDt: Double, arena: CGRect, obstacles: [PinballWindowObstacle]) {
         let fdt = CGFloat(subDt)
         let prevBottom = p.y
-        p.vy -= pinballEffectiveGravity * fdt
+        let gravScale: CGFloat = p.pinball.cushionTimer > 0 ? 0.48 : 1.0
+        p.vy -= pinballEffectiveGravity * gravScale * fdt
+        if p.pinball.cushionTimer > 0 && p.vy < -240 {
+            p.vy = -240
+        }
         let nextX = p.x + p.vx * fdt
         let nextY = p.y + p.vy * fdt
         p.x = nextX
@@ -779,6 +848,7 @@ extension PetWorld {
                 p.vx = -p.vx
                 p.facing = 1
                 applyPinballSquish(p, sx: 0.78, sy: 1.24)
+                kickPinballSpin(p, impulse: (p.vy >= 0 ? 1 : -1) * max(7.0, abs(p.vy) / 42.0))
                 let contact = CGPoint(x: arena.minX + 2, y: p.cy)
                 spawnPinballSparks(at: contact, count: 3, style: .cyan)
                 recordPinballBounceAndEscapeIfStuck(p, at: contact, arena: arena, obstacles: obstacles)
@@ -789,6 +859,7 @@ extension PetWorld {
                 p.vx = -p.vx
                 p.facing = -1
                 applyPinballSquish(p, sx: 0.78, sy: 1.24)
+                kickPinballSpin(p, impulse: (p.vy >= 0 ? -1 : 1) * max(7.0, abs(p.vy) / 42.0))
                 let contact = CGPoint(x: arena.maxX - 2, y: p.cy)
                 spawnPinballSparks(at: contact, count: 3, style: .cyan)
                 recordPinballBounceAndEscapeIfStuck(p, at: contact, arena: arena, obstacles: obstacles)
@@ -801,6 +872,7 @@ extension PetWorld {
             if p.vy > 0 {
                 p.vy = -p.vy
                 applyPinballSquish(p, sx: 1.24, sy: 0.78)
+                kickPinballSpin(p, impulse: (p.vx >= 0 ? 1 : -1) * max(7.0, abs(p.vx) / 42.0))
                 let contact = CGPoint(x: p.cx, y: arena.maxY - 2)
                 spawnPinballSparks(at: contact, count: 4, style: .cyan)
                 recordPinballBounceAndEscapeIfStuck(p, at: contact, arena: arena, obstacles: obstacles)
@@ -820,9 +892,12 @@ extension PetWorld {
             let withinVerticalBand = p.y <= topY + 2 && p.y >= arena.minY - 2 && isClutchZone
 
             if (isCoreZone && crossedDeck) || (isClutchZone && (crossedDeck || withinVerticalBand)) {
+                let wasUnrolled = (p.pinball.visualMode == .parachute || p.pinball.visualMode == .danger)
                 p.y = topY
                 p.pinball.paddleCooldown = 0.14
                 p.pinball.paddleSaves += 1
+                p.pinball.cushionTimer = 0
+                p.pinball.dangerTimer = 0
                 p.pinball.recentBounces.removeAll(keepingCapacity: true)
                 pinballBouncesSinceWave += 1
                 pinballPaddleCompression = 1.0
@@ -850,11 +925,18 @@ extension PetWorld {
                     pinballClutchSaves += 1
                     pinballPaddleClutchGlow = 0.55
                     p.pinball.happyTimer = 0.75
+                    p.pinball.tuckTimer = 0.08
+                    p.pinball.boostTimer = max(p.pinball.boostTimer, 0.45)
+                    kickPinballSpin(p, impulse: (newVx >= 0 ? 1 : -1) * 20.0)
                     p.say(L10n.tr("好险!!", en: "Clutch!!", ja: "ギリギリ!!"), 1.0)
                     spawnPinballSparks(at: CGPoint(x: p.cx, y: topY), count: 8, style: .gold)
                     SoundEffectsManager.shared.play(.pinballClutchSave)
                 } else {
                     p.pinball.happyTimer = 0.5
+                    if wasUnrolled {
+                        p.pinball.tuckTimer = 0.08
+                    }
+                    kickPinballSpin(p, impulse: clampedU * 10.0 + pinballPaddleVx * 0.018)
                     spawnPinballSparks(at: CGPoint(x: p.cx, y: topY), count: 4, style: .cyan)
                     SoundEffectsManager.shared.play(.pinballPaddleCatch)
                 }
@@ -1061,12 +1143,18 @@ extension PetWorld {
 
             if isCornerCrit {
                 p.pinball.dizzyTimer = 0.65
+                p.pinball.boostTimer = max(p.pinball.boostTimer, 0.75)
+                p.pinball.cushionTimer = 0
+                pinballHitstopTimer = max(pinballHitstopTimer, 0.025)
+                kickPinballSpin(p, impulse: (p.vx >= 0 ? 1 : -1) * 24.0)
+                spawnPinballSpeedLines(for: p, count: 4, isGold: true)
                 p.say(Bool.random()
                       ? L10n.tr("暴击弹射!", en: "Corner crit!", ja: "コーナー会心!")
                       : L10n.tr("转晕啦!!", en: "Dizzy spin!!", ja: "目が回る!!"), 1.0)
                 spawnPinballSparks(at: contactPt, count: 7, style: .gold)
                 SoundEffectsManager.shared.play(.pinballCornerCrit)
             } else {
+                kickPinballSpin(p, impulse: (p.vx >= 0 ? 1 : -1) * max(8.0, newSpeed / 48.0))
                 spawnPinballSparks(at: contactPt, count: 4, style: .cyan)
                 SoundEffectsManager.shared.play(SoundEffect.pinballBounce(combo: pinballCombo))
             }
@@ -1149,7 +1237,13 @@ extension PetWorld {
                 pinballMaxCombo = max(pinballMaxCombo, pinballCombo)
                 pinballBouncesSinceWave += 1
                 p.pinball.happyTimer = 0.65
-                applyPinballSquish(p, sx: 1.16, sy: 0.88)
+                p.pinball.boostTimer = max(p.pinball.boostTimer, 0.90)
+                p.pinball.cushionTimer = 0
+                p.pinball.dangerTimer = 0
+                pinballHitstopTimer = max(pinballHitstopTimer, 0.025)
+                kickPinballSpin(p, impulse: (p.vx >= 0 ? 1 : -1) * 26.0)
+                spawnPinballSpeedLines(for: p, count: 5, isGold: true)
+                applyPinballSquish(p, sx: 1.18, sy: 0.86)
                 pinballRings.append(PinballRingEffect(
                     center: bumper.center,
                     startRadius: bumper.radius * 0.7,
@@ -1187,6 +1281,11 @@ extension PetWorld {
                 pinballCombo += 1
                 pinballMaxCombo = max(pinballMaxCombo, pinballCombo)
                 p.pinball.happyTimer = 0.55
+                p.pinball.cushionTimer = max(p.pinball.cushionTimer, 0.85)
+                p.pinball.boostTimer = 0
+                p.pinball.dangerTimer = 0
+                p.pinball.spinVelocity *= 0.25
+                p.pinball.rollPhase = 0
                 applyPinballSquish(p, sx: 1.14, sy: 0.88)
                 pinballRings.append(PinballRingEffect(
                     center: bumper.center,
@@ -1226,6 +1325,8 @@ extension PetWorld {
                 }
 
                 p.facing = p.vx >= 0 ? 1 : -1
+                p.pinball.cushionTimer = 0
+                kickPinballSpin(p, impulse: (p.vx >= 0 ? 1 : -1) * max(12.0, boosted / 40.0))
                 pinballBumpers[i].hitDuration = 0.42
                 pinballBumpers[i].hitTimer = 0.42
                 pinballBumpers[i].cooldown = 0.12
@@ -1290,6 +1391,7 @@ extension PetWorld {
                 }
 
                 // Apply collision boost to both pets
+                let highSpeedThreshold = pinballEffectiveMaxSpeed * 0.72
                 for p in [a, b] {
                     let boosted = min(pinballEffectiveMaxSpeed, max(pinballDifficulty.launchSpeed * 0.88, hypot(p.vx, p.vy) * pinballDifficulty.petCollisionBoost))
                     let mag = max(1, hypot(p.vx, p.vy))
@@ -1300,6 +1402,12 @@ extension PetWorld {
                     }
                     p.facing = p.vx >= 0 ? 1 : -1
                     p.pinball.petCollisions += 1
+                    kickPinballSpin(p, impulse: (p.vx >= 0 ? 1 : -1) * max(10.0, boosted / 42.0))
+                    if boosted >= highSpeedThreshold {
+                        p.pinball.boostTimer = max(p.pinball.boostTimer, 0.55)
+                        p.pinball.cushionTimer = 0
+                        spawnPinballSpeedLines(for: p, count: 3, isGold: true)
+                    }
                     applyPinballSquish(p, sx: abs(nx) > abs(ny) ? 0.72 : 1.26, sy: abs(nx) > abs(ny) ? 1.26 : 0.72)
                 }
 
@@ -1341,31 +1449,132 @@ extension PetWorld {
         p.pinball.scaleVelY = 0
     }
 
-    private func updatePinballHotBallAndTrails(_ airborne: [Pet], dt: Double) {
+    private func kickPinballSpin(_ p: Pet, impulse: CGFloat) {
+        p.pinball.spinVelocity = clamp(p.pinball.spinVelocity * 0.35 + impulse, min: -42.0, max: 42.0)
+    }
+
+    private func spawnPinballSpeedLines(for p: Pet, count: Int, isGold: Bool) {
+        let mag = hypot(p.vx, p.vy)
+        guard mag > 1 else { return }
+        let ux = p.vx / mag
+        let uy = p.vy / mag
+        let px = -uy
+        let py = ux
+        for _ in 0..<count {
+            let lateral = CGFloat.random(in: -16...16)
+            let backOffset = CGFloat.random(in: 8...22)
+            let length = CGFloat.random(in: 16...34)
+            let sx = p.cx - ux * backOffset + px * lateral
+            let sy = p.cy - uy * backOffset + py * lateral
+            let ex = sx - ux * length
+            let ey = sy - uy * length
+            let life = Double.random(in: 0.14...0.22)
+            pinballSpeedLines.append(PinballSpeedLine(
+                start: CGPoint(x: sx, y: sy),
+                end: CGPoint(x: ex, y: ey),
+                isGold: isGold,
+                life: life,
+                maxLife: life
+            ))
+        }
+    }
+
+    private func updatePinballHotBallAndTrails(_ airborne: [Pet], dt: Double, arena: CGRect) {
         let hotThreshold = pinballEffectiveMaxSpeed * 0.80
+        let dangerThresholdY = arena.minY + arena.height * 0.30
         for p in airborne {
             let speed = hypot(p.vx, p.vy)
-            p.pinball.isHotBall = speed >= hotThreshold
-            if p.pinball.isHotBall {
-                // Subtle velocity-aligned axial stretch while flying hot
+            let isHot = speed >= hotThreshold
+            let wasParachute = (p.pinball.visualMode == .parachute)
+            let isDanger = (p.y < dangerThresholdY && p.vy < -60 && p.pinball.cushionTimer <= 0)
+
+            if p.pinball.cushionTimer > 0 {
+                p.pinball.visualMode = .parachute
+                p.pinball.parachuteSwayPhase += dt * 7.5
+                p.pinball.spinVelocity *= max(0, 1 - CGFloat(dt) * 8.0)
+                p.pinball.rollPhase = 0
+                if p.pinball.cushionPuffCooldown <= 0 {
+                    p.pinball.cushionPuffCooldown = 0.18
+                    spawnPinballSparks(at: CGPoint(x: p.cx, y: p.cy - 6), count: 2, style: .cloud)
+                }
+            } else if isDanger {
+                p.pinball.visualMode = .danger
+                p.pinball.dangerTimer = max(p.pinball.dangerTimer, 0.15)
+                p.pinball.spinVelocity = 0
+                p.pinball.rollPhase = 0
+                if p.pinball.dangerSweatCooldown <= 0 {
+                    p.pinball.dangerSweatCooldown = 0.26
+                    p.emit(.sweat, count: 1)
+                }
+            } else if p.pinball.tuckTimer > 0 {
+                p.pinball.visualMode = .tucking
+                p.pinball.rollPhase = 0
+            } else if wasParachute {
+                p.pinball.tuckTimer = 0.08
+                p.pinball.visualMode = .tucking
+                p.pinball.rollPhase = 0
+            } else if p.pinball.boostTimer > 0 || isHot {
+                p.pinball.visualMode = .boostBall
+            } else {
+                p.pinball.visualMode = .ball
+            }
+
+            // Discrete 4-phase 90° integer roll driven by angular velocity
+            if p.pinball.visualMode == .ball || p.pinball.visualMode == .boostBall {
+                let dir: CGFloat = p.vx >= 0 ? 1 : -1
+                let mult: CGFloat = p.pinball.visualMode == .boostBall ? 2.5 : 1.0
+                let targetSpin = dir * max(6.0, speed / 40.0) * mult
+                p.pinball.spinVelocity += (targetSpin - p.pinball.spinVelocity) * min(1, CGFloat(dt) * 5.0)
+                p.pinball.spinAngle += Double(p.pinball.spinVelocity) * dt
+                let step = Int(floor(p.pinball.spinAngle / (.pi / 2)))
+                p.pinball.rollPhase = ((step % 4) + 4) % 4
+            }
+
+            p.pinball.isHotBall = (p.pinball.visualMode == .boostBall)
+            if p.pinball.visualMode == .boostBall {
                 if abs(p.vx) > abs(p.vy) * 1.15 {
-                    p.pinball.scaleX = max(p.pinball.scaleX, 1.10)
-                    p.pinball.scaleY = min(p.pinball.scaleY, 0.92)
+                    p.pinball.scaleX = max(p.pinball.scaleX, 1.12)
+                    p.pinball.scaleY = min(p.pinball.scaleY, 0.90)
                 } else if abs(p.vy) > abs(p.vx) * 1.15 {
-                    p.pinball.scaleX = min(p.pinball.scaleX, 0.92)
-                    p.pinball.scaleY = max(p.pinball.scaleY, 1.10)
+                    p.pinball.scaleX = min(p.pinball.scaleX, 0.90)
+                    p.pinball.scaleY = max(p.pinball.scaleY, 1.12)
                 }
                 p.pinball.trailSampleTimer -= dt
                 if p.pinball.trailSampleTimer <= 0 {
-                    p.pinball.trailSampleTimer = 0.035
+                    p.pinball.trailSampleTimer = 0.028
+                    p.pinball.trailTintToggle.toggle()
+                    let tint: PinballTrailTint = p.pinball.trailTintToggle ? .gold : .coral
                     p.pinball.trail.append(PetPinballTrailSample(
                         center: CGPoint(x: p.cx, y: p.cy),
                         scaleX: p.pinball.scaleX,
                         scaleY: p.pinball.scaleY,
-                        age: 0
+                        age: 0,
+                        rollPhase: p.pinball.rollPhase,
+                        mode: .boostBall,
+                        tint: tint
                     ))
-                    if p.pinball.trail.count > 3 {
-                        p.pinball.trail.removeFirst(p.pinball.trail.count - 3)
+                    if p.pinball.trail.count > 4 {
+                        p.pinball.trail.removeFirst(p.pinball.trail.count - 4)
+                    }
+                    if p.pinball.boostTimer > 0 {
+                        spawnPinballSpeedLines(for: p, count: 1, isGold: p.pinball.trailTintToggle)
+                    }
+                }
+            } else if p.pinball.visualMode == .parachute {
+                p.pinball.trailSampleTimer -= dt
+                if p.pinball.trailSampleTimer <= 0 {
+                    p.pinball.trailSampleTimer = 0.055
+                    p.pinball.trail.append(PetPinballTrailSample(
+                        center: CGPoint(x: p.cx, y: p.cy),
+                        scaleX: p.pinball.scaleX,
+                        scaleY: p.pinball.scaleY,
+                        age: 0,
+                        rollPhase: 0,
+                        mode: .parachute,
+                        tint: .cyan
+                    ))
+                    if p.pinball.trail.count > 2 {
+                        p.pinball.trail.removeFirst(p.pinball.trail.count - 2)
                     }
                 }
             }

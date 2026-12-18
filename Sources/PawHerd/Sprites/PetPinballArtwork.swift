@@ -342,4 +342,309 @@ enum PetPinballArtwork {
 
         NSGraphicsContext.restoreGraphicsState()
     }
+
+    // MARK: - Featured Tucked Dango Ball, 90° Integer Roll, Parachute Pose & Visual Tints
+
+    static func rimColor(for mode: PinballVisualMode) -> NSColor? {
+        switch mode {
+        case .none:
+            return nil
+        case .tucking, .ball:
+            return .white
+        case .boostBall:
+            return hex("FBBF24")
+        case .parachute:
+            return hex("7DD3FC")
+        case .danger:
+            return hex("FB7185")
+        }
+    }
+
+    static func trailTintColor(for tint: PinballTrailTint) -> NSColor? {
+        switch tint {
+        case .none:
+            return nil
+        case .gold:
+            return hex("FBBF24")
+        case .coral:
+            return hex("FB7185")
+        case .cyan:
+            return hex("7DD3FC")
+        }
+    }
+
+    static func featuredBallCanvasSize(for standing: [String]) -> Int {
+        let srcH = standing.count
+        guard srcH > 0 else { return 25 }
+        var top = srcH, bottom = -1
+        for (r, row) in standing.enumerated() where row.contains(where: { $0 != "." }) {
+            if r < top { top = r }
+            if r > bottom { bottom = r }
+        }
+        guard bottom >= top else { return 25 }
+        let opaqueH = bottom - top + 1
+        let radius = max(8, min(13, Int((Double(opaqueH) * 0.31).rounded())))
+        let featureReach = max(4, min(7, radius / 2 + 1))
+        let half = radius + featureReach + 2
+        return half * 2 + 1
+    }
+
+    static let parachutePadX = 5
+    static let parachutePadTop = 3
+
+    /// Generates a compact round pixel dango ball that preserves upper silhouette signature features
+    /// (claws, rainbow crown, cloud cowlick, cat ears, etc.) hugged onto the ball rim.
+    static func makeFeaturedTuckedBall(
+        from standing: [String],
+        eyeBackground: Character,
+        dizzy: Bool
+    ) -> [String] {
+        let src = standing.map(Array.init)
+        let srcH = src.count
+        guard srcH > 0, let srcW = src.first?.count, srcW > 0 else { return standing }
+
+        var top = srcH, bottom = -1, left = srcW, right = -1
+        for r in 0..<srcH {
+            for c in 0..<srcW where src[r][c] != "." {
+                if r < top { top = r }
+                if r > bottom { bottom = r }
+                if c < left { left = c }
+                if c > right { right = c }
+            }
+        }
+        guard bottom >= top, right >= left else { return standing }
+
+        let opaqueH = bottom - top + 1
+        let radius = max(8, min(13, Int((Double(opaqueH) * 0.31).rounded())))
+        let featureReach = max(4, min(7, radius / 2 + 1))
+        let featurePull = max(3, radius / 3)
+        let half = radius + featureReach + 2
+        let size = half * 2 + 1
+
+        let cx = Double(left + right) * 0.5
+        let cy = Double(top + bottom) * 0.5
+
+        var grid = Array(repeating: Array(repeating: Character("."), count: size), count: size)
+        var coreMask = Array(repeating: Array(repeating: false, count: size), count: size)
+
+        // Pass 1: Core round dango ball sampled from the center of the pet silhouette.
+        let coreLimit = Double(radius) + 0.15
+        for tr in 0..<size {
+            let dy = Double(tr - half)
+            for tc in 0..<size {
+                let dx = Double(tc - half)
+                let dist = hypot(dx, dy)
+                guard dist <= coreLimit else { continue }
+                coreMask[tr][tc] = true
+                let sr = max(0, min(srcH - 1, Int((cy + dy * 0.92).rounded())))
+                let sc = max(0, min(srcW - 1, Int((cx + dx * 0.92).rounded())))
+                var ch = src[sr][sc]
+                if ch == "." || ch == "K" {
+                    let inR = max(0, min(srcH - 1, Int((cy + dy * 0.65).rounded())))
+                    let inC = max(0, min(srcW - 1, Int((cx + dx * 0.65).rounded())))
+                    let inward = src[inR][inC]
+                    ch = (inward != "." && inward != "K") ? inward : eyeBackground
+                }
+                grid[tr][tc] = ch
+            }
+        }
+
+        // Pass 2: Hug signature upper silhouette features (ears, claws, crown, cowlick) onto ball rim.
+        let featureBottom = max(top, min(bottom, Int(cy - Double(radius) * 0.25)))
+        let maxFeatureDist = Double(radius + featureReach)
+        let protectedCoreChars: Set<Character> = ["E", "m", "W", "P"]
+        for sr in top..<featureBottom {
+            for sc in left...right {
+                let ch = src[sr][sc]
+                guard ch != ".", ch != "K" else { continue }
+                let odx = (Double(sc) - cx) * 0.74
+                let ody = (Double(sr) - cy) * 0.72 + Double(featurePull) * 0.38
+                guard ody < 2.0, hypot(odx, ody) <= maxFeatureDist else { continue }
+                let tr = half + Int(ody.rounded())
+                let tc = half + Int(odx.rounded())
+                guard tr > 0, tr < size - 1, tc > 0, tc < size - 1 else { continue }
+                if coreMask[tr][tc] && protectedCoreChars.contains(grid[tr][tc]) {
+                    continue
+                }
+                grid[tr][tc] = ch
+            }
+        }
+
+        // Pass 3: Remove 1px orphan specks outside core.
+        let beforeClean = grid
+        for r in 1..<(size - 1) {
+            for c in 1..<(size - 1) where beforeClean[r][c] != "." && !coreMask[r][c] {
+                var neighbors = 0
+                if beforeClean[r - 1][c] != "." { neighbors += 1 }
+                if beforeClean[r + 1][c] != "." { neighbors += 1 }
+                if beforeClean[r][c - 1] != "." { neighbors += 1 }
+                if beforeClean[r][c + 1] != "." { neighbors += 1 }
+                if neighbors <= 1 {
+                    grid[r][c] = "."
+                }
+            }
+        }
+
+        // Pass 4: Crisp 1px dark inner outline ("K") around the opaque ball + features.
+        let beforeOutline = grid
+        for r in 0..<size {
+            for c in 0..<size where beforeOutline[r][c] == "." {
+                let hasOpaqueNeighbor =
+                    (r > 0 && beforeOutline[r - 1][c] != ".") ||
+                    (r + 1 < size && beforeOutline[r + 1][c] != ".") ||
+                    (c > 0 && beforeOutline[r][c - 1] != ".") ||
+                    (c + 1 < size && beforeOutline[r][c + 1] != ".")
+                if hasOpaqueNeighbor {
+                    grid[r][c] = "K"
+                }
+            }
+        }
+
+        // Pass 5: Optional >_< dizzy eyes for Star Boost / Overdrive.
+        if dizzy {
+            applyDizzyEyes(to: &grid, eyeBackground: eyeBackground, center: half, radius: radius)
+        }
+
+        return grid.map { String($0) }
+    }
+
+    private static func applyDizzyEyes(
+        to grid: inout [[Character]],
+        eyeBackground: Character,
+        center: Int,
+        radius: Int
+    ) {
+        let size = grid.count
+        var eyeCols: [Int] = []
+        var eyeRows: [Int] = []
+        for r in 0..<size {
+            for c in 0..<size where grid[r][c] == "E" {
+                eyeRows.append(r)
+                eyeCols.append(c)
+                grid[r][c] = eyeBackground
+            }
+        }
+        for (er, ec) in zip(eyeRows, eyeCols) {
+            for dr in -1...1 {
+                for dc in -1...1 {
+                    let nr = er + dr
+                    let nc = ec + dc
+                    if (0..<size).contains(nr), (0..<size).contains(nc), grid[nr][nc] == "W" {
+                        grid[nr][nc] = eyeBackground
+                    }
+                }
+            }
+        }
+
+        let eyeY = eyeRows.isEmpty ? center : (eyeRows.reduce(0, +) / eyeRows.count)
+        let sep = max(3, min(5, radius / 2))
+        let leftX = center - sep
+        let rightX = center + sep
+
+        let leftPixels = [(eyeY - 1, leftX - 1), (eyeY, leftX), (eyeY + 1, leftX - 1)]
+        let rightPixels = [(eyeY - 1, rightX + 1), (eyeY, rightX), (eyeY + 1, rightX + 1)]
+        for (r, c) in leftPixels + rightPixels {
+            if (1..<(size - 1)).contains(r), (1..<(size - 1)).contains(c),
+               grid[r][c] != ".", grid[r][c] != "K" {
+                grid[r][c] = "E"
+            }
+        }
+    }
+
+    /// Exact 90° clockwise integer pixel rotation (0, 1, 2, 3 steps) with zero anti-aliasing blur.
+    static func rotate90(_ rows: [String], steps: Int) -> [String] {
+        let s = ((steps % 4) + 4) % 4
+        guard s != 0, !rows.isEmpty else { return rows }
+        let grid = rows.map(Array.init)
+        let h = grid.count
+        guard let w = grid.first?.count, w > 0 else { return rows }
+
+        switch s {
+        case 1:
+            var out = Array(repeating: Array(repeating: Character("."), count: h), count: w)
+            for r in 0..<h {
+                for c in 0..<w {
+                    out[c][h - 1 - r] = grid[r][c]
+                }
+            }
+            return out.map { String($0) }
+        case 2:
+            return grid.reversed().map { String($0.reversed()) }
+        default:
+            var out = Array(repeating: Array(repeating: Character("."), count: h), count: w)
+            for r in 0..<h {
+                for c in 0..<w {
+                    out[w - 1 - c][r] = grid[r][c]
+                }
+            }
+            return out.map { String($0) }
+        }
+    }
+
+    /// Generates an open-armed parachute float pose for the Cloud Cushion slowdown state.
+    static func makeParachutePose(
+        withoutArms: [String],
+        standing: [String],
+        limbFill: Character,
+        armRow: Int
+    ) -> [String] {
+        let baseRows = withoutArms.isEmpty ? standing : withoutArms
+        let src = baseRows.map(Array.init)
+        let h = src.count
+        guard h > 0, let w = src.first?.count, w > 0 else { return standing }
+
+        let padX = parachutePadX
+        let padTop = parachutePadTop
+        let outW = w + padX * 2
+        let outH = h + padTop
+        var grid = Array(repeating: Array(repeating: Character("."), count: outW), count: outH)
+
+        for r in 0..<h {
+            for c in 0..<w {
+                grid[r + padTop][c + padX] = src[r][c]
+            }
+        }
+
+        let shoulderR = max(padTop + 2, min(outH - 4, armRow + padTop))
+        var leftEdge = outW / 2
+        var rightEdge = outW / 2
+        for dr in -2...2 {
+            let rr = max(0, min(outH - 1, shoulderR + dr))
+            if let first = grid[rr].firstIndex(where: { $0 != "." }), first < leftEdge {
+                leftEdge = first
+            }
+            if let last = grid[rr].lastIndex(where: { $0 != "." }), last > rightEdge {
+                rightEdge = last
+            }
+        }
+
+        let armReach = 5
+        for step in 0..<armReach {
+            let lift = (step + 1) / 2
+            let lc = leftEdge - step
+            let rc = rightEdge + step
+            let ar = shoulderR - lift
+            for (r, c) in [(ar, lc), (ar + 1, lc), (ar, rc), (ar + 1, rc)] {
+                if (1..<(outH - 1)).contains(r), (1..<(outW - 1)).contains(c) {
+                    grid[r][c] = limbFill
+                }
+            }
+        }
+
+        let snapshot = grid
+        for r in 0..<outH {
+            for c in 0..<outW where snapshot[r][c] == "." {
+                let adj =
+                    (r > 0 && snapshot[r - 1][c] != ".") ||
+                    (r + 1 < outH && snapshot[r + 1][c] != ".") ||
+                    (c > 0 && snapshot[r][c - 1] != ".") ||
+                    (c + 1 < outW && snapshot[r][c + 1] != ".")
+                if adj {
+                    grid[r][c] = "K"
+                }
+            }
+        }
+
+        return grid.map { String($0) }
+    }
 }

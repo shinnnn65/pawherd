@@ -47,11 +47,30 @@ struct PetPinballBounceSample: Equatable {
     let pos: CGPoint
 }
 
+enum PinballVisualMode: Int, Hashable {
+    case none
+    case tucking
+    case ball
+    case boostBall
+    case parachute
+    case danger
+}
+
+enum PinballTrailTint: Int, Hashable {
+    case none
+    case gold
+    case coral
+    case cyan
+}
+
 struct PetPinballTrailSample: Equatable {
     let center: CGPoint
     let scaleX: CGFloat
     let scaleY: CGFloat
     var age: Double
+    var rollPhase: Int = 0
+    var mode: PinballVisualMode = .ball
+    var tint: PinballTrailTint = .none
 }
 
 enum PetPinballPetPhase: Equatable {
@@ -66,10 +85,22 @@ enum PetPinballPetPhase: Equatable {
 struct PetPinballState {
     var sessionID: Int = 0
     var phase: PetPinballPetPhase = .none
+    var visualMode: PinballVisualMode = .none
     var scaleX: CGFloat = 1
     var scaleY: CGFloat = 1
     var scaleVelX: CGFloat = 0
     var scaleVelY: CGFloat = 0
+    var spinAngle: Double = 0
+    var spinVelocity: Double = 0
+    var rollPhase: Int = 0
+    var tuckTimer: Double = 0
+    var boostTimer: Double = 0
+    var cushionTimer: Double = 0
+    var dangerTimer: Double = 0
+    var parachuteSwayPhase: Double = 0
+    var trailTintToggle: Bool = false
+    var dangerSweatCooldown: Double = 0
+    var cushionPuffCooldown: Double = 0
     var airborneSeconds: Double = 0
     var windowHits: Int = 0
     var petCollisions: Int = 0
@@ -86,10 +117,22 @@ struct PetPinballState {
     mutating func reset() {
         sessionID = 0
         phase = .none
+        visualMode = .none
         scaleX = 1
         scaleY = 1
         scaleVelX = 0
         scaleVelY = 0
+        spinAngle = 0
+        spinVelocity = 0
+        rollPhase = 0
+        tuckTimer = 0
+        boostTimer = 0
+        cushionTimer = 0
+        dangerTimer = 0
+        parachuteSwayPhase = 0
+        trailTintToggle = false
+        dangerSweatCooldown = 0
+        cushionPuffCooldown = 0
         airborneSeconds = 0
         windowHits = 0
         petCollisions = 0

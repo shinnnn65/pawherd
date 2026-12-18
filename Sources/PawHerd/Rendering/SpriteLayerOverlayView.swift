@@ -614,6 +614,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             key: snapshot.spriteKey,
             rows: snapshot.makeRows(),
             palette: snapshot.sprite.palette,
+            outlineColor: snapshot.pinballOutlineColor,
             override: colorOverride
         ) {
             let dest = CGRect(
@@ -1311,11 +1312,12 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
     private func appendPinballTrails(_ snap: PetPinballRenderSnapshot, scale: CGFloat) {
         for ghost in snap.trails {
             let s = ghost.petSnapshot
-            let colorOverride = s.cursorColor.map { c in { (ch: Character) -> NSColor? in ch == "C" ? c : nil } }
+            let colorOverride: (Character) -> NSColor? = { $0 == "_" ? s.cursorColor : nil }
             guard let sprite = petCache.sprite(
                 key: s.spriteKey,
                 rows: s.makeRows(),
                 palette: s.sprite.palette,
+                outlineColor: s.pinballOutlineColor,
                 override: colorOverride
             ) else { continue }
             let w = sprite.size.width * s.px * ghost.scaleX
@@ -1326,6 +1328,17 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
                 width: w,
                 height: h
             )
+            if let tintColor = ghost.tintColor {
+                itemsScratch.append(LayerItem(
+                    frame: dest.insetBy(dx: 3, dy: 3),
+                    image: nil,
+                    fillColor: tintColor.cgColor,
+                    cornerRadius: min(w, h) * 0.35,
+                    opacity: ghost.opacity * 0.42,
+                    nearest: true,
+                    contentsScale: 1
+                ))
+            }
             itemsScratch.append(LayerItem(
                 frame: dest,
                 image: sprite.image,
@@ -1356,6 +1369,27 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
                 nearest: true,
                 contentsScale: 1
             ))
+        }
+
+        // Pixel speed lines during overdrive / boost
+        for line in snap.speedLines {
+            let alpha = Float(min(1, max(0, line.life / max(0.01, line.maxLife))))
+            let color = (line.isGold ? hex("FDE047") : hex("FB7185")).cgColor
+            let steps = 5
+            for step in 0..<steps {
+                let t = CGFloat(step) / CGFloat(max(1, steps - 1))
+                let lx = (line.start.x + (line.end.x - line.start.x) * t).rounded() - screenOrigin.x
+                let ly = (line.start.y + (line.end.y - line.start.y) * t).rounded() - screenOrigin.y
+                itemsScratch.append(LayerItem(
+                    frame: CGRect(x: lx - 1, y: ly - 1, width: 3, height: 3),
+                    image: nil,
+                    fillColor: color,
+                    cornerRadius: 0,
+                    opacity: alpha,
+                    nearest: true,
+                    contentsScale: 1
+                ))
+            }
         }
 
         // Empty-desktop floating bumpers & pass-through props
@@ -1417,6 +1451,21 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
                     contentsScale: 1
                 ))
             }
+        }
+
+        // Danger-drop floor landing reticles
+        for target in snap.dangerTargets {
+            let halfW = max(10, 26 - target.progress * 14)
+            let pulse = Float(0.65 + 0.35 * abs(sin(world.t * 16)))
+            let red = hex("FB7185").cgColor
+            let bright = hex("FECDD3").cgColor
+            let lx = (target.x - halfW).rounded() - screenOrigin.x
+            let rx = (target.x + halfW - 3).rounded() - screenOrigin.x
+            let fy = target.floorY - screenOrigin.y
+            itemsScratch.append(LayerItem(frame: CGRect(x: lx, y: fy, width: (halfW * 2).rounded(), height: 3), image: nil, fillColor: red, cornerRadius: 0, opacity: pulse, nearest: true, contentsScale: 1))
+            itemsScratch.append(LayerItem(frame: CGRect(x: lx, y: fy, width: 3, height: 8), image: nil, fillColor: red, cornerRadius: 0, opacity: pulse, nearest: true, contentsScale: 1))
+            itemsScratch.append(LayerItem(frame: CGRect(x: rx, y: fy, width: 3, height: 8), image: nil, fillColor: red, cornerRadius: 0, opacity: pulse, nearest: true, contentsScale: 1))
+            itemsScratch.append(LayerItem(frame: CGRect(x: (target.x - 3).rounded() - screenOrigin.x, y: fy + 1, width: 6, height: 3), image: nil, fillColor: bright, cornerRadius: 0, opacity: pulse, nearest: true, contentsScale: 1))
         }
 
         // Trampoline paddle

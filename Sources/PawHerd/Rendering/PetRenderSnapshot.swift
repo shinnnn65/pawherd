@@ -59,6 +59,8 @@ struct PetSpriteKey: Hashable {
     let sitting: Bool
     let eyesClosed: Bool
     let cursorDimmed: Bool
+    let pinballMode: PinballVisualMode
+    let pinballRollPhase: Int
 }
 
 /// Shared visual state snapshot for a desktop pet across all three overlay backends
@@ -84,11 +86,116 @@ struct PetRenderSnapshot {
     let badgeLayout: PixelGeneSynthesizer.FloatingBadgeLayout?
     let snowballHitFlashOpacity: CGFloat
     let visibleClipRect: CGRect?
+    let pinballMode: PinballVisualMode
+    let pinballRollPhase: Int
     let spriteKey: PetSpriteKey
     let atlasKey: MetalEngine.AtlasPetKey
 
     var cursorColor: NSColor? {
         cursorDimmed ? sprite.dimmedCursorColor : nil
+    }
+
+    var pinballOutlineColor: NSColor? {
+        PetPinballArtwork.rimColor(for: pinballMode)
+    }
+
+    func withPinballTrail(mode: PinballVisualMode, rollPhase: Int) -> PetRenderSnapshot {
+        let phase = (mode == .ball || mode == .boostBall) ? ((rollPhase % 4) + 4) % 4 : 0
+        let nextKey = PetSpriteKey(
+            gaze: spriteKey.gaze,
+            expression: spriteKey.expression,
+            weather: spriteKey.weather,
+            petID: spriteKey.petID,
+            hunger: spriteKey.hunger,
+            surface: spriteKey.surface,
+            facingPositive: spriteKey.facingPositive,
+            isHeldPose: spriteKey.isHeldPose,
+            frame: spriteKey.frame,
+            resting: spriteKey.resting,
+            sitting: spriteKey.sitting,
+            eyesClosed: spriteKey.eyesClosed,
+            cursorDimmed: spriteKey.cursorDimmed,
+            pinballMode: mode,
+            pinballRollPhase: phase
+        )
+        return PetRenderSnapshot(
+            weatherPose: weatherPose,
+            sprite: sprite,
+            variant: variant,
+            surface: surface,
+            facing: facing,
+            motionFrame: motionFrame,
+            heldFrame: heldFrame,
+            eyesClosed: eyesClosed,
+            cursorDimmed: cursorDimmed,
+            isSittingSleep: isSittingSleep,
+            usesRestFrame: usesRestFrame,
+            restScale: restScale,
+            drawOrigin: drawOrigin,
+            scaleX: scaleX,
+            scaleY: scaleY,
+            px: px,
+            crownOrigin: nil,
+            badgeLayout: nil,
+            snowballHitFlashOpacity: 0,
+            visibleClipRect: nil,
+            pinballMode: mode,
+            pinballRollPhase: phase,
+            spriteKey: nextKey,
+            atlasKey: .desktopPet(nextKey)
+        )
+    }
+
+    private init(
+        weatherPose: WeatherPose?,
+        sprite: Sprite,
+        variant: SpriteVariant,
+        surface: BorderSurface,
+        facing: CGFloat,
+        motionFrame: Int?,
+        heldFrame: Int?,
+        eyesClosed: Bool,
+        cursorDimmed: Bool,
+        isSittingSleep: Bool,
+        usesRestFrame: Bool,
+        restScale: CGFloat,
+        drawOrigin: CGPoint,
+        scaleX: CGFloat,
+        scaleY: CGFloat,
+        px: CGFloat,
+        crownOrigin: CGPoint?,
+        badgeLayout: PixelGeneSynthesizer.FloatingBadgeLayout?,
+        snowballHitFlashOpacity: CGFloat,
+        visibleClipRect: CGRect?,
+        pinballMode: PinballVisualMode,
+        pinballRollPhase: Int,
+        spriteKey: PetSpriteKey,
+        atlasKey: MetalEngine.AtlasPetKey
+    ) {
+        self.weatherPose = weatherPose
+        self.sprite = sprite
+        self.variant = variant
+        self.surface = surface
+        self.facing = facing
+        self.motionFrame = motionFrame
+        self.heldFrame = heldFrame
+        self.eyesClosed = eyesClosed
+        self.cursorDimmed = cursorDimmed
+        self.isSittingSleep = isSittingSleep
+        self.usesRestFrame = usesRestFrame
+        self.restScale = restScale
+        self.drawOrigin = drawOrigin
+        self.scaleX = scaleX
+        self.scaleY = scaleY
+        self.px = px
+        self.crownOrigin = crownOrigin
+        self.badgeLayout = badgeLayout
+        self.snowballHitFlashOpacity = snowballHitFlashOpacity
+        self.visibleClipRect = visibleClipRect
+        self.pinballMode = pinballMode
+        self.pinballRollPhase = pinballRollPhase
+        self.spriteKey = spriteKey
+        self.atlasKey = atlasKey
     }
 
     init(pet p: Pet, world: PetWorld, scale: CGFloat, quantizeSleepBreath: Bool = true) {
@@ -148,18 +255,38 @@ struct PetRenderSnapshot {
         let inPinballAir = world.isPetPinballActive
             && p.pinball.sessionID == world.pinballSessionID
             && p.pinball.phase == .airborne
-        let pinballSX: CGFloat = inPinballAir ? p.pinball.scaleX : 1
-        let pinballSY: CGFloat = inPinballAir ? p.pinball.scaleY : 1
+        let pinballMode: PinballVisualMode = inPinballAir ? p.pinball.visualMode : .none
+        let pinballRollPhase: Int = (pinballMode == .ball || pinballMode == .boostBall) ? ((p.pinball.rollPhase % 4) + 4) % 4 : 0
+        let tuckFactor: CGFloat = pinballMode == .tucking ? 0.88 : 1.0
+        let pinballSX: CGFloat = inPinballAir ? p.pinball.scaleX * tuckFactor : 1
+        let pinballSY: CGFloat = inPinballAir ? p.pinball.scaleY * tuckFactor : 1
         let scaleX = p.w / p.spriteW * (1 + (motion?.squish ?? 0) * 0.42) * pinballSX
-        let inset = motion == nil ? 0 : CGFloat(v.weatherInset + v.height / 4) * p.px
-        let originX = inPinballAir
-            ? (p.cx - p.spriteW * scaleX / 2)
-            : (p.cx - (p.spriteW / 2 + inset) * scaleX)
         let scaleY = p.h / p.spriteH * restScale * pinballSY
+        let inset = motion == nil ? 0 : CGFloat(v.weatherInset + v.height / 4) * p.px
+        let pinballCanvasW: CGFloat
+        let pinballCanvasH: CGFloat
+        switch pinballMode {
+        case .ball, .boostBall:
+            let sz = CGFloat(PetPinballArtwork.featuredBallCanvasSize(for: v.standing)) * p.px
+            pinballCanvasW = sz
+            pinballCanvasH = sz
+        case .parachute:
+            pinballCanvasW = CGFloat(v.width + PetPinballArtwork.parachutePadX * 2) * p.px
+            pinballCanvasH = CGFloat(v.height + PetPinballArtwork.parachutePadTop) * p.px
+        case .none, .tucking, .danger:
+            pinballCanvasW = p.spriteW
+            pinballCanvasH = p.spriteH
+        }
+        let parachuteSway: CGFloat = pinballMode == .parachute ? CGFloat(sin(p.pinball.parachuteSwayPhase) * 4.0) : 0
+        let parachuteBob: CGFloat = pinballMode == .parachute ? CGFloat(cos(p.pinball.parachuteSwayPhase * 2) * 1.8) : 0
+        let dangerJitter: CGFloat = pinballMode == .danger ? CGFloat(sin(world.t * 58) * 2.4) : 0
+        let originX = inPinballAir
+            ? (p.cx - pinballCanvasW * scaleX / 2 + parachuteSway + dangerJitter)
+            : (p.cx - (p.spriteW / 2 + inset) * scaleX)
         let ceilingLift: CGFloat = (surface == .ceiling && heldFrame == nil) ? CGFloat(v.ceilingGripRow) * p.px * scaleY : 0
         let safeScale = max(1, scale)
         let baseDrawY = inPinballAir
-            ? (p.cy - p.spriteH * scaleY / 2)
+            ? (p.cy - pinballCanvasH * scaleY / 2 + parachuteBob)
             : (p.y + ceilingLift + (motion?.bob ?? 0) * p.px)
         let drawX = ((originX + tickleShake) * safeScale).rounded() / safeScale
         let drawY = (baseDrawY * safeScale).rounded() / safeScale
@@ -184,14 +311,16 @@ struct PetRenderSnapshot {
             && p.hideSeek.phase != .none
             && p.hideSeek.phase != .caught
             && p.hideSeek.phase != .escaped
-        self.crownOrigin = (!hideConcealed && p.stage >= 3 && surface == .floor)
+        self.crownOrigin = (!hideConcealed && !inPinballAir && p.stage >= 3 && surface == .floor)
             ? CGPoint(x: p.cx - 2.5 * p.px * 0.6, y: p.y + p.h * restScale + 2)
             : nil
-        self.badgeLayout = hideConcealed ? nil : PixelGeneSynthesizer.floatingBadgeLayout(for: p, restScale: restScale, time: world.t)
+        self.badgeLayout = (hideConcealed || inPinballAir) ? nil : PixelGeneSynthesizer.floatingBadgeLayout(for: p, restScale: restScale, time: world.t)
         self.snowballHitFlashOpacity = min(1, max(0, CGFloat(p.weather.snowballHitTimer / PetWeatherState.hitDuration)))
         self.visibleClipRect = (world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID)
             ? p.hideSeek.visibleClipRect
             : nil
+        self.pinballMode = pinballMode
+        self.pinballRollPhase = pinballRollPhase
         var gaze = p.gaze.offset
         if eyesClosed || !expression.tracksGaze { gaze = EyeOffset() }
         // Weather artwork is mirrored after the face is drawn.
@@ -209,12 +338,26 @@ struct PetRenderSnapshot {
             resting: usesRestFrame,
             sitting: isSittingSleep,
             eyesClosed: eyesClosed,
-            cursorDimmed: cursorDimmed
+            cursorDimmed: cursorDimmed,
+            pinballMode: pinballMode,
+            pinballRollPhase: pinballRollPhase
         )
         self.atlasKey = .desktopPet(spriteKey)
     }
 
     func makeRows() -> [String] {
+        switch pinballMode {
+        case .ball:
+            let base = PetPinballArtwork.makeFeaturedTuckedBall(from: variant.standing, eyeBackground: variant.eyeBackground, dizzy: false)
+            return PetPinballArtwork.rotate90(base, steps: pinballRollPhase)
+        case .boostBall:
+            let base = PetPinballArtwork.makeFeaturedTuckedBall(from: variant.standing, eyeBackground: variant.eyeBackground, dizzy: true)
+            return PetPinballArtwork.rotate90(base, steps: pinballRollPhase)
+        case .parachute:
+            return PetPinballArtwork.makeParachutePose(withoutArms: variant.withoutArms, standing: variant.standing, limbFill: variant.limbFill, armRow: variant.armRow)
+        case .none, .tucking, .danger:
+            break
+        }
         let expression = spriteKey.expression
         func posed(_ closed: Bool) -> [String] {
             if let motion = weatherPose { return variant.weatherRows(motion, closed) }
