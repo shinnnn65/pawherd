@@ -195,6 +195,8 @@ enum L10n {
     static var radialExitHideAndSeek: String { tr("退出捉迷藏", en: "Exit Hide & Seek", ja: "かくれんぼ終了") }
     static var radialPetPinball: String { tr("团子弹珠台", en: "Pet Pinball", ja: "ペットピンボール") }
     static var radialExitPetPinball: String { tr("退出弹珠台", en: "Exit Pinball", ja: "ピンボール終了") }
+    static var radialSlingshotDefense: String { tr("弹弓守卫", en: "Slingshot Defense", ja: "パチンコ防衛") }
+    static var radialExitSlingshotDefense: String { tr("退出弹弓守卫", en: "Exit Slingshot", ja: "パチンコ終了") }
     static var radialPinballModes: String { tr("选择模式", en: "Pick Mode", ja: "モード選択") }
     static var radialPinballAllHands: String { tr("全员护航", en: "All-Hands", ja: "全員キープ") }
     static var radialPinballLastPaw: String { tr("最后团子", en: "Last Paw", ja: "最後の1匹") }
@@ -212,6 +214,7 @@ enum L10n {
     static var exitLaserButton: String { tr("退出激光笔", en: "Exit Laser", ja: "レーザー終了") }
     static var exitHideAndSeekButton: String { tr("退出捉迷藏", en: "Exit Game", ja: "ゲーム終了") }
     static var exitPetPinballButton: String { tr("退出弹珠台", en: "Exit Pinball", ja: "ピンボール終了") }
+    static var exitSlingshotDefenseButton: String { tr("退出弹弓守卫", en: "Exit Slingshot", ja: "パチンコ終了") }
 
     static var nestDropHint: String {
         tr("🏠 松手送回宠物空间休息（不关软件）",

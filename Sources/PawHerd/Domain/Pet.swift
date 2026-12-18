@@ -212,6 +212,7 @@ final class Pet {
     var laser = PetLaserState()
     var hideSeek = PetHideAndSeekState()
     var pinball = PetPinballState()
+    var slingshot = PetSlingshotState()
     // 左键戳一戳专属反应状态
     var pokeComboCount = 0
     var lastPokeTime: Double = -10

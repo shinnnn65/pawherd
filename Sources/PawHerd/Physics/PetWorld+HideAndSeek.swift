@@ -8,6 +8,7 @@ extension PetWorld {
         if isLaserActive { stopLaserPointer() }
         if isHideAndSeekActive { stopHideAndSeek() }
         if isPetPinballActive { stopPetPinball() }
+        if isSlingshotDefenseActive { stopSlingshotDefense() }
     }
 
     func toggleHideAndSeek(difficultyOverride: HideAndSeekDifficulty? = nil) {
@@ -21,6 +22,7 @@ extension PetWorld {
     func startHideAndSeek(difficultyOverride: HideAndSeekDifficulty? = nil) {
         if isLaserActive { stopLaserPointer() }
         if isPetPinballActive { stopPetPinball() }
+        if isSlingshotDefenseActive { stopSlingshotDefense() }
 
         if activePets.isEmpty && !pets.isEmpty {
             let cap = maxDesktopPets ?? pets.count

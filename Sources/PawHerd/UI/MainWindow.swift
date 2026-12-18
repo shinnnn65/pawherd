@@ -41,6 +41,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var onEncounterSettingsChanged: (() -> Void)?
     var onStartHideAndSeek: (() -> Void)?
     var onStartPetPinball: ((PetPinballMode) -> Void)?
+    var onStartSlingshotDefense: (() -> Void)?
 
     init(world: PetWorld,
          rosterStore: PetRosterStore? = nil,
@@ -188,6 +189,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         games.onStartPetPinball = { [weak self] mode in
             self?.onStartPetPinball?(mode)
+        }
+        games.onStartSlingshotDefense = { [weak self] in
+            self?.onStartSlingshotDefense?()
         }
     }
 

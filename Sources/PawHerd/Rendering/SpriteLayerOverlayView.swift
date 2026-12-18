@@ -23,6 +23,17 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case hideBorderSegment(BorderSurface, HidePatchStyle, Int, Int, Int, Bool, Bool, Bool)
         case pinballBumper(PinballBumperKind, Bool)
         case pinballTelegraphArrow
+        case slingshotFrame(Int)
+        case slingshotMonster(SlingshotMonsterKind, Int, Int, Bool, Bool, SlingshotTheme)
+        case slingshotDebris(Int, SlingshotTheme)
+        case slingshotMiniProjectile(SlingshotTheme)
+        case slingshotWarning
+        case slingshotLaunchPuff(Int)
+        case slingshotPopRing(SlingshotTheme)
+        case slingshotShockwave(Int)
+        case slingshotDizzyStar
+        case slingshotDustPuff
+        case slingshotSnack(Bool)
     }
 
     private enum TextImageKey: Hashable {
@@ -36,6 +47,9 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case pinballHud(String, String, Bool, Bool, Int)
         case pinballPaddle(Int, Int, Bool)
         case pinballSummary(String, String, String, String, String, Int, Int, Int)
+        case slingshotHud(String, String, Bool, Bool, Bool, Int)
+        case slingshotSummary(String, String, String, String, Int, Int, Int)
+        case slingshotFloatingText(String, String)
     }
 
     private struct CachedTextImage {
@@ -152,7 +166,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with e: NSEvent) {
-        world.handleMouseDown(globalPt: NSEvent.mouseLocation)
+        world.handleMouseDown(globalPt: NSEvent.mouseLocation, modifiers: e.modifierFlags)
     }
 
     override func mouseDragged(with e: NSEvent) {
@@ -263,11 +277,15 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             }
         }
 
-        // 1. Mini Cabin + Sleep Zzz
+        // 1. Mini Cabin + Sleep Zzz (+ optional Slingshot Defense roof mount)
+        let slingshotSnap = SlingshotDefenseRenderSnapshot(world: world, screen: screen)
         let cabinBounds = CGRect(origin: world.nestPos, size: CGSize(width: world.nestW, height: world.nestH))
-            .insetBy(dx: -CabinScene.margin - 3, dy: -12)
+            .insetBy(dx: -CabinScene.margin - 6, dy: -12)
         if screen.intersects(cabinBounds) {
-            appendCabin(scale: scale)
+            appendCabin(scale: scale, shakeOffsetX: slingshotSnap?.cabinShakeOffsetX ?? 0)
+        }
+        if let slingshotSnap {
+            appendSlingshotMountAndBands(slingshotSnap, scale: scale)
         }
 
         // 2. Nest hover/toast tag
@@ -283,6 +301,10 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
 
         // 3. Active desktop pets (depth-sorted) + level 3+ crowns
         world.fillSortedActivePets(into: &activeScratch)
+        if slingshotSnap != nil, let index = activeScratch.firstIndex(where: { $0.slingshot.phase == .aiming }) {
+            let aiming = activeScratch.remove(at: index)
+            activeScratch.append(aiming)
+        }
         for p in activeScratch {
             if world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID && p.hideSeek.isConcealed {
                 continue
@@ -290,7 +312,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             if world.isPetPinballActive && p.pinball.sessionID == world.pinballSessionID && p.pinball.phase == .waiting {
                 continue
             }
-            let expand: CGFloat = world.isPetPinballActive ? 24 : 12
+            let expand: CGFloat = (world.isPetPinballActive || world.isSlingshotDefenseActive) ? 24 : 12
             let region = p.rect.insetBy(dx: -expand, dy: -max(expand, p.h * 0.14 + 10)).integral
             guard screen.intersects(region) else { continue }
             appendPet(p, scale: scale)
@@ -322,6 +344,11 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             appendPinballElements(pinballSnap, scale: scale)
         }
 
+        // 5d. Slingshot Defense monsters, projectiles, VFX, warnings & floating text
+        if let slingshotSnap {
+            appendSlingshotEntities(slingshotSnap, scale: scale)
+        }
+
         // 6. Speech bubbles
         for p in activeScratch where world.radialMenuPet !== p {
             if world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID && p.hideSeek.isConcealed {
@@ -330,6 +357,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
             if world.isPetPinballActive && p.pinball.sessionID == world.pinballSessionID && p.pinball.phase == .waiting {
                 continue
             }
+            if p.slingshot.phase == .aiming || p.slingshot.phase == .loaded { continue }
             if let text = p.bubble {
                 appendBubble(text, over: p, scale: scale)
             }
@@ -348,6 +376,11 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         // 7c. Pinball HUD pill & summary card
         if let pinballSnap {
             appendPinballUI(pinballSnap, scale: scale)
+        }
+
+        // 7d. Slingshot Defense HUD pill & summary card
+        if let slingshotSnap {
+            appendSlingshotUI(slingshotSnap, scale: scale)
         }
 
         // 8. Persistent exit button for active desktop toy
@@ -459,8 +492,8 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         ))
     }
 
-    private func appendCabin(scale: CGFloat) {
-        let nx = world.nestPos.x
+    private func appendCabin(scale: CGFloat, shakeOffsetX: CGFloat = 0) {
+        let nx = world.nestPos.x + shakeOffsetX
         let ny = world.nestPos.y
         let draggingNearNest = world.dragPet.map { world.nestDropRect.contains(CGPoint(x: $0.cx, y: $0.cy)) } ?? false
         let highlighted = world.hoveredNest || draggingNearNest
@@ -1576,6 +1609,477 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
                     exitRect: exitRect,
                     switchModeRect: snap.switchModeRect,
                     switchModeLabel: snap.switchModeLabel,
+                    title: snap.summaryTitle,
+                    detail: snap.summaryDetail,
+                    highlightLine: snap.summaryHighlightLine,
+                    hoverCode: hoverCode,
+                    pressCode: pressCode
+                )
+            }
+            if let cardImg {
+                let dest = CGRect(
+                    x: card.minX - screenOrigin.x - cardPad,
+                    y: card.minY - screenOrigin.y - cardPad,
+                    width: cardImg.logicalSize.width,
+                    height: cardImg.logicalSize.height
+                )
+                itemsScratch.append(LayerItem(frame: dest, image: cardImg.image, fillColor: nil, cornerRadius: 0, opacity: 1, nearest: false, contentsScale: scale))
+            }
+        }
+    }
+
+    // MARK: - Slingshot Defense Rendering
+
+    private func appendSlingshotMountAndBands(_ snap: SlingshotDefenseRenderSnapshot, scale: CGFloat) {
+        let px = SlingshotDefenseArtwork.spritePixel
+
+        // 1. Roof-mounted Y-slingshot
+        let bendCode: Int = snap.pullDirectionX < -0.25 ? -1 : (snap.pullDirectionX > 0.25 ? 1 : 0)
+        if let ssSprite = staticSprite(
+            key: .slingshotFrame(bendCode),
+            rows: { SlingshotDefenseArtwork.slingshotRows(pullDirectionX: snap.pullDirectionX) },
+            palette: { SlingshotDefenseArtwork.slingshotPalette },
+            stickerOutline: true,
+            outlineColor: { .white },
+            connectOutlineCorners: true
+        ) {
+            appendSpriteLayer(ssSprite, at: snap.slingshotOrigin, px: px, opacity: 1)
+        }
+
+        // 2. Cabin 3-snack HP row above slingshot
+        let snackPx: CGFloat = 1.6
+        let snackW = CGFloat(SlingshotDefenseArtwork.snackIntactRows[0].count) * snackPx
+        let spacing: CGFloat = 4
+        let totalW = CGFloat(snap.maxSnacks) * snackW + CGFloat(max(0, snap.maxSnacks - 1)) * spacing
+        let startX = (snap.snackHudOrigin.x - totalW * 0.5).rounded()
+        let snackY = snap.snackHudOrigin.y.rounded()
+        for idx in 0..<snap.maxSnacks {
+            let intact = idx < snap.snacksRemaining
+            if let snackSprite = staticSprite(
+                key: .slingshotSnack(intact),
+                rows: { intact ? SlingshotDefenseArtwork.snackIntactRows : SlingshotDefenseArtwork.snackStolenRows },
+                palette: { intact ? SlingshotDefenseArtwork.snackIntactPalette : SlingshotDefenseArtwork.snackStolenPalette },
+                stickerOutline: intact,
+                outlineColor: { .white },
+                connectOutlineCorners: false
+            ) {
+                let ox = startX + CGFloat(idx) * (snackW + spacing)
+                appendSpriteLayer(snackSprite, at: CGPoint(x: ox, y: snackY), px: snackPx, opacity: intact ? 1 : 0.65)
+            }
+        }
+
+        // 3. Dynamic elastic bands & ballistic aiming trajectory
+        let hasBands = snap.pouchGlobal != nil || snap.reboundPhase != nil
+        // Separate layers keep the band bitmap small even on Retina ultrawides.
+        let ink = hex("162033").cgColor
+        let dot = snap.chargeRatio >= 0.85 ? hex("FDE047").cgColor : NSColor.white.cgColor
+        for (index, point) in snap.trajectoryPoints.enumerated() {
+            let frame = CGRect(x: (point.x - screenOrigin.x).rounded() - 2,
+                               y: (point.y - screenOrigin.y).rounded() - 2, width: 5, height: 5)
+            let progress = Float(index) / Float(max(1, snap.trajectoryPoints.count - 1))
+            let alpha = (1 - progress) * (1 - progress * 0.45)
+            itemsScratch.append(LayerItem(frame: frame.insetBy(dx: -1, dy: -1), image: nil,
+                                          fillColor: ink, cornerRadius: 0, opacity: alpha, nearest: true, contentsScale: 1))
+            itemsScratch.append(LayerItem(frame: frame, image: nil, fillColor: dot,
+                                          cornerRadius: 0, opacity: alpha, nearest: true, contentsScale: 1))
+        }
+        if hasBands {
+            var minX = min(snap.leftForkGlobal.x, snap.rightForkGlobal.x)
+            var maxX = max(snap.leftForkGlobal.x, snap.rightForkGlobal.x)
+            var minY = min(snap.leftForkGlobal.y, snap.rightForkGlobal.y)
+            var maxY = max(snap.leftForkGlobal.y, snap.rightForkGlobal.y)
+            if let pouch = snap.pouchGlobal {
+                minX = min(minX, pouch.x); maxX = max(maxX, pouch.x)
+                minY = min(minY, pouch.y); maxY = max(maxY, pouch.y)
+            }
+            let pad: CGFloat = 18
+            let globalRect = CGRect(
+                x: floor(minX - pad),
+                y: floor(minY - pad),
+                width: ceil(maxX - minX + pad * 2),
+                height: ceil(maxY - minY + pad * 2)
+            )
+            let pw = max(1, Int(ceil(globalRect.width * scale)))
+            let ph = max(1, Int(ceil(globalRect.height * scale)))
+            if pw <= 4096, ph <= 4096, let ctx = CGContext(
+                data: nil,
+                width: pw,
+                height: ph,
+                bitsPerComponent: 8,
+                bytesPerRow: pw * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) {
+                if scale != 1 { ctx.scaleBy(x: scale, y: scale) }
+                let toLocal: (CGPoint) -> CGPoint = { CGPoint(x: $0.x - globalRect.minX, y: $0.y - globalRect.minY) }
+                SlingshotDefenseArtwork.drawSlingshotBands(
+                    ctx: ctx,
+                    leftFork: toLocal(snap.leftForkGlobal),
+                    rightFork: toLocal(snap.rightForkGlobal),
+                    pouchCenter: snap.pouchGlobal.map(toLocal),
+                    chargeRatio: snap.chargeRatio,
+                    reboundPhase: snap.reboundPhase
+                )
+                if let img = ctx.makeImage() {
+                    let dest = CGRect(
+                        x: globalRect.minX - screenOrigin.x,
+                        y: globalRect.minY - screenOrigin.y,
+                        width: CGFloat(pw) / scale,
+                        height: CGFloat(ph) / scale
+                    )
+                    itemsScratch.append(LayerItem(
+                        frame: dest,
+                        image: img,
+                        fillColor: nil,
+                        cornerRadius: 0,
+                        opacity: 1,
+                        nearest: true,
+                        contentsScale: scale
+                    ))
+                }
+            }
+        }
+    }
+
+    private func appendSlingshotEntities(_ snap: SlingshotDefenseRenderSnapshot, scale: CGFloat) {
+        let px = SlingshotDefenseArtwork.spritePixel
+
+        // 1. Speed lines (skinny dash / chubby slam)
+        for line in snap.speedLines {
+            let alpha = Float(min(1, max(0, line.life / max(0.01, line.maxLife))))
+            let color = (line.isGold ? hex("FDE047") : hex("38BDF8")).cgColor
+            let steps = 5
+            for step in 0..<steps {
+                let t = CGFloat(step) / CGFloat(max(1, steps - 1))
+                let lx = (line.start.x + (line.end.x - line.start.x) * t).rounded() - screenOrigin.x
+                let ly = (line.start.y + (line.end.y - line.start.y) * t).rounded() - screenOrigin.y
+                itemsScratch.append(LayerItem(
+                    frame: CGRect(x: lx - 1, y: ly - 1, width: 3, height: 3),
+                    image: nil,
+                    fillColor: color,
+                    cornerRadius: 0,
+                    opacity: alpha,
+                    nearest: true,
+                    contentsScale: 1
+                ))
+            }
+        }
+
+        // 2. Sprint-back dust puffs
+        if !snap.dustPuffs.isEmpty,
+           let dustSprite = staticSprite(
+               key: .slingshotDustPuff,
+               rows: { SlingshotDefenseArtwork.dustPuffRows },
+               palette: { SlingshotDefenseArtwork.dustPuffPalette },
+               stickerOutline: false,
+               connectOutlineCorners: false
+           ) {
+            let dPx: CGFloat = 1.6
+            for puff in snap.dustPuffs {
+                let alpha = Float(min(1, max(0, puff.life / max(0.01, puff.maxLife))))
+                let origin = CGPoint(x: puff.x - dustSprite.size.width * dPx * 0.5, y: puff.y - dustSprite.size.height * dPx * 0.5)
+                appendSpriteLayer(dustSprite, at: origin, px: dPx, opacity: alpha)
+            }
+        }
+
+        // 3. Monsters & supply balloons
+        for m in snap.monsters {
+            let anim = m.animState
+            let poseCode: Int = {
+                switch anim {
+                case .walk(let f): return f % 2
+                case .cracked(let f): return 10 + (f % 2)
+                case .exposed(let f): return 20 + (f % 2)
+                case .glide(let f): return 30 + (f % 2)
+                case .fall(let f): return 40 + (f % 2)
+                case .knockout: return 50
+                }
+            }()
+            let rotPhase = m.isKnockedOut ? (((Int(floor(m.knockoutSpin / (.pi / 2))) % 4) + 4) % 4) : 0
+            let hitFlash = m.hitFlashTimer > 0
+            let facingRight = m.facingRight
+            if let mSprite = staticSprite(
+                key: .slingshotMonster(m.kind, poseCode, rotPhase, facingRight, hitFlash, snap.theme),
+                rows: {
+                    var rows = SlingshotDefenseArtwork.monsterRows(for: m.kind, state: anim)
+                    if facingRight && !m.isKnockedOut {
+                        rows = SlingshotDefenseArtwork.flipHorizontal(rows)
+                    }
+                    if rotPhase > 0 {
+                        rows = PetPinballArtwork.rotate90(rows, steps: rotPhase)
+                    }
+                    return rows
+                },
+                palette: {
+                    let base = SlingshotDefenseArtwork.monsterPalette(for: m.kind, theme: snap.theme)
+                    return hitFlash ? SlingshotDefenseArtwork.hitFlashPalette(from: base) : base
+                },
+                stickerOutline: true,
+                outlineColor: { hitFlash ? hex("FEF08A") : .white },
+                connectOutlineCorners: true
+            ) {
+                let drawOrigin = CGPoint(x: m.x.rounded(), y: m.y.rounded())
+                appendSpriteLayer(mSprite, at: drawOrigin, px: px, opacity: 1)
+            }
+
+            // Overhead stolen snack carried by fleeing monster
+            if m.hasStolenSnack,
+               let snackSprite = staticSprite(
+                   key: .slingshotSnack(true),
+                   rows: { SlingshotDefenseArtwork.snackIntactRows },
+                   palette: { SlingshotDefenseArtwork.snackIntactPalette },
+                   stickerOutline: true,
+                   outlineColor: { .white },
+                   connectOutlineCorners: false
+               ) {
+                let sPx: CGFloat = 1.5
+                let ox = (m.cx - snackSprite.size.width * sPx * 0.5).rounded()
+                let oy = (m.y + m.height + 2).rounded()
+                appendSpriteLayer(snackSprite, at: CGPoint(x: ox, y: oy), px: sPx, opacity: 1)
+            }
+        }
+
+        // 4. Detached spinning bucket / cardboard debris
+        for deb in snap.debris {
+            let alpha = Float(min(1, max(0, deb.life / max(0.01, deb.maxLife))))
+            if let debSprite = staticSprite(
+                key: .slingshotDebris(deb.rotPhase, snap.theme),
+                rows: { PetPinballArtwork.rotate90(SlingshotDefenseArtwork.bucketDebrisRows, steps: deb.rotPhase) },
+                palette: { SlingshotDefenseArtwork.monsterPalette(for: .bucket, theme: snap.theme) },
+                stickerOutline: true,
+                outlineColor: { .white },
+                connectOutlineCorners: false
+            ) {
+                let dPx: CGFloat = 2.0
+                let ox = (deb.x - debSprite.size.width * dPx * 0.5).rounded()
+                let oy = (deb.y - debSprite.size.height * dPx * 0.5).rounded()
+                appendSpriteLayer(debSprite, at: CGPoint(x: ox, y: oy), px: dPx, opacity: alpha)
+            }
+        }
+
+        // 5. Mini projectiles (normal 3-way split & fallback snowballs/paper balls)
+        if !snap.miniProjectiles.isEmpty,
+           let projSprite = staticSprite(
+               key: .slingshotMiniProjectile(snap.theme),
+               rows: { SlingshotDefenseArtwork.miniProjectileRows },
+               palette: { SlingshotDefenseArtwork.miniProjectilePalette(theme: snap.theme) },
+               stickerOutline: true,
+               outlineColor: { .white },
+               connectOutlineCorners: false
+           ) {
+            let pPx: CGFloat = 2.0
+            for proj in snap.miniProjectiles {
+                let ox = (proj.x - projSprite.size.width * pPx * 0.5).rounded()
+                let oy = (proj.y - projSprite.size.height * pPx * 0.5).rounded()
+                appendSpriteLayer(projSprite, at: CGPoint(x: ox, y: oy), px: pPx, opacity: 1)
+            }
+        }
+
+        // 6. Orbiting dizzy stars above landed pets
+        if !snap.dizzyPetPoints.isEmpty,
+           let starSprite = staticSprite(
+               key: .slingshotDizzyStar,
+               rows: { SlingshotDefenseArtwork.dizzyStarRows },
+               palette: { SlingshotDefenseArtwork.dizzyStarPalette },
+               stickerOutline: false,
+               connectOutlineCorners: false
+           ) {
+            let sPx: CGFloat = 1.6
+            for pt in snap.dizzyPetPoints {
+                for idx in 0..<2 {
+                    let ang = world.t * 14.0 + Double(idx) * .pi
+                    let ox = (pt.x + CGFloat(cos(ang) * 12.0) - starSprite.size.width * sPx * 0.5).rounded()
+                    let oy = (pt.y + CGFloat(sin(ang) * 4.0) - starSprite.size.height * sPx * 0.5).rounded()
+                    appendSpriteLayer(starSprite, at: CGPoint(x: ox, y: oy), px: sPx, opacity: 1)
+                }
+            }
+        }
+
+        // 7. 3-frame launch puffs
+        for puff in snap.launchPuffs {
+            let frame = min(2, max(0, Int(floor((puff.elapsed / max(0.01, puff.duration)) * 3.0))))
+            if let puffSprite = staticSprite(
+                key: .slingshotLaunchPuff(frame),
+                rows: { SlingshotDefenseArtwork.launchPuffRows(frame: frame) },
+                palette: { SlingshotDefenseArtwork.launchPuffPalette },
+                stickerOutline: false,
+                connectOutlineCorners: false
+            ) {
+                let pPx: CGFloat = 2.2
+                let ox = (puff.x - puffSprite.size.width * pPx * 0.5).rounded()
+                let oy = (puff.y - puffSprite.size.height * pPx * 0.5).rounded()
+                appendSpriteLayer(puffSprite, at: CGPoint(x: ox, y: oy), px: pPx, opacity: 1)
+            }
+        }
+
+        // 8. Balloon pop rings
+        if !snap.popRings.isEmpty,
+           let popSprite = staticSprite(
+               key: .slingshotPopRing(snap.theme),
+               rows: { SlingshotDefenseArtwork.balloonPopRingRows },
+               palette: { SlingshotDefenseArtwork.monsterPalette(for: .balloon, theme: snap.theme) },
+               stickerOutline: false,
+               connectOutlineCorners: false
+           ) {
+            for pop in snap.popRings {
+                let frac = min(1, max(0, pop.elapsed / max(0.01, pop.duration)))
+                let pPx: CGFloat = 2.0 + CGFloat(frac) * 1.1
+                let alpha = Float(max(0, 1.0 - frac))
+                let ox = (pop.x - popSprite.size.width * pPx * 0.5).rounded()
+                let oy = (pop.y - popSprite.size.height * pPx * 0.5).rounded()
+                appendSpriteLayer(popSprite, at: CGPoint(x: ox, y: oy), px: pPx, opacity: alpha)
+            }
+        }
+
+        // 9. Chubby slam shockwave rings
+        for sw in snap.shockwaves {
+            let frac = min(1, max(0, sw.elapsed / max(0.01, sw.duration)))
+            let frame = frac < 0.45 ? 0 : 1
+            if let swSprite = staticSprite(
+                key: .slingshotShockwave(frame),
+                rows: { SlingshotDefenseArtwork.shockwaveRows(frame: frame) },
+                palette: { SlingshotDefenseArtwork.shockwavePalette },
+                stickerOutline: false,
+                connectOutlineCorners: false
+            ) {
+                let sPx: CGFloat = 3.2 + CGFloat(frac) * 2.4
+                let alpha = Float(max(0, 1.0 - frac * 0.9))
+                let ox = (sw.x - swSprite.size.width * sPx * 0.5).rounded()
+                let oy = (sw.y - swSprite.size.height * sPx * 0.35).rounded()
+                appendSpriteLayer(swSprite, at: CGPoint(x: ox, y: oy), px: sPx, opacity: alpha)
+            }
+        }
+
+        // 10. 1.2s Edge spawn warnings (!)
+        if !snap.warnings.isEmpty,
+           let warnSprite = staticSprite(
+               key: .slingshotWarning,
+               rows: { SlingshotDefenseArtwork.warningBadgeRows },
+               palette: { SlingshotDefenseArtwork.warningBadgePalette },
+               stickerOutline: true,
+               outlineColor: { .white },
+               connectOutlineCorners: true
+           ) {
+            let wPx: CGFloat = 2.2
+            let pulse = Float(0.55 + 0.45 * abs(sin(world.t * 14.0)))
+            for warn in snap.warnings {
+                let wx: CGFloat
+                let wy: CGFloat
+                if let wp = warn.spawnFromWindowTop {
+                    wx = wp.x - warnSprite.size.width * wPx * 0.5
+                    wy = wp.y + 8
+                } else {
+                    wx = warn.fromLeft ? (snap.arenaScreen.minX + 12) : (snap.arenaScreen.maxX - warnSprite.size.width * wPx - 12)
+                    wy = warn.y
+                }
+                appendSpriteLayer(warnSprite, at: CGPoint(x: wx.rounded(), y: wy.rounded()), px: wPx, opacity: pulse)
+            }
+        }
+
+        // 11. Floating score / combo / event callouts
+        for ft in snap.floatingTexts {
+            let alpha = Float(min(1, max(0, ft.life / max(0.01, ft.maxLife) * 1.4)))
+            let key = TextImageKey.slingshotFloatingText(ft.text, ft.colorHex)
+            let pad: CGFloat = 2
+            let cached: CachedTextImage?
+            if let existing = textImages[key] {
+                cached = existing
+            } else {
+                let str = NSAttributedString(
+                    string: ft.text,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 12, weight: .heavy),
+                        .foregroundColor: hex(ft.colorHex),
+                        .strokeColor: hex("0F172A"),
+                        .strokeWidth: -3.5,
+                    ]
+                )
+                let sz = str.size()
+                let box = CGSize(width: ceil(sz.width) + pad * 2 + 4, height: ceil(sz.height) + pad * 2)
+                cached = textImage(key: key, logicalSize: box, scale: scale) { ctx in
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+                    str.draw(at: CGPoint(x: pad + 2, y: pad))
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+            }
+            if let cached {
+                let dest = CGRect(
+                    x: (ft.x - cached.logicalSize.width * 0.5).rounded() - screenOrigin.x,
+                    y: ft.y.rounded() - screenOrigin.y,
+                    width: cached.logicalSize.width,
+                    height: cached.logicalSize.height
+                )
+                itemsScratch.append(LayerItem(
+                    frame: dest,
+                    image: cached.image,
+                    fillColor: nil,
+                    cornerRadius: 0,
+                    opacity: alpha,
+                    nearest: false,
+                    contentsScale: scale
+                ))
+            }
+        }
+    }
+
+    private func appendSlingshotUI(_ snap: SlingshotDefenseRenderSnapshot, scale: CGFloat) {
+        if snap.pouchGlobal != nil {
+            let centerX = min(max(snap.snackHudOrigin.x, snap.arenaScreen.minX + 56), snap.arenaScreen.maxX - 56)
+            let track = CGRect(x: (centerX - screenOrigin.x - 50).rounded(),
+                               y: (snap.snackHudOrigin.y - screenOrigin.y + 24).rounded(),
+                               width: 100, height: 8)
+            let color = snap.chargeRatio >= 0.85 ? hex("FBBF24") : hex("34D399")
+            itemsScratch.append(LayerItem(frame: track.insetBy(dx: -3, dy: -3), image: nil,
+                                          fillColor: hex("172033").cgColor, cornerRadius: 4, opacity: 1, nearest: true, contentsScale: 1))
+            itemsScratch.append(LayerItem(frame: track, image: nil, fillColor: hex("475569").cgColor,
+                                          cornerRadius: 2, opacity: 1, nearest: true, contentsScale: 1))
+            var fill = track
+            fill.size.width = (track.width * snap.chargeRatio).rounded()
+            itemsScratch.append(LayerItem(frame: fill, image: nil, fillColor: color.cgColor,
+                                          cornerRadius: 2, opacity: 1, nearest: true, contentsScale: 1))
+        }
+        let hudPad: CGFloat = 3
+        let hudBox = CGSize(width: snap.hudRect.width + hudPad * 2, height: snap.hudRect.height + hudPad * 2)
+        let hudHovered = world.hoveredSlingshotHudExit
+        let hudPressed = world.pressedSlingshotHudExit && hudHovered
+        let hudKey = TextImageKey.slingshotHud(snap.hudText, snap.hudExitLabel, hudHovered, hudPressed, snap.frenzyActive, Int(snap.hudRect.width))
+        let hudImg = textImages[hudKey] ?? textImage(key: hudKey, logicalSize: hudBox, scale: scale) { ctx in
+            SlingshotDefenseArtwork.drawHudPill(
+                ctx: ctx,
+                boxOrigin: CGPoint(x: hudPad, y: hudPad),
+                hudRect: snap.hudRect,
+                exitRect: snap.hudExitRect,
+                hudText: snap.hudText,
+                exitLabel: snap.hudExitLabel,
+                exitHovered: hudHovered,
+                exitPressed: hudPressed,
+                frenzyActive: snap.frenzyActive
+            )
+        }
+        if let hudImg {
+            let dest = CGRect(
+                x: snap.hudRect.minX - screenOrigin.x - hudPad,
+                y: snap.hudRect.minY - screenOrigin.y - hudPad,
+                width: hudImg.logicalSize.width,
+                height: hudImg.logicalSize.height
+            )
+            itemsScratch.append(LayerItem(frame: dest, image: hudImg.image, fillColor: nil, cornerRadius: 0, opacity: 1, nearest: false, contentsScale: scale))
+        }
+
+        if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
+            let hoverCode = world.hoveredSlingshotSummaryAction == .playAgain ? 1 : (world.hoveredSlingshotSummaryAction == .exit ? 2 : 0)
+            let pressCode = world.pressedSlingshotSummaryAction == .playAgain ? 1 : (world.pressedSlingshotSummaryAction == .exit ? 2 : 0)
+            let key = TextImageKey.slingshotSummary(snap.summaryTitle, snap.summaryDetail, snap.summaryHighlightLine, L10n.current.rawValue, hoverCode, pressCode, Int(card.width))
+            let cardPad: CGFloat = 4
+            let cardBox = CGSize(width: card.width + cardPad * 2, height: card.height + cardPad * 2)
+            let cardImg = textImages[key] ?? textImage(key: key, logicalSize: cardBox, scale: scale) { ctx in
+                SlingshotDefenseArtwork.drawSummaryCard(
+                    ctx: ctx,
+                    boxOrigin: CGPoint(x: cardPad, y: cardPad),
+                    card: card,
+                    playRect: playRect,
+                    exitRect: exitRect,
                     title: snap.summaryTitle,
                     detail: snap.summaryDetail,
                     highlightLine: snap.summaryHighlightLine,

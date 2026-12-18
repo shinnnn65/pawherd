@@ -1635,7 +1635,7 @@ final class MetalOverlayView: NSView, DesktopOverlayPresenting {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with e: NSEvent) {
-        world.handleMouseDown(globalPt: NSEvent.mouseLocation)
+        world.handleMouseDown(globalPt: NSEvent.mouseLocation, modifiers: e.modifierFlags)
     }
 
     override func mouseDragged(with e: NSEvent) {

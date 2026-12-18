@@ -8,6 +8,7 @@ enum PetRadialAction: Equatable {
     case laserPointer
     case hideAndSeek
     case petPinball
+    case slingshotDefense
     case pinballAllHands
     case pinballLastPaw
     case radialBack
@@ -376,6 +377,35 @@ enum PetRadialArtwork {
         "W": hex("FFFFFF"),
     ]
 
+    /// 弹弓守卫：暖橙棕圆角像素按钮 + Y字弹弓与弹性皮筋
+    static let slingshotDefenseRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBKKBBBBBBKKBK.",
+        "KBBKWWKRRRRKWWKBK",
+        "KBBKWWKBBBBKWWKBK",
+        "KBBBKWWKBBKWWKBBK",
+        "KBBBBKWWKKWWKBBBK",
+        "KBBBBBKWWWWKBBBBK",
+        "KBBBBBBKWWKBBBBBK",
+        "KBBBBBBKWWKBBBBBK",
+        "KBBBBBBKWWKBBBBBK",
+        "KBBBBBBKWWKBBBBBK",
+        ".KBBBBBBKKBBBBBK.",
+        ".KBBBBBBBBBBBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let slingshotDefensePalette: [Character: NSColor] = [
+        "K": hex("3B1D0B"),
+        "B": hex("EA580C"),
+        "S": hex("C2410C"),
+        "W": hex("FDE68A"),
+        "R": hex("FEF3C7"),
+    ]
+
     /// 返回上一级：蓝灰按钮 + 向左像素箭头
     static let radialBackRows: [String] = [
         "....KKKKKKKKK....",
@@ -441,6 +471,7 @@ enum PetRadialArtwork {
         case .laserPointer: return laserPointerRows
         case .hideAndSeek: return hideSeekRows
         case .petPinball: return petPinballRows
+        case .slingshotDefense: return slingshotDefenseRows
         case .pinballAllHands: return pinballAllHandsRows
         case .pinballLastPaw: return pinballLastPawRows
         case .radialBack: return radialBackRows
@@ -465,6 +496,7 @@ enum PetRadialArtwork {
         case .laserPointer: base = laserPointerPalette
         case .hideAndSeek: base = hideSeekPalette
         case .petPinball: base = petPinballPalette
+        case .slingshotDefense: base = slingshotDefensePalette
         case .pinballAllHands: base = pinballAllHandsPalette
         case .pinballLastPaw: base = pinballLastPawPalette
         case .radialBack: base = radialBackPalette

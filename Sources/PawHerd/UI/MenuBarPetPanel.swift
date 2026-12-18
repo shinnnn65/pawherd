@@ -9,6 +9,7 @@ enum MenuBarPetAction: Equatable {
     case toggleLaserPointer
     case toggleHideAndSeek
     case togglePetPinball
+    case toggleSlingshotDefense
     case startPetPinballMode(PetPinballMode)
     case showGames
 }
@@ -25,6 +26,7 @@ final class MenuBarPetPanelViewController: NSViewController {
     private let isLaserActive: Bool
     private let isHideAndSeekActive: Bool
     private let isPetPinballActive: Bool
+    private let isSlingshotDefenseActive: Bool
     private var currentPage: Page
     private let onAction: (MenuBarPetAction) -> Void
     var onSizeChanged: ((NSSize) -> Void)?
@@ -37,6 +39,7 @@ final class MenuBarPetPanelViewController: NSViewController {
         isLaserActive: Bool = false,
         isHideAndSeekActive: Bool = false,
         isPetPinballActive: Bool = false,
+        isSlingshotDefenseActive: Bool = false,
         initialPage: Page = .main,
         onAction: @escaping (MenuBarPetAction) -> Void
     ) {
@@ -44,6 +47,7 @@ final class MenuBarPetPanelViewController: NSViewController {
         self.isLaserActive = isLaserActive
         self.isHideAndSeekActive = isHideAndSeekActive
         self.isPetPinballActive = isPetPinballActive
+        self.isSlingshotDefenseActive = isSlingshotDefenseActive
         self.currentPage = initialPage
         self.onAction = onAction
         super.init(nibName: nil, bundle: nil)
@@ -107,6 +111,9 @@ final class MenuBarPetPanelViewController: NSViewController {
             if isPetPinballActive {
                 addAction(L10n.radialExitPetPinball, action: .togglePetPinball, style: .primary, to: stack)
             }
+            if isSlingshotDefenseActive {
+                addAction(L10n.radialExitSlingshotDefense, action: .toggleSlingshotDefense, style: .primary, to: stack)
+            }
             addAction(L10n.tr("宠物图鉴…", en: "Pet Dex…", ja: "ペット図鑑…"), action: .showPetDex, style: .mint, to: stack)
             addNavigationButton(L10n.tr("玩具箱…", en: "Toybox…", ja: "おもちゃ箱…"), style: .primary, selector: #selector(openToyBoxPage), to: stack)
             addAction(L10n.tr("游戏战绩…", en: "Game Stats…", ja: "ゲーム戦績…"), action: .showGames, style: .secondary, to: stack)
@@ -147,6 +154,8 @@ final class MenuBarPetPanelViewController: NSViewController {
             } else {
                 addNavigationButton(L10n.radialPetPinball + "…", style: .mint, selector: #selector(openPinballModesPage), to: stack)
             }
+            addAction(isSlingshotDefenseActive ? L10n.radialExitSlingshotDefense : L10n.radialSlingshotDefense,
+                      action: .toggleSlingshotDefense, style: isSlingshotDefenseActive ? .primary : .mint, to: stack)
             addSeparator(to: stack)
             addAction(L10n.tr("游戏战绩与排行…", en: "Stats & Leaderboards…", ja: "戦績とランキング…"), action: .showGames, style: .secondary, to: stack)
 

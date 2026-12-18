@@ -255,11 +255,25 @@ struct PetRenderSnapshot {
         let inPinballAir = world.isPetPinballActive
             && p.pinball.sessionID == world.pinballSessionID
             && p.pinball.phase == .airborne
-        let pinballMode: PinballVisualMode = inPinballAir ? p.pinball.visualMode : .none
-        let pinballRollPhase: Int = (pinballMode == .ball || pinballMode == .boostBall) ? ((p.pinball.rollPhase % 4) + 4) % 4 : 0
+        let inSlingshotBall = world.isSlingshotDefenseActive
+            && p.slingshot.sessionID == world.slingshotSessionID
+            && (p.slingshot.phase == .loaded || p.slingshot.phase == .aiming || p.slingshot.phase == .flying)
+        let inAirBall = inPinballAir || inSlingshotBall
+        let pinballMode: PinballVisualMode
+        let pinballRollPhase: Int
+        if inPinballAir {
+            pinballMode = p.pinball.visualMode
+            pinballRollPhase = (pinballMode == .ball || pinballMode == .boostBall) ? ((p.pinball.rollPhase % 4) + 4) % 4 : 0
+        } else if inSlingshotBall {
+            pinballMode = (p.slingshot.isFullCharge || p.slingshot.boostTimer > 0) ? .boostBall : .ball
+            pinballRollPhase = ((p.slingshot.rollPhase % 4) + 4) % 4
+        } else {
+            pinballMode = .none
+            pinballRollPhase = 0
+        }
         let tuckFactor: CGFloat = pinballMode == .tucking ? 0.88 : 1.0
-        let pinballSX: CGFloat = inPinballAir ? p.pinball.scaleX * tuckFactor : 1
-        let pinballSY: CGFloat = inPinballAir ? p.pinball.scaleY * tuckFactor : 1
+        let pinballSX: CGFloat = inPinballAir ? p.pinball.scaleX * tuckFactor : (inSlingshotBall ? p.slingshot.scaleX : 1)
+        let pinballSY: CGFloat = inPinballAir ? p.pinball.scaleY * tuckFactor : (inSlingshotBall ? p.slingshot.scaleY : 1)
         let scaleX = p.w / p.spriteW * (1 + (motion?.squish ?? 0) * 0.42) * pinballSX
         let scaleY = p.h / p.spriteH * restScale * pinballSY
         let inset = motion == nil ? 0 : CGFloat(v.weatherInset + v.height / 4) * p.px
@@ -280,12 +294,14 @@ struct PetRenderSnapshot {
         let parachuteSway: CGFloat = pinballMode == .parachute ? CGFloat(sin(p.pinball.parachuteSwayPhase) * 4.0) : 0
         let parachuteBob: CGFloat = pinballMode == .parachute ? CGFloat(cos(p.pinball.parachuteSwayPhase * 2) * 1.8) : 0
         let dangerJitter: CGFloat = pinballMode == .danger ? CGFloat(sin(world.t * 58) * 2.4) : 0
-        let originX = inPinballAir
-            ? (p.cx - pinballCanvasW * scaleX / 2 + parachuteSway + dangerJitter)
+        let slingshotShiver: CGFloat = (inSlingshotBall && p.slingshot.phase == .aiming && p.slingshot.isFullCharge)
+            ? CGFloat(sin(world.t * 68) * 1.2) : 0
+        let originX = inAirBall
+            ? (p.cx - pinballCanvasW * scaleX / 2 + parachuteSway + dangerJitter + slingshotShiver)
             : (p.cx - (p.spriteW / 2 + inset) * scaleX)
         let ceilingLift: CGFloat = (surface == .ceiling && heldFrame == nil) ? CGFloat(v.ceilingGripRow) * p.px * scaleY : 0
         let safeScale = max(1, scale)
-        let baseDrawY = inPinballAir
+        let baseDrawY = inAirBall
             ? (p.cy - pinballCanvasH * scaleY / 2 + parachuteBob)
             : (p.y + ceilingLift + (motion?.bob ?? 0) * p.px)
         let drawX = ((originX + tickleShake) * safeScale).rounded() / safeScale
@@ -311,10 +327,10 @@ struct PetRenderSnapshot {
             && p.hideSeek.phase != .none
             && p.hideSeek.phase != .caught
             && p.hideSeek.phase != .escaped
-        self.crownOrigin = (!hideConcealed && !inPinballAir && p.stage >= 3 && surface == .floor)
+        self.crownOrigin = (!hideConcealed && !inAirBall && p.stage >= 3 && surface == .floor)
             ? CGPoint(x: p.cx - 2.5 * p.px * 0.6, y: p.y + p.h * restScale + 2)
             : nil
-        self.badgeLayout = (hideConcealed || inPinballAir) ? nil : PixelGeneSynthesizer.floatingBadgeLayout(for: p, restScale: restScale, time: world.t)
+        self.badgeLayout = (hideConcealed || inAirBall) ? nil : PixelGeneSynthesizer.floatingBadgeLayout(for: p, restScale: restScale, time: world.t)
         self.snowballHitFlashOpacity = min(1, max(0, CGFloat(p.weather.snowballHitTimer / PetWeatherState.hitDuration)))
         self.visibleClipRect = (world.isHideAndSeekActive && p.hideSeek.sessionID == world.hideSeekSessionID)
             ? p.hideSeek.visibleClipRect

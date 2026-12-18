@@ -71,6 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         world.onPetPinballRecordSaved = { [weak self] in
             self?.handlePetPinballRecordSaved()
         }
+        world.onSlingshotDefenseRecordSaved = { [weak self] in
+            self?.handleSlingshotDefenseRecordSaved()
+        }
         world.onOpenGamesTab = { [weak self] in
             self?.showGames()
         }
@@ -353,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let mouse = NSEvent.mouseLocation
         world.updateHover(globalMouse: mouse)
         let overMainWindow = mainWindow?.window.map { $0.isKeyWindow && $0.frame.contains(mouse) } ?? false
-        let ignore = !world.shouldCaptureMouse || (overMainWindow && !world.isDragging)
+        let ignore = !world.shouldCaptureMouse || (overMainWindow && !world.isDragging && !world.slingshotAiming)
         for panel in panels where panel.ignoresMouseEvents != ignore {
             panel.ignoresMouseEvents = ignore
         }
@@ -564,6 +567,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var newlyReady: [AchievementID] = []
         if let record = world.pinballLastRecord {
             newlyReady.append(contentsOf: achievementStore.recordPetPinballRound(record, stats: miniGameRecords.petPinball))
+        }
+        newlyReady.append(contentsOf: achievementStore.sync(rosterStore: rosterStore, miniGameRecords: miniGameRecords))
+        syncAchievementUI()
+        if !newlyReady.isEmpty {
+            showNewAchievementToast()
+        }
+    }
+
+    private func handleSlingshotDefenseRecordSaved() {
+        mainWindow?.reloadGames()
+        var newlyReady: [AchievementID] = []
+        if let record = world.slingshotLastRecord {
+            newlyReady.append(contentsOf: achievementStore.recordSlingshotDefenseRound(record, stats: miniGameRecords.slingshotDefense))
         }
         newlyReady.append(contentsOf: achievementStore.sync(rosterStore: rosterStore, miniGameRecords: miniGameRecords))
         syncAchievementUI()
@@ -854,6 +870,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 world.startPetPinball(modeOverride: world.pinballMode)
                 return true
             }
+            if (event.keyCode == 36 || event.keyCode == 76),
+               world.isSlingshotDefenseActive, world.slingshotPhase == .summary {
+                world.startSlingshotDefense()
+                return true
+            }
             guard event.keyCode == 53 else { return false }
             let hadPopover = menuBarPopover?.isShown == true
             let hadRadialMenu = world.radialMenuOpen
@@ -899,7 +920,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hasResetAutoAction: world.pets.contains(where: { $0.mode != .auto }),
             isLaserActive: world.isLaserActive,
             isHideAndSeekActive: world.isHideAndSeekActive,
-            isPetPinballActive: world.isPetPinballActive
+            isPetPinballActive: world.isPetPinballActive,
+            isSlingshotDefenseActive: world.isSlingshotDefenseActive
         ) { [weak self] action in
             self?.menuBarPopover?.performClose(nil)
             self?.menuBarPopover = nil
@@ -933,6 +955,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             world.togglePetPinball(preferredPoint: NSEvent.mouseLocation)
         case .startPetPinballMode(let mode):
             world.startPetPinball(modeOverride: mode, preferredPoint: NSEvent.mouseLocation)
+        case .toggleSlingshotDefense:
+            world.toggleSlingshotDefense()
         case .showGames:
             showGames()
         }
@@ -1015,6 +1039,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     ?? NSEvent.mouseLocation
                 self?.mainWindow?.window?.orderOut(nil)
                 self?.world.startPetPinball(modeOverride: mode, preferredPoint: anchor)
+            }
+            controller.onStartSlingshotDefense = { [weak self] in
+                self?.mainWindow?.window?.orderOut(nil)
+                self?.world.startSlingshotDefense()
             }
             controller.onCaptureEncounter = { [weak self] enc in
                 self?.captureWildEncounter(enc)

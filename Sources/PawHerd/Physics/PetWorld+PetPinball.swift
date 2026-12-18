@@ -471,6 +471,7 @@ extension PetWorld {
     func startPetPinball(modeOverride: PetPinballMode? = nil, difficultyOverride: PetPinballDifficulty? = nil, preferredPoint: CGPoint? = nil) {
         if isLaserActive { stopLaserPointer() }
         if isHideAndSeekActive { stopHideAndSeek() }
+        if isSlingshotDefenseActive { stopSlingshotDefense() }
 
         if activePets.isEmpty && !pets.isEmpty {
             let cap = maxDesktopPets ?? pets.count
