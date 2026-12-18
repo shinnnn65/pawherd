@@ -1,6 +1,6 @@
 import AppKit
 
-enum MenuBarPetAction {
+enum MenuBarPetAction: Equatable {
     case showPetDex
     case letAllOut
     case sleepAllInNest
