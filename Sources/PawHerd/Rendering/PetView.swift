@@ -1065,7 +1065,13 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
 
     private func radialBadgeLayoutForNest(in screen: CGRect) -> TextLayout {
         let font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .bold)
-        let title = world.nestRadialSubmenu == .toyBox ? L10n.radialToyBox : L10n.radialCabinActions
+        let title: String = {
+            switch world.nestRadialSubmenu {
+            case .root: return L10n.radialCabinActions
+            case .toyBox: return L10n.radialToyBox
+            case .pinballModes: return L10n.radialPinballModes
+            }
+        }()
         let str = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.white])
         let size = str.size()
         let width = ceil(size.width) + 14
@@ -1496,14 +1502,16 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
         )
 
         if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
-            let hoverCode = world.hoveredPinballSummaryAction == .playAgain ? 1 : (world.hoveredPinballSummaryAction == .exit ? 2 : 0)
-            let pressCode = world.pressedPinballSummaryAction == .playAgain ? 1 : (world.pressedPinballSummaryAction == .exit ? 2 : 0)
+            let hoverCode = world.hoveredPinballSummaryAction == .playAgain ? 1 : (world.hoveredPinballSummaryAction == .exit ? 2 : (world.hoveredPinballSummaryAction == .switchMode ? 3 : 0))
+            let pressCode = world.pressedPinballSummaryAction == .playAgain ? 1 : (world.pressedPinballSummaryAction == .exit ? 2 : (world.pressedPinballSummaryAction == .switchMode ? 3 : 0))
             PetPinballArtwork.drawSummaryCard(
                 ctx: ctx,
                 boxOrigin: card.origin,
                 card: card,
                 playRect: playRect,
                 exitRect: exitRect,
+                switchModeRect: snap.switchModeRect,
+                switchModeLabel: snap.switchModeLabel,
                 title: snap.summaryTitle,
                 detail: snap.summaryDetail,
                 highlightLine: snap.summaryHighlightLine,

@@ -9,6 +9,7 @@ enum MenuBarPetAction {
     case toggleLaserPointer
     case toggleHideAndSeek
     case togglePetPinball
+    case startPetPinballMode(PetPinballMode)
     case showGames
 }
 
@@ -17,6 +18,7 @@ final class MenuBarPetPanelViewController: NSViewController {
     enum Page {
         case main
         case toyBox
+        case pinballModes
     }
 
     private let hasResetAutoAction: Bool
@@ -140,10 +142,45 @@ final class MenuBarPetPanelViewController: NSViewController {
                       action: .toggleLaserPointer, style: .primary, to: stack)
             addAction(isHideAndSeekActive ? L10n.tr("退出窗口捉迷藏", en: "Exit Hide & Seek", ja: "かくれんぼ終了") : L10n.radialHideAndSeek,
                       action: .toggleHideAndSeek, style: .mint, to: stack)
-            addAction(isPetPinballActive ? L10n.radialExitPetPinball : L10n.radialPetPinball,
-                      action: .togglePetPinball, style: .mint, to: stack)
+            if isPetPinballActive {
+                addAction(L10n.radialExitPetPinball, action: .togglePetPinball, style: .primary, to: stack)
+            } else {
+                addNavigationButton(L10n.radialPetPinball + "…", style: .mint, selector: #selector(openPinballModesPage), to: stack)
+            }
             addSeparator(to: stack)
             addAction(L10n.tr("游戏战绩与排行…", en: "Stats & Leaderboards…", ja: "戦績とランキング…"), action: .showGames, style: .secondary, to: stack)
+
+        case .pinballModes:
+            let heading = NSTextField(labelWithString: L10n.radialPinballModes)
+            heading.font = .systemFont(ofSize: 16, weight: .bold)
+            heading.textColor = AppearanceManager.shared.palette.textPrimary
+            stack.addArrangedSubview(heading)
+
+            let subtitle = NSTextField(wrappingLabelWithString: L10n.tr(
+                "选择团子弹珠台游玩模式",
+                en: "Choose a Pet Pinball rule mode",
+                ja: "ペットピンボールのモードを選択"
+            ))
+            subtitle.font = .systemFont(ofSize: 11.5)
+            subtitle.textColor = AppearanceManager.shared.palette.textSecondary
+            subtitle.maximumNumberOfLines = 2
+            subtitle.widthAnchor.constraint(lessThanOrEqualToConstant: 254).isActive = true
+            stack.addArrangedSubview(subtitle)
+
+            addNavigationButton(L10n.tr("← 返回玩具箱", en: "← Back to Toybox", ja: "← おもちゃ箱へ戻る"), style: .secondary, selector: #selector(openToyBoxPage), to: stack)
+            addSeparator(to: stack)
+            addAction("🎈 " + PetPinballMode.allHands.label, action: .startPetPinballMode(.allHands), style: .primary, to: stack)
+            let allHandsDesc = NSTextField(wrappingLabelWithString: PetPinballMode.allHands.descriptionText)
+            allHandsDesc.font = .systemFont(ofSize: 11)
+            allHandsDesc.textColor = AppearanceManager.shared.palette.textSecondary
+            allHandsDesc.widthAnchor.constraint(lessThanOrEqualToConstant: 254).isActive = true
+            stack.addArrangedSubview(allHandsDesc)
+            addAction("🏆 " + PetPinballMode.lastPaw.label, action: .startPetPinballMode(.lastPaw), style: .mint, to: stack)
+            let lastPawDesc = NSTextField(wrappingLabelWithString: PetPinballMode.lastPaw.descriptionText)
+            lastPawDesc.font = .systemFont(ofSize: 11)
+            lastPawDesc.textColor = AppearanceManager.shared.palette.textSecondary
+            lastPawDesc.widthAnchor.constraint(lessThanOrEqualToConstant: 254).isActive = true
+            stack.addArrangedSubview(lastPawDesc)
         }
 
         view.layoutSubtreeIfNeeded()
@@ -185,6 +222,11 @@ final class MenuBarPetPanelViewController: NSViewController {
 
     @objc private func openToyBoxPage() {
         currentPage = .toyBox
+        rebuildContent()
+    }
+
+    @objc private func openPinballModesPage() {
+        currentPage = .pinballModes
         rebuildContent()
     }
 

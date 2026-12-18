@@ -111,15 +111,22 @@ extension PetWorld {
                 (.hideAndSeek, isHideAndSeekActive ? L10n.radialExitHideAndSeek : L10n.radialHideAndSeek),
                 (.petPinball, isPetPinballActive ? L10n.radialExitPetPinball : L10n.radialPetPinball),
             ]
+        case .pinballModes:
+            items = [
+                (.radialBack, L10n.radialBack),
+                (.pinballAllHands, L10n.radialPinballAllHands),
+                (.pinballLastPaw, L10n.radialPinballLastPaw),
+            ]
         }
         let anchor = CGPoint(x: nestPos.x + nestW / 2, y: nestPos.y + nestH)
         let screen = screenContaining(anchor)
         let halfBtn = PetRadialArtwork.buttonSize / 2 + PetRadialArtwork.pixel
         let pad = halfBtn + 6
-        let targetRadius: CGFloat = nestRadialSubmenu == .toyBox ? 90 : (max(nestW, nestH) * 0.5 + 58)
+        let isSubmenu = nestRadialSubmenu != .root
+        let targetRadius: CGFloat = isSubmenu ? 90 : (max(nestW, nestH) * 0.5 + 58)
         let tNorm = min(1, max(0, radialProgress))
         let radius = targetRadius * (1 - pow(1 - tNorm, 3))
-        let spanDegrees: CGFloat = nestRadialSubmenu == .toyBox ? 132 : 114
+        let spanDegrees: CGFloat = nestRadialSubmenu == .toyBox ? 132 : (nestRadialSubmenu == .pinballModes ? 116 : 114)
         let span = spanDegrees * .pi / 180
 
         var baseAngle: CGFloat = .pi / 2
@@ -238,7 +245,7 @@ extension PetWorld {
             triggerWeatherPlay(action, for: p)
         case .snowballPlay:
             triggerManualSnowballPlay(for: p)
-        case .toyBox, .laserPointer, .hideAndSeek, .petPinball, .radialBack, .exitToy,
+        case .toyBox, .laserPointer, .hideAndSeek, .petPinball, .pinballAllHands, .pinballLastPaw, .radialBack, .exitToy,
              .letAllOut, .sleepAllInNest, .resetAllAuto:
             break
         }
@@ -252,7 +259,7 @@ extension PetWorld {
             hoveredRadialAction = nil
             pressedRadialAction = nil
         case .radialBack:
-            nestRadialSubmenu = .root
+            nestRadialSubmenu = nestRadialSubmenu == .pinballModes ? .toyBox : .root
             radialProgress = 0.18
             hoveredRadialAction = nil
             pressedRadialAction = nil
@@ -263,9 +270,23 @@ extension PetWorld {
             closeRadialMenu()
             toggleHideAndSeek()
         case .petPinball:
+            if isPetPinballActive {
+                closeRadialMenu()
+                stopPetPinball()
+            } else {
+                nestRadialSubmenu = .pinballModes
+                radialProgress = 0.18
+                hoveredRadialAction = nil
+                pressedRadialAction = nil
+            }
+        case .pinballAllHands:
             let nestCenter = CGPoint(x: nestPos.x + nestW / 2, y: nestPos.y + nestH / 2)
             closeRadialMenu()
-            togglePetPinball(preferredPoint: nestCenter)
+            startPetPinball(modeOverride: .allHands, preferredPoint: nestCenter)
+        case .pinballLastPaw:
+            let nestCenter = CGPoint(x: nestPos.x + nestW / 2, y: nestPos.y + nestH / 2)
+            closeRadialMenu()
+            startPetPinball(modeOverride: .lastPaw, preferredPoint: nestCenter)
         case .exitToy:
             closeRadialMenu()
             stopActiveToy()
@@ -777,7 +798,8 @@ extension PetWorld {
             updateHover(globalMouse: pt)
             if hoveredPinballSummaryAction == pressedPinball {
                 switch pressedPinball {
-                case .playAgain: startPetPinball()
+                case .playAgain: startPetPinball(modeOverride: pinballMode)
+                case .switchMode: startPetPinball(modeOverride: pinballMode.otherMode)
                 case .exit: stopPetPinball()
                 }
             }

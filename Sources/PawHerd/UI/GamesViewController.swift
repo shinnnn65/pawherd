@@ -6,12 +6,14 @@ final class GamesViewController: NSViewController {
     let recordStore: MiniGameRecordStore?
 
     var onStartHideAndSeek: (() -> Void)?
-    var onStartPetPinball: (() -> Void)?
+    var onStartPetPinball: ((PetPinballMode) -> Void)?
 
     private let headerCard = PixelPanelView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let summaryLabel = NSTextField(wrappingLabelWithString: "")
+    private let modeLabel = NSTextField(labelWithString: L10n.tr("玩法模式", en: "Mode", ja: "モード"))
+    private let modeSegment = NSSegmentedControl()
     private let difficultyLabel = NSTextField(labelWithString: L10n.tr("难度模式", en: "Difficulty", ja: "難易度"))
     private let difficultySegment = NSSegmentedControl()
     private let startButton = PixelActionButton(title: L10n.tr("开始窗口捉迷藏", en: "Play Hide & Seek", ja: "かくれんぼを始める"), style: .primary, target: nil, action: nil)
@@ -73,6 +75,14 @@ final class GamesViewController: NSViewController {
         summaryLabel.font = .systemFont(ofSize: 12)
         summaryLabel.maximumNumberOfLines = 2
 
+        modeLabel.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        modeSegment.segmentCount = 2
+        modeSegment.setLabel(PetPinballMode.allHands.label, forSegment: 0)
+        modeSegment.setLabel(PetPinballMode.lastPaw.label, forSegment: 1)
+        modeSegment.segmentStyle = .rounded
+        modeSegment.target = self
+        modeSegment.action = #selector(modeSegmentChanged(_:))
+
         difficultyLabel.font = .systemFont(ofSize: 11.5, weight: .semibold)
         difficultySegment.segmentCount = 4
         updateDifficultySegmentLabels()
@@ -97,7 +107,7 @@ final class GamesViewController: NSViewController {
         topRow.spacing = 10
         topRow.alignment = .firstBaseline
 
-        let controlsRow = NSStackView(views: [difficultyLabel, difficultySegment, NSView(), startButton, resetButton])
+        let controlsRow = NSStackView(views: [modeLabel, modeSegment, difficultyLabel, difficultySegment, NSView(), startButton, resetButton])
         controlsRow.orientation = .horizontal
         controlsRow.spacing = 8
         controlsRow.alignment = .centerY
@@ -220,6 +230,9 @@ final class GamesViewController: NSViewController {
             }
         }
         comingSoonLabel?.stringValue = L10n.tr("· 更多桌面小游戏敬请期待", en: "· More desktop mini-games coming soon", ja: "· さらにミニゲームを追加予定")
+        modeLabel.stringValue = L10n.tr("玩法模式", en: "Mode", ja: "モード")
+        modeSegment.setLabel(PetPinballMode.allHands.label, forSegment: 0)
+        modeSegment.setLabel(PetPinballMode.lastPaw.label, forSegment: 1)
         difficultyLabel.stringValue = L10n.tr("难度模式", en: "Difficulty", ja: "難易度")
         updateDifficultySegmentLabels()
         resetButton.title = L10n.tr("清空纪录", en: "Reset Stats", ja: "記録を消去")
@@ -232,6 +245,9 @@ final class GamesViewController: NSViewController {
             item.button.style = item.id == selectedGame ? .primary : .secondary
         }
         updateDifficultySegmentLabels()
+        let isPinball = (selectedGame == .petPinball)
+        modeLabel.isHidden = !isPinball
+        modeSegment.isHidden = !isPinball
 
         let desc = MiniGameDescriptor.all.first { $0.id == selectedGame } ?? MiniGameDescriptor.all[0]
         titleLabel.stringValue = desc.title
@@ -282,12 +298,14 @@ final class GamesViewController: NSViewController {
             rebuildScrollSections(stats: stats)
 
         case .petPinball:
-            startButton.title = L10n.tr("开始团子弹珠台", en: "Play Pet Pinball", ja: "ピンボールを始める")
             let stats = (recordStore ?? world.miniGameRecords)?.petPinball ?? PetPinballStats()
+            let mode = stats.preferredMode
+            modeSegment.selectedSegment = (mode == .allHands) ? 0 : 1
+            startButton.title = L10n.tr("开始\(mode.label)", en: "Play \(mode.label)", ja: "\(mode.label)を開始")
             subtitleLabel.stringValue = L10n.tr(
-                "当前下一局难度: \(stats.nextAutoDifficulty.label)",
-                en: "Next Auto Difficulty: \(stats.nextAutoDifficulty.label)",
-                ja: "次の自動難易度: \(stats.nextAutoDifficulty.label)"
+                "\(mode.iconEmoji) \(mode.label) · 下一局难度: \(stats.nextAutoDifficulty.label)",
+                en: "\(mode.iconEmoji) \(mode.label) · Next: \(stats.nextAutoDifficulty.label)",
+                ja: "\(mode.iconEmoji) \(mode.label) · 次回: \(stats.nextAutoDifficulty.label)"
             )
             switch stats.preferredDifficulty {
             case nil: difficultySegment.selectedSegment = 0
@@ -296,29 +314,51 @@ final class GamesViewController: NSViewController {
             case .master: difficultySegment.selectedSegment = 3
             }
 
-            let bestText = stats.bestSurvivalSeconds.map { String(format: "%.1fs", $0) } ?? "--"
-            let bestSub = stats.bestSurvivalPetCount > 0
-                ? L10n.tr("最高同空 \(stats.bestSurvivalPetCount) 只时创下", en: "With \(stats.bestSurvivalPetCount) pets airborne", ja: "\(stats.bestSurvivalPetCount)匹同時滞空で記録")
-                : L10n.tr("尚无生存纪录", en: "No survival run yet", ja: "まだ記録なし")
-            let peakText = stats.maxSimultaneousPets > 0
-                ? L10n.tr("\(stats.maxSimultaneousPets) 只", en: "\(stats.maxSimultaneousPets) Pets", ja: "\(stats.maxSimultaneousPets)匹")
-                : "--"
-            let peakSub = L10n.tr(
-                "共 \(stats.totalRounds) 局 · 达标连胜 \(stats.currentStreak)",
-                en: "\(stats.totalRounds) runs · Streak \(stats.currentStreak)",
-                ja: "全 \(stats.totalRounds) 戦 · 連続達成 \(stats.currentStreak)"
-            )
-            let comboText = stats.maxBounceCombo > 0 ? "x\(stats.maxBounceCombo)" : "--"
-            let comboSub = L10n.tr("累计撞击桌面窗口 \(stats.totalWindowHits) 次", en: "\(stats.totalWindowHits) total window hits", ja: "累計ウィンドウ衝突 \(stats.totalWindowHits) 回")
-            let bonkText = "\(stats.totalPetCollisions)"
-            let bonkSub = L10n.tr("累计极限擦边救球 \(stats.totalClutchSaves) 次", en: "\(stats.totalClutchSaves) clutch edge saves", ja: "累計ギリギリ救出 \(stats.totalClutchSaves) 回")
-
-            let kpis = [
-                (L10n.tr("最长坚持", en: "Best Survival", ja: "最長サバイバル"), bestText, bestSub),
-                (L10n.tr("最高同空", en: "Max Airborne", ja: "最大同時滞空"), peakText, peakSub),
-                (L10n.tr("最高连击", en: "Max Combo", ja: "最大コンボ"), comboText, comboSub),
-                (L10n.tr("宠碰宠总数", en: "Pet Bonks", ja: "仲間同士衝突"), bonkText, bonkSub),
-            ]
+            let kpis: [(String, String, String)]
+            switch mode {
+            case .allHands:
+                let bestText = stats.bestSurvivalSeconds.map { String(format: "%.1fs", $0) } ?? "--"
+                let bestSub = stats.bestSurvivalPetCount > 0
+                    ? L10n.tr("最高同空 \(stats.bestSurvivalPetCount) 只时创下", en: "With \(stats.bestSurvivalPetCount) pets airborne", ja: "\(stats.bestSurvivalPetCount)匹同時滞空で記録")
+                    : L10n.tr("尚无全员护航纪录", en: "No All-Hands run yet", ja: "まだ記録なし")
+                let peakText = stats.maxSimultaneousPets > 0
+                    ? L10n.tr("\(stats.maxSimultaneousPets) 只", en: "\(stats.maxSimultaneousPets) Pets", ja: "\(stats.maxSimultaneousPets)匹")
+                    : "--"
+                let peakSub = L10n.tr(
+                    "全员 \(stats.allHandsRounds) 局 · 达标连胜 \(stats.currentStreak)",
+                    en: "\(stats.allHandsRounds) runs · Streak \(stats.currentStreak)",
+                    ja: "全員 \(stats.allHandsRounds) 戦 · 連続達成 \(stats.currentStreak)"
+                )
+                let comboText = stats.maxBounceCombo > 0 ? "x\(stats.maxBounceCombo)" : "--"
+                let comboSub = L10n.tr("累计撞击桌面窗口 \(stats.totalWindowHits) 次", en: "\(stats.totalWindowHits) total window hits", ja: "累計ウィンドウ衝突 \(stats.totalWindowHits) 回")
+                let bonkText = "\(stats.totalPetCollisions)"
+                let bonkSub = L10n.tr("累计极限擦边救球 \(stats.totalClutchSaves) 次", en: "\(stats.totalClutchSaves) clutch edge saves", ja: "累計ギリギリ救出 \(stats.totalClutchSaves) 回")
+                kpis = [
+                    (L10n.tr("全员最长坚持", en: "Best All-Hands", ja: "全員最長記録"), bestText, bestSub),
+                    (L10n.tr("最高同空", en: "Max Airborne", ja: "最大同時滞空"), peakText, peakSub),
+                    (L10n.tr("最高连击", en: "Max Combo", ja: "最大コンボ"), comboText, comboSub),
+                    (L10n.tr("宠碰宠总数", en: "Pet Bonks", ja: "仲間同士衝突"), bonkText, bonkSub),
+                ]
+            case .lastPaw:
+                let bestText = stats.bestLastPawSeconds.map { String(format: "%.1fs", $0) } ?? "--"
+                let bestSub = stats.bestLastPawPetCount > 0
+                    ? L10n.tr("最后团子共 \(stats.lastPawRounds) 局", en: "\(stats.lastPawRounds) Last Paw runs", ja: "最後の1匹 \(stats.lastPawRounds) 戦")
+                    : L10n.tr("尚无最后团子纪录", en: "No Last Paw run yet", ja: "まだ記録なし")
+                let soloText = stats.bestLastStandingSeconds > 0.05
+                    ? String(format: "%.1fs", stats.bestLastStandingSeconds)
+                    : "--"
+                let soloSub = L10n.tr("残局独苗最长坚持", en: "Longest solo clutch", ja: "残り1匹の最長粘り")
+                let reviveText = "\(stats.totalRevives)"
+                let reviveSub = L10n.tr("连击满 12 复活返场次数", en: "Buddies revived via +12 combo", ja: "12コンボ復活の累計回数")
+                let comboText = stats.maxBounceCombo > 0 ? "x\(stats.maxBounceCombo)" : "--"
+                let comboSub = L10n.tr("累计极限擦边救球 \(stats.totalClutchSaves) 次", en: "\(stats.totalClutchSaves) clutch edge saves", ja: "累計ギリギリ救出 \(stats.totalClutchSaves) 回")
+                kpis = [
+                    (L10n.tr("最后团子最长", en: "Best Last Paw", ja: "最後の1匹最長"), bestText, bestSub),
+                    (L10n.tr("残局独撑", en: "Best Solo Clutch", ja: "独り粘り最長"), soloText, soloSub),
+                    (L10n.tr("累计复活", en: "Total Revives", ja: "累計復活"), reviveText, reviveSub),
+                    (L10n.tr("最高连击", en: "Max Combo", ja: "最大コンボ"), comboText, comboSub),
+                ]
+            }
             for (idx, item) in kpis.enumerated() where idx < kpiCards.count {
                 kpiCards[idx].title.stringValue = item.0
                 kpiCards[idx].value.stringValue = item.1
@@ -663,15 +703,18 @@ final class GamesViewController: NSViewController {
                         ?? L10n.appDisplayName(id: id, fallback: id)
                 }
                 let mvpText = mvpName.map { " · MVP \($0)" } ?? ""
+                let reviveText = rec.revives > 0
+                    ? L10n.tr(" · 复活 \(rec.revives)", en: " · Revives \(rec.revives)", ja: " · 復活 \(rec.revives)")
+                    : ""
                 let bestText = rec.isNewBest ? " · NEW BEST" : ""
                 let summary = NSTextField(
                     labelWithString: L10n.tr(
-                        String(format: "%@ · 坚持 %.1fs · 同空 %d/%d · 连击 x%d · 撞窗 %d · 互撞 %d%@%@",
-                               rec.difficulty.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.maxCombo, rec.windowHits, rec.petCollisions, mvpText, bestText),
-                        en: String(format: "%@ · %.1fs · Peak %d/%d · Combo x%d · Win %d · Bonks %d%@%@",
-                                   rec.difficulty.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.maxCombo, rec.windowHits, rec.petCollisions, mvpText, bestText),
-                        ja: String(format: "%@ · %.1fs · 同時 %d/%d · コンボ x%d · 窓 %d · 衝突 %d%@%@",
-                                   rec.difficulty.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.maxCombo, rec.windowHits, rec.petCollisions, mvpText, bestText)
+                        String(format: "%@ %@ · %@ · 坚持 %.1fs · 同空 %d/%d · 连击 x%d%@%@%@",
+                               rec.mode.iconEmoji, rec.mode.label, rec.difficulty.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.maxCombo, reviveText, mvpText, bestText),
+                        en: String(format: "%@ %@ · %@ · %.1fs · Peak %d/%d · Combo x%d%@%@%@",
+                                   rec.mode.iconEmoji, rec.mode.label, rec.difficulty.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.maxCombo, reviveText, mvpText, bestText),
+                        ja: String(format: "%@ %@ · %@ · %.1fs · 同時 %d/%d · コンボ x%d%@%@%@",
+                                   rec.mode.iconEmoji, rec.mode.label, rec.difficulty.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.maxCombo, reviveText, mvpText, bestText)
                     )
                 )
                 summary.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
@@ -712,6 +755,7 @@ final class GamesViewController: NSViewController {
         titleLabel.textColor = p.textPrimary
         subtitleLabel.textColor = p.primaryBtnBg
         summaryLabel.textColor = p.textSecondary
+        modeLabel.textColor = p.textSecondary
         difficultyLabel.textColor = p.textSecondary
 
         for sub in gameSelector.arrangedSubviews where sub.tag == 901 {
@@ -732,6 +776,13 @@ final class GamesViewController: NSViewController {
         } else if sender.tag >= 0 && sender.tag < gameButtons.count {
             selectedGame = gameButtons[sender.tag].id
         }
+        reloadData()
+    }
+
+    @objc private func modeSegmentChanged(_ sender: NSSegmentedControl) {
+        let store = recordStore ?? world.miniGameRecords
+        let chosen: PetPinballMode = (sender.selectedSegment == 1) ? .lastPaw : .allHands
+        store?.setPetPinballPreferredMode(chosen)
         reloadData()
     }
 
@@ -765,7 +816,8 @@ final class GamesViewController: NSViewController {
         case .hideAndSeek:
             onStartHideAndSeek?()
         case .petPinball:
-            onStartPetPinball?()
+            let mode = (recordStore ?? world.miniGameRecords)?.petPinball.preferredMode ?? .allHands
+            onStartPetPinball?(mode)
         }
     }
 

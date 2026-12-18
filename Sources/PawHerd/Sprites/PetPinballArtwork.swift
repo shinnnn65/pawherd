@@ -277,12 +277,39 @@ enum PetPinballArtwork {
         NSGraphicsContext.restoreGraphicsState()
     }
 
+    static func summaryCardRect(in screen: CGRect) -> CGRect {
+        let w: CGFloat = 384
+        let h: CGFloat = 204
+        return CGRect(
+            x: (screen.midX - w / 2).rounded(),
+            y: (screen.midY - h / 2 + 24).rounded(),
+            width: w,
+            height: h
+        )
+    }
+
+    static func summarySwitchModeRect(card: CGRect) -> CGRect {
+        CGRect(x: card.minX + 16, y: card.minY + 52, width: card.width - 32, height: 26)
+    }
+
+    static func summaryPlayAgainRect(card: CGRect) -> CGRect {
+        let btnW = (card.width - 42) / 2
+        return CGRect(x: card.minX + 16, y: card.minY + 14, width: btnW, height: 30)
+    }
+
+    static func summaryExitRect(card: CGRect) -> CGRect {
+        let btnW = (card.width - 42) / 2
+        return CGRect(x: card.minX + 16 + btnW + 10, y: card.minY + 14, width: btnW, height: 30)
+    }
+
     static func drawSummaryCard(
         ctx: CGContext,
         boxOrigin: CGPoint,
         card: CGRect,
         playRect: CGRect,
         exitRect: CGRect,
+        switchModeRect: CGRect? = nil,
+        switchModeLabel: String = "",
         title: String,
         detail: String,
         highlightLine: String,
@@ -315,9 +342,9 @@ enum PetPinballArtwork {
             string: highlightLine,
             attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: hex("5EEAD4")]
         )
-        hiAttr.draw(in: CGRect(x: localCard.minX + 16, y: localCard.maxY - 110, width: localCard.width - 32, height: 22))
+        hiAttr.draw(in: CGRect(x: localCard.minX + 16, y: localCard.maxY - 108, width: localCard.width - 32, height: 20))
 
-        func drawBtn(_ globalRect: CGRect, label: String, baseColor: NSColor, strokeColor: NSColor, hovered: Bool, pressed: Bool) {
+        func drawBtn(_ globalRect: CGRect, label: String, baseColor: NSColor, strokeColor: NSColor, hovered: Bool, pressed: Bool, fontSize: CGFloat = 12) {
             let local = CGRect(
                 x: boxOrigin.x + (globalRect.minX - card.minX),
                 y: boxOrigin.y + (globalRect.minY - card.minY),
@@ -331,12 +358,15 @@ enum PetPinballArtwork {
             (hovered ? hex("FDE047") : strokeColor).setStroke(); p.lineWidth = 1.5; p.stroke()
             let str = NSAttributedString(
                 string: label,
-                attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: NSColor.white]
+                attributes: [.font: NSFont.systemFont(ofSize: fontSize, weight: .bold), .foregroundColor: NSColor.white]
             )
             let sSz = str.size()
             str.draw(at: CGPoint(x: local.midX - sSz.width / 2, y: local.midY - sSz.height / 2))
         }
 
+        if let switchRect = switchModeRect, !switchModeLabel.isEmpty {
+            drawBtn(switchRect, label: switchModeLabel, baseColor: hex("3730A3"), strokeColor: hex("A5B4FC"), hovered: hoverCode == 3, pressed: pressCode == 3, fontSize: 11.5)
+        }
         drawBtn(playRect, label: L10n.playAgain, baseColor: hex("0D9488"), strokeColor: hex("99F6E4"), hovered: hoverCode == 1, pressed: pressCode == 1)
         drawBtn(exitRect, label: L10n.exitAction, baseColor: hex("334155"), strokeColor: hex("94A3B8"), hovered: hoverCode == 2, pressed: pressCode == 2)
 

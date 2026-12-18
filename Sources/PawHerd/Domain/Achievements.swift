@@ -82,7 +82,7 @@ enum AchievementID: String, Codable, CaseIterable {
     case hsGradeS
     case hsMasterClear
 
-    // Desktop Games · Pet Pinball (8)
+    // Desktop Games · Pet Pinball (11)
     case pbFirstBounce
     case pbClutchSaver
     case pbTripleJuggle
@@ -91,6 +91,9 @@ enum AchievementID: String, Codable, CaseIterable {
     case pbStreakMaster
     case pbGradeS
     case pbMasterLegend
+    case pbLastPawSolo
+    case pbClutchRevive
+    case pbDualModeMaster
 
     var category: AchievementCategory {
         switch self {
@@ -99,7 +102,8 @@ enum AchievementID: String, Codable, CaseIterable {
         case .firstSprout, .sevenDaysTogether, .growingStrong, .thirtyDaysTogether, .desktopElder, .hundredDaysTotal:
             return .growth
         case .hsFirstClear, .hsWindowFlipper, .hsEagleEye, .hsMultiScreenHunter, .hsClutchClear, .hsStreakMaster, .hsGradeS, .hsMasterClear,
-             .pbFirstBounce, .pbClutchSaver, .pbTripleJuggle, .pbBumperChaos, .pbComboMaster, .pbStreakMaster, .pbGradeS, .pbMasterLegend:
+             .pbFirstBounce, .pbClutchSaver, .pbTripleJuggle, .pbBumperChaos, .pbComboMaster, .pbStreakMaster, .pbGradeS, .pbMasterLegend,
+             .pbLastPawSolo, .pbClutchRevive, .pbDualModeMaster:
             return .game
         }
     }
@@ -108,11 +112,11 @@ enum AchievementID: String, Codable, CaseIterable {
         switch self {
         case .firstEncounter, .smallRanch, .firstSprout, .sevenDaysTogether, .hsFirstClear, .hsWindowFlipper, .pbFirstBounce, .pbClutchSaver:
             return .bronze
-        case .livelyDesktop, .categoryCollector, .growingStrong, .thirtyDaysTogether, .hsEagleEye, .hsMultiScreenHunter, .pbTripleJuggle, .pbBumperChaos:
+        case .livelyDesktop, .categoryCollector, .growingStrong, .thirtyDaysTogether, .hsEagleEye, .hsMultiScreenHunter, .pbTripleJuggle, .pbBumperChaos, .pbLastPawSolo:
             return .silver
-        case .ranchMaster, .aiSquad, .desktopElder, .hsClutchClear, .hsStreakMaster, .hsGradeS, .pbComboMaster, .pbStreakMaster, .pbGradeS:
+        case .ranchMaster, .aiSquad, .desktopElder, .hsClutchClear, .hsStreakMaster, .hsGradeS, .pbComboMaster, .pbStreakMaster, .pbGradeS, .pbClutchRevive:
             return .gold
-        case .ranchLegend, .hundredDaysTotal, .hsMasterClear, .pbMasterLegend:
+        case .ranchLegend, .hundredDaysTotal, .hsMasterClear, .pbMasterLegend, .pbDualModeMaster:
             return .prismatic
         }
     }
@@ -148,6 +152,9 @@ enum AchievementID: String, Codable, CaseIterable {
         case .pbStreakMaster: return "medal_pb_streak_master"
         case .pbGradeS: return "medal_pb_grade_s"
         case .pbMasterLegend: return "medal_pb_master_legend"
+        case .pbLastPawSolo: return "medal_pb_last_paw_solo"
+        case .pbClutchRevive: return "medal_pb_clutch_revive"
+        case .pbDualModeMaster: return "medal_pb_dual_mode_master"
         }
     }
 
@@ -185,6 +192,9 @@ enum AchievementID: String, Codable, CaseIterable {
         case .pbStreakMaster: return L10n.tr("不败蹦床", en: "Unstoppable", ja: "無敗トランポリン")
         case .pbGradeS: return L10n.tr("S 级弹珠手", en: "S-Rank Pinballer", ja: "Sランクピンボーラー")
         case .pbMasterLegend: return L10n.tr("大师乱斗王", en: "Master Juggler", ja: "マスター乱闘王")
+        case .pbLastPawSolo: return L10n.tr("独苗求生", en: "Last Paw Hero", ja: "最後の1匹ヒーロー")
+        case .pbClutchRevive: return L10n.tr("绝境返场", en: "Clutch Reviver", ja: "奇跡の復活劇")
+        case .pbDualModeMaster: return L10n.tr("双模制霸", en: "Dual-Mode Ace", ja: "両モード制覇")
         }
     }
 
@@ -236,7 +246,7 @@ enum AchievementID: String, Codable, CaseIterable {
             return L10n.tr("在「躲猫猫大师」难度下完成全清", en: "Clear a round on Master difficulty", ja: "「マスター」難易度で全クリアを達成する")
 
         case .pbFirstBounce:
-            return L10n.tr("在「团子弹珠台」单局坚持满 15 秒", en: "Survive at least 15s in a round of Pet Pinball", ja: "「ペットピンボール」で15秒以上サバイバルする")
+            return L10n.tr("在「全员护航」模式单局坚持满 15 秒", en: "Survive at least 15s in All-Hands Pet Pinball", ja: "「全員キープ」モードで15秒以上サバイバルする")
         case .pbClutchSaver:
             return L10n.tr("在团子弹珠台中完成一次蹦床边缘极限救球", en: "Pull off an edge clutch save on the trampoline", ja: "トランポリンの端でギリギリセーブを決める")
         case .pbTripleJuggle:
@@ -248,9 +258,15 @@ enum AchievementID: String, Codable, CaseIterable {
         case .pbStreakMaster:
             return L10n.tr("在团子弹珠台中达成 5 局连续达标", en: "Reach a 5-round qualifying streak in Pet Pinball", ja: "ペットピンボールで5連続達成を記録する")
         case .pbGradeS:
-            return L10n.tr("在团子弹珠台单局获得 S 级评分", en: "Earn an S grade in a round of Pet Pinball", ja: "ペットピンボールでSランクを獲得する")
+            return L10n.tr("在团子弹珠台任意模式单局获得 S 级评分", en: "Earn an S grade in any mode of Pet Pinball", ja: "ペットピンボールのいずれかのモードでSランクを獲得する")
         case .pbMasterLegend:
-            return L10n.tr("在「大师乱斗」难度下坚持满 30 秒", en: "Survive at least 30s on Master difficulty", ja: "「マスター」難易度で30秒以上サバイバルする")
+            return L10n.tr("在「大师乱斗」难度下「全员护航」坚持满 30 秒", en: "Survive 30s in All-Hands on Master difficulty", ja: "「マスター」難易度の全員キープで30秒以上耐える")
+        case .pbLastPawSolo:
+            return L10n.tr("在「最后团子」模式中，仅剩最后 1 只在空时再坚持满 15 秒", en: "Survive 15s with only the last pet aloft in Last Paw mode", ja: "「最後の1匹」モードで残り1匹から15秒以上耐える")
+        case .pbClutchRevive:
+            return L10n.tr("在「最后团子」模式中，通过高连击复活 1 只落地伙伴", en: "Revive a dropped pet via high combo in Last Paw mode", ja: "「最後の1匹」モードで高コンボ復活を1回成功させる")
+        case .pbDualModeMaster:
+            return L10n.tr("在「全员护航」与「最后团子」双模式均获得 A 级以上评分", en: "Earn Grade A or higher in both All-Hands and Last Paw modes", ja: "「全員キープ」と「最後の1匹」の両モードでAランク以上を獲得する")
         }
     }
 
@@ -511,8 +527,10 @@ final class AchievementStore {
         newlyReady: inout [AchievementID]
     ) {
         let rounds = latestRound.map { [$0] + stats.recentRounds } ?? stats.recentRounds
+        let allHandsRounds = rounds.filter { $0.mode == .allHands }
+        let lastPawRounds = rounds.filter { $0.mode == .lastPaw }
 
-        if (stats.bestSurvivalSeconds ?? 0) >= 15.0 || rounds.contains(where: { $0.survivalSeconds >= 15.0 }) {
+        if (stats.bestSurvivalSeconds ?? 0) >= 15.0 || allHandsRounds.contains(where: { $0.survivalSeconds >= 15.0 }) {
             checkReady(.pbFirstBounce, at: now, changed: &changed, newlyReady: &newlyReady)
         }
         if stats.totalClutchSaves >= 1 || rounds.contains(where: { $0.clutchSaves >= 1 }) {
@@ -533,8 +551,21 @@ final class AchievementStore {
         if rounds.contains(where: { $0.grade == .s }) {
             checkReady(.pbGradeS, at: now, changed: &changed, newlyReady: &newlyReady)
         }
-        if rounds.contains(where: { $0.difficulty == .master && $0.survivalSeconds >= 30.0 }) {
+        if allHandsRounds.contains(where: { $0.difficulty == .master && $0.survivalSeconds >= 30.0 }) {
             checkReady(.pbMasterLegend, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.bestLastStandingSeconds >= 15.0 || lastPawRounds.contains(where: { $0.lastStandingSeconds >= 15.0 }) {
+            checkReady(.pbLastPawSolo, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.totalRevives >= 1 || lastPawRounds.contains(where: { $0.revives >= 1 }) {
+            checkReady(.pbClutchRevive, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        let hasAllHandsA = PetPinballStats.gradeRank(stats.allHandsBestGrade) >= 3
+            || allHandsRounds.contains(where: { $0.grade == .a || $0.grade == .s })
+        let hasLastPawA = PetPinballStats.gradeRank(stats.lastPawBestGrade) >= 3
+            || lastPawRounds.contains(where: { $0.grade == .a || $0.grade == .s })
+        if hasAllHandsA && hasLastPawA {
+            checkReady(.pbDualModeMaster, at: now, changed: &changed, newlyReady: &newlyReady)
         }
     }
 

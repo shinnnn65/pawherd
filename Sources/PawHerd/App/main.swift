@@ -790,7 +790,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if (event.keyCode == 36 || event.keyCode == 76),
                world.isPetPinballActive, world.pinballPhase == .summary {
-                world.startPetPinball()
+                world.startPetPinball(modeOverride: world.pinballMode)
                 return true
             }
             guard event.keyCode == 53 else { return false }
@@ -870,6 +870,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             world.toggleHideAndSeek()
         case .togglePetPinball:
             world.togglePetPinball(preferredPoint: NSEvent.mouseLocation)
+        case .startPetPinballMode(let mode):
+            world.startPetPinball(modeOverride: mode, preferredPoint: NSEvent.mouseLocation)
         case .showGames:
             showGames()
         }
@@ -947,11 +949,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.mainWindow?.window?.orderOut(nil)
                 self?.world.startHideAndSeek()
             }
-            controller.onStartPetPinball = { [weak self] in
+            controller.onStartPetPinball = { [weak self] mode in
                 let anchor = self?.mainWindow?.window.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
                     ?? NSEvent.mouseLocation
                 self?.mainWindow?.window?.orderOut(nil)
-                self?.world.startPetPinball(preferredPoint: anchor)
+                self?.world.startPetPinball(modeOverride: mode, preferredPoint: anchor)
             }
             controller.onCaptureEncounter = { [weak self] enc in
                 self?.captureWildEncounter(enc)

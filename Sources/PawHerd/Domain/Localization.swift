@@ -195,6 +195,9 @@ enum L10n {
     static var radialExitHideAndSeek: String { tr("退出捉迷藏", en: "Exit Hide & Seek", ja: "かくれんぼ終了") }
     static var radialPetPinball: String { tr("团子弹珠台", en: "Pet Pinball", ja: "ペットピンボール") }
     static var radialExitPetPinball: String { tr("退出弹珠台", en: "Exit Pinball", ja: "ピンボール終了") }
+    static var radialPinballModes: String { tr("选择模式", en: "Pick Mode", ja: "モード選択") }
+    static var radialPinballAllHands: String { tr("全员护航", en: "All-Hands", ja: "全員キープ") }
+    static var radialPinballLastPaw: String { tr("最后团子", en: "Last Paw", ja: "最後の1匹") }
     static var radialSnowball: String { tr("打雪仗", en: "Snowball", ja: "雪合戦") }
     static var radialSplash: String { tr("踩水花", en: "Splash", ja: "水たまり") }
     static var radialChaseLeaf: String { tr("追落叶", en: "Chase Leaves", ja: "落ち葉追い") }

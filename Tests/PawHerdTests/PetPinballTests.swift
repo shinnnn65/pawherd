@@ -499,6 +499,7 @@ final class PetPinballTests: XCTestCase {
             world.pinballPhase = .playing
             world.pinballTelegraph = nil
             world.pinballBumpers.removeAll() // measure pure ballistic arc height
+            world.pinballBumperBlueprints.removeAll()
 
             world.pinballPaddleX = arena.minX + arena.width * 0.42
             pet.pinball.phase = .airborne
@@ -532,7 +533,7 @@ final class PetPinballTests: XCTestCase {
         world.pinballTelegraph = nil
         world.syncPinballBumpersIfNeeded(force: true)
 
-        let star = world.pinballBumpers.first { $0.kind == .star && $0.id == "bumper_mid_star" }!
+        let star = world.pinballBumpers.first { $0.kind == .star }!
         pet.pinball.phase = .airborne
         pet.x = star.center.x - pet.w / 2 - 4
         pet.y = star.center.y - pet.h / 2
@@ -724,7 +725,7 @@ final class PetPinballTests: XCTestCase {
         world.pinballTelegraph = nil
         world.syncPinballBumpersIfNeeded(force: true)
 
-        let star = world.pinballBumpers.first { $0.kind == .star && $0.id == "bumper_mid_star" }!
+        let star = world.pinballBumpers.first { $0.kind == .star }!
         pet.pinball.phase = .airborne
         pet.pinball.tuckTimer = 0
         pet.x = star.center.x - pet.w / 2 - 4
@@ -799,6 +800,7 @@ final class PetPinballTests: XCTestCase {
         world.pinballPhase = .playing
         world.pinballTelegraph = nil
         world.pinballBumpers.removeAll()
+        world.pinballBumperBlueprints.removeAll()
 
         pet.pinball.phase = .airborne
         pet.pinball.tuckTimer = 0
@@ -832,5 +834,318 @@ final class PetPinballTests: XCTestCase {
         world.tick(1.0 / 60.0)
         XCTAssertGreaterThan(pet.vy, 0)
         XCTAssertNotEqual(pet.pinball.visualMode, .danger, "Paddle save must clear danger state")
+    }
+
+    func testCabinRadialMenuThreeLevelPinballModesAndBackNavigation() {
+        let world = makeWorld()
+        let pet = makePet("claude", x: 300)
+        world.pets = [pet]
+
+        // Level 1 (.root) -> open .toyBox
+        world.openNestRadialMenu()
+        world.radialProgress = 1.0
+        XCTAssertEqual(world.nestRadialSubmenu, .root)
+        let rootButtons = world.nestRadialButtons()
+        guard let toyBoxBtn = rootButtons.first(where: { $0.action == .toyBox }) else {
+            XCTFail("Expected .toyBox button in root radial menu")
+            return
+        }
+        world.handleMouseDown(globalPt: toyBoxBtn.center)
+        world.handleMouseUp(globalPt: toyBoxBtn.center)
+        XCTAssertEqual(world.nestRadialSubmenu, .toyBox)
+        world.radialProgress = 1.0
+
+        // Level 2 (.toyBox) -> click .petPinball -> opens Level 3 (.pinballModes)
+        let toyButtons = world.nestRadialButtons()
+        guard let pinballBtn = toyButtons.first(where: { $0.action == .petPinball }) else {
+            XCTFail("Expected .petPinball button in toyBox radial menu")
+            return
+        }
+        world.handleMouseDown(globalPt: pinballBtn.center)
+        world.handleMouseUp(globalPt: pinballBtn.center)
+        XCTAssertEqual(world.nestRadialSubmenu, .pinballModes)
+        XCTAssertFalse(world.isPetPinballActive)
+        world.radialProgress = 1.0
+
+        let modeButtons = world.nestRadialButtons()
+        XCTAssertTrue(modeButtons.contains { $0.action == .radialBack })
+        XCTAssertTrue(modeButtons.contains { $0.action == .pinballAllHands })
+        XCTAssertTrue(modeButtons.contains { $0.action == .pinballLastPaw })
+
+        // Back from .pinballModes returns to .toyBox (not .root)
+        let backBtn = modeButtons.first { $0.action == .radialBack }!
+        world.handleMouseDown(globalPt: backBtn.center)
+        world.handleMouseUp(globalPt: backBtn.center)
+        XCTAssertEqual(world.nestRadialSubmenu, .toyBox)
+        world.radialProgress = 1.0
+
+        // Re-enter .pinballModes and select Last Paw mode
+        world.handleMouseDown(globalPt: pinballBtn.center)
+        world.handleMouseUp(globalPt: pinballBtn.center)
+        XCTAssertEqual(world.nestRadialSubmenu, .pinballModes)
+        world.radialProgress = 1.0
+        let lastPawBtn = world.nestRadialButtons().first { $0.action == .pinballLastPaw }!
+        world.handleMouseDown(globalPt: lastPawBtn.center)
+        world.handleMouseUp(globalPt: lastPawBtn.center)
+        XCTAssertTrue(world.isPetPinballActive)
+        XCTAssertEqual(world.pinballMode, .lastPaw)
+        XCTAssertFalse(world.radialMenuOpen)
+    }
+
+    func testLastPawModeSurvivesFirstDropAndEndsWhenLastPetDrops() {
+        let storeURL = makeTempStoreURL()
+        defer { try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent()) }
+        let store = MiniGameRecordStore(fileURL: storeURL)
+
+        let arena = CGRect(x: 0, y: 0, width: 960, height: 600)
+        let world = makeWorld(screens: [arena], windows: { [] })
+        world.miniGameRecords = store
+        let p1 = makePet("claude", x: 250)
+        let p2 = makePet("codex", x: 550)
+        world.pets = [p1, p2]
+
+        world.startPetPinball(modeOverride: .lastPaw, difficultyOverride: .standard)
+        world.pinballPhase = .playing
+        world.pinballTelegraph = nil
+        world.pinballBumpers.removeAll()
+        world.pinballBumperBlueprints.removeAll()
+        p1.pinball.phase = .airborne
+        p2.pinball.phase = .airborne
+
+        // Drop p1 far from paddle while p2 stays safely high
+        world.pinballPaddleX = 700
+        p1.x = 60
+        p1.y = arena.minY - 2
+        p1.vx = 0
+        p1.vy = -420
+        p2.x = 500
+        p2.y = 420
+        p2.vx = 0
+        p2.vy = 120
+
+        world.tick(1.0 / 30.0)
+        XCTAssertEqual(world.pinballPhase, .playing, "Last Paw mode must keep playing while at least 1 pet remains aloft")
+        XCTAssertEqual(p1.pinball.phase, .dropped)
+        XCTAssertEqual(p2.pinball.phase, .airborne)
+        XCTAssertTrue(world.pinballHadElimination)
+
+        // Advance a bit while p2 is the sole survivor -> lastStandingSeconds increases
+        for _ in 0..<15 {
+            p2.y = 420
+            p2.vy = 40
+            world.tick(1.0 / 30.0)
+        }
+        XCTAssertGreaterThan(world.pinballLastStandingSeconds, 0.4)
+
+        // Now drop p2 -> round ends and records lastPaw stats
+        p2.x = 60
+        p2.y = arena.minY - 2
+        p2.vx = 0
+        p2.vy = -420
+        world.tick(1.0 / 30.0)
+        XCTAssertEqual(world.pinballPhase, .summary)
+        XCTAssertEqual(world.pinballLastRecord?.mode, .lastPaw)
+        XCTAssertEqual(store.petPinball.lastPawRounds, 1)
+        XCTAssertNotNil(store.petPinball.bestLastPawSeconds)
+        XCTAssertGreaterThan(store.petPinball.bestLastStandingSeconds, 0.4)
+    }
+
+    func testLastPawEndsImmediatelyWhenAllInPlayPetsDropEvenIfWaitingPetsRemain() {
+        let storeURL = makeTempStoreURL()
+        defer { try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent()) }
+        let store = MiniGameRecordStore(fileURL: storeURL)
+
+        let arena = CGRect(x: 0, y: 0, width: 960, height: 600)
+        let world = makeWorld(screens: [arena], windows: { [] })
+        world.miniGameRecords = store
+        let p1 = makePet("claude", x: 200)
+        let p2 = makePet("codex", x: 350)
+        let p3 = makePet("gemini", x: 500)
+        let p4 = makePet("cursor", x: 650)
+        world.pets = [p1, p2, p3, p4]
+
+        world.startPetPinball(modeOverride: .lastPaw, difficultyOverride: .standard)
+        world.pinballPhase = .playing
+        world.pinballTelegraph = nil
+        world.pinballBumpers.removeAll()
+        world.pinballBumperBlueprints.removeAll()
+
+        p1.pinball.phase = .airborne
+        p2.pinball.phase = .airborne
+        p3.pinball.phase = .airborne
+        p4.pinball.phase = .waiting
+
+        world.pinballPaddleX = 850
+        p1.x = 60; p1.y = arena.minY - 2; p1.vx = 0; p1.vy = -420
+        p2.x = 120; p2.y = arena.minY - 2; p2.vx = 0; p2.vy = -420
+        p3.x = 180; p3.y = arena.minY - 2; p3.vx = 0; p3.vy = -420
+
+        world.tick(1.0 / 30.0)
+        XCTAssertEqual(world.pinballPhase, .summary, "Last Paw mode must end immediately when all in-play pets drop, even if .waiting pets remain")
+        XCTAssertNil(world.pinballTelegraph, "Must not launch a waiting pet after all active pets have dropped")
+        XCTAssertEqual(store.petPinball.lastPawRounds, 1)
+    }
+
+    func testRandomizedPinballBumperLayoutsVaryAcrossRoundsAndMoveSmoothly() {
+        let arena = CGRect(x: 0, y: 0, width: 960, height: 600)
+        let world = makeWorld(screens: [arena], windows: { [] })
+        let pet = makePet("claude", x: 300)
+        world.pets = [pet]
+
+        // Standard: mostly stationary map (1 moving out of 8, mushrooms stay stationary)
+        world.startPetPinball(difficultyOverride: .standard)
+        let stdPositions = world.pinballBumpers.map(\.center)
+        XCTAssertEqual(world.pinballBumpers.count, 8)
+        XCTAssertGreaterThanOrEqual(world.pinballBumpers.count { $0.kind == .star }, 2)
+        XCTAssertGreaterThanOrEqual(world.pinballBumpers.count { $0.kind == .cloud }, 2)
+        XCTAssertGreaterThanOrEqual(world.pinballBumpers.count { $0.kind == .mushroom }, 2)
+        let stdMobile = world.pinballBumpers.count { $0.motion != .stationary }
+        XCTAssertEqual(stdMobile, 1, "Standard difficulty should keep most props stationary with only 1 gentle mover")
+        XCTAssertTrue(world.pinballBumpers.filter { $0.kind == .mushroom }.allSatisfy { $0.motion == .stationary })
+
+        // Tricky: half mobile (4/8)
+        world.stopPetPinball()
+        world.startPetPinball(difficultyOverride: .tricky)
+        let trickyPositions = world.pinballBumpers.map(\.center)
+        let trickyMobile = world.pinballBumpers.count { $0.motion != .stationary }
+        XCTAssertEqual(trickyMobile, 4, "Tricky difficulty should have half mobile and half stationary props")
+        XCTAssertNotEqual(stdPositions, trickyPositions, "Each round should generate a fresh randomized bumper layout")
+
+        // Master: high-dynamics map (6/8 mobile, 2 stationary anchors) & movers actually move smoothly inside arena
+        world.stopPetPinball()
+        world.startPetPinball(difficultyOverride: .master)
+        let masterStartPositions = world.pinballBumpers.map(\.center)
+        let masterMobile = world.pinballBumpers.count { $0.motion != .stationary }
+        XCTAssertEqual(masterMobile, 6, "Master difficulty should have 6 mobile props and 2 stationary anchors")
+        XCTAssertGreaterThan(masterMobile, trickyMobile)
+        XCTAssertGreaterThan(trickyMobile, stdMobile)
+
+        world.pinballPhase = .playing
+        world.pinballTelegraph = nil
+        pet.pinball.phase = .airborne
+        pet.x = 480; pet.y = 520; pet.vx = 0; pet.vy = 20
+        for _ in 0..<45 {
+            pet.x = 480; pet.y = 520; pet.vx = 0; pet.vy = 20
+            world.tick(1.0 / 30.0)
+        }
+        let movedCount = zip(masterStartPositions, world.pinballBumpers).filter { prev, cur in
+            hypot(prev.x - cur.center.x, prev.y - cur.center.y) > 2.0
+        }.count
+        XCTAssertGreaterThanOrEqual(movedCount, 4, "Mobile bumpers on Master should move smoothly during play")
+        XCTAssertLessThanOrEqual(movedCount, 6, "Stationary anchor bumpers must not move")
+        for b in world.pinballBumpers {
+            XCTAssertTrue(arena.contains(b.center), "Moving bumper must stay inside arena")
+        }
+    }
+
+    func testLastPawComboRevivesDroppedPetBackAirborne() {
+        let arena = CGRect(x: 0, y: 0, width: 960, height: 600)
+        let world = makeWorld(screens: [arena], windows: { [] })
+        let p1 = makePet("claude", x: 250)
+        let p2 = makePet("codex", x: 550)
+        world.pets = [p1, p2]
+
+        world.startPetPinball(modeOverride: .lastPaw, difficultyOverride: .standard)
+        world.pinballPhase = .playing
+        world.pinballTelegraph = nil
+        world.syncPinballBumpersIfNeeded(force: true)
+
+        // Put p1 in .dropped state and p2 airborne
+        p1.pinball.phase = .dropped
+        p1.x = 180
+        p1.y = arena.minY
+        p2.pinball.phase = .airborne
+        world.pinballHadElimination = true
+        world.pinballReviveComboProgress = PetWorld.pinballReviveComboTarget - 2
+
+        // Hit the mid star bumper (+2 combo) to reach 12/12 and trigger revive
+        let star = world.pinballBumpers.first { $0.kind == .star }!
+        p2.x = star.center.x - p2.w / 2 - 4
+        p2.y = star.center.y - p2.h / 2
+        p2.vx = 300
+        p2.vy = 140
+        world.tick(1.0 / 60.0)
+
+        XCTAssertEqual(world.pinballRevives, 1, "Reaching +12 combo with a dropped pet should revive 1 pet")
+        XCTAssertEqual(p1.pinball.phase, .airborne, "Revived pet should launch back into airborne phase")
+        XCTAssertGreaterThan(p1.vy, 200, "Revived pet should launch upward into the arena")
+        XCTAssertEqual(world.pinballReviveComboProgress, 0, "Revive combo gauge should reset after triggering")
+    }
+
+    func testSummaryCardSwitchModeButtonStartsOtherMode() {
+        let arena = CGRect(x: 0, y: 0, width: 960, height: 600)
+        let world = makeWorld(screens: [arena], windows: { [] })
+        let pet = makePet("claude", x: 300)
+        world.pets = [pet]
+
+        world.startPetPinball(modeOverride: .allHands, difficultyOverride: .standard)
+        world.pinballPhase = .playing
+        world.finishPetPinballRound(droppedPet: pet)
+        XCTAssertEqual(world.pinballPhase, .summary)
+
+        guard let snap = PetPinballRenderSnapshot(world: world, screen: arena),
+              let switchRect = snap.switchModeRect else {
+            XCTFail("Expected summary snapshot with switchModeRect")
+            return
+        }
+        XCTAssertFalse(snap.switchModeLabel.isEmpty)
+        let center = CGPoint(x: switchRect.midX, y: switchRect.midY)
+        XCTAssertTrue(world.updatePetPinballHover(at: center))
+        XCTAssertEqual(world.hoveredPinballSummaryAction, .switchMode)
+
+        world.handleMouseDown(globalPt: center)
+        world.handleMouseUp(globalPt: center)
+        XCTAssertEqual(world.pinballMode, .lastPaw, "Clicking switchMode should immediately start the other mode")
+        XCTAssertEqual(world.pinballPhase, .intro)
+    }
+
+    func testDualModeAchievementsDistinguishModesAndUnlockNewMedals() {
+        let storeURL = makeTempStoreURL()
+        let achURL = storeURL.deletingLastPathComponent().appendingPathComponent("achievements.json")
+        defer { try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent()) }
+
+        let records = MiniGameRecordStore(fileURL: storeURL)
+        let achievements = AchievementStore(fileURL: achURL)
+
+        // 1. All-Hands A-grade round
+        let rAll = records.recordPetPinballRound(
+            mode: .allHands,
+            difficulty: .standard,
+            totalPets: 3,
+            peakAirbornePets: 3,
+            fullAirborneSeconds: 6.0,
+            survivalSeconds: 32.0,
+            maxCombo: 22,
+            windowHits: 12,
+            petCollisions: 4,
+            clutchSaves: 2,
+            droppedPetID: "codex",
+            participations: []
+        )
+        _ = achievements.recordPetPinballRound(rAll, stats: records.petPinball)
+        XCTAssertEqual(achievements.state(for: .pbTripleJuggle), .readyToClaim)
+        XCTAssertEqual(achievements.state(for: .pbDualModeMaster), .locked, "Dual Mode Master requires A+ in BOTH modes")
+
+        // 2. Last Paw A-grade round with revive + 15s solo clutch
+        let rLast = records.recordPetPinballRound(
+            mode: .lastPaw,
+            difficulty: .standard,
+            totalPets: 3,
+            peakAirbornePets: 3,
+            fullAirborneSeconds: 4.0,
+            survivalSeconds: 48.0,
+            maxCombo: 26,
+            windowHits: 15,
+            petCollisions: 5,
+            clutchSaves: 2,
+            revives: 1,
+            lastStandingSeconds: 16.5,
+            droppedPetID: "claude",
+            participations: []
+        )
+        _ = achievements.recordPetPinballRound(rLast, stats: records.petPinball)
+        XCTAssertEqual(achievements.state(for: .pbLastPawSolo), .readyToClaim)
+        XCTAssertEqual(achievements.state(for: .pbClutchRevive), .readyToClaim)
+        XCTAssertEqual(achievements.state(for: .pbDualModeMaster), .readyToClaim)
     }
 }

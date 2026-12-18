@@ -124,7 +124,7 @@ final class MetalEngine {
         case hideSummaryCard(title: String, detail: String, badge: String, lang: String, hovered: Int, pressed: Int, width: Int, scale: Int)
         case pinballHud(text: String, exitLabel: String, hovered: Bool, pressed: Bool, width: Int, scale: Int)
         case pinballPaddle(width: Int, compressionBucket: Int, clutchGlow: Bool, scale: Int)
-        case pinballSummaryCard(title: String, detail: String, highlight: String, lang: String, hovered: Int, pressed: Int, width: Int, scale: Int)
+        case pinballSummaryCard(title: String, detail: String, highlight: String, switchLabel: String, lang: String, hovered: Int, pressed: Int, width: Int, scale: Int)
         case roomBubble(text: String, isSpeech: Bool, isDark: Bool, scale: Int)
         case roomZzz(isDark: Bool, scale: Int)
     }

@@ -2,7 +2,8 @@ import AppKit
 
 enum StackAction { case none, playOnly, launchApp }
 enum ActiveDesktopToy: Equatable { case laserPointer, hideAndSeek, petPinball }
-enum NestRadialSubmenu: Equatable { case root, toyBox }
+enum NestRadialSubmenu: Equatable { case root, toyBox, pinballModes }
+enum PinballSummaryAction: Equatable { case playAgain, switchMode, exit }
 
 struct EdgeAttachment {
     let edge: PetEdge
@@ -166,6 +167,7 @@ final class PetWorld {
     var onOpenGamesTab: (() -> Void)?
     var pinballSessionID = 0
     var pinballPhase: PetPinballPhaseState = .idle
+    var pinballMode: PetPinballMode = .allHands
     var pinballDifficulty: PetPinballDifficulty = .standard
     var pinballArenaScreen: CGRect = .zero
     var pinballElapsed: Double = 0
@@ -179,12 +181,17 @@ final class PetWorld {
     var pinballClutchSaves = 0
     var pinballPeakAirborne = 0
     var pinballFullAirborneSeconds: Double = 0
+    var pinballRevives = 0
+    var pinballReviveComboProgress = 0
+    var pinballLastStandingSeconds: Double = 0
+    var pinballHadElimination = false
     var pinballPaddleX: CGFloat = 0
     var pinballPaddleVx: CGFloat = 0
     var pinballPaddleWidth: CGFloat = 138
     var pinballPaddleCompression: CGFloat = 0
     var pinballPaddleClutchGlow: Double = 0
     var pinballBumpers: [PinballBumper] = []
+    var pinballBumperBlueprints: [PinballBumperBlueprint] = []
     var pinballEdgeFlashes: [PinballEdgeFlash] = []
     var pinballSparks: [PinballSpark] = []
     var pinballRings: [PinballRingEffect] = []
@@ -198,8 +205,8 @@ final class PetWorld {
     var hoveredPinballHudExit = false
     var pressedPinballHudExit = false
     var hoveredPinballSummaryCard = false
-    var hoveredPinballSummaryAction: HideSummaryAction?
-    var pressedPinballSummaryAction: HideSummaryAction?
+    var hoveredPinballSummaryAction: PinballSummaryAction?
+    var pressedPinballSummaryAction: PinballSummaryAction?
     var laserSessionID = 0
     var laserPersistentQuota = 1
     var laserElapsed: Double = 0

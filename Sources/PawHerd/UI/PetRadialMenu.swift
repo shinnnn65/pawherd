@@ -8,6 +8,8 @@ enum PetRadialAction: Equatable {
     case laserPointer
     case hideAndSeek
     case petPinball
+    case pinballAllHands
+    case pinballLastPaw
     case radialBack
     case exitToy
     case letAllOut
@@ -313,6 +315,67 @@ enum PetRadialArtwork {
         "Y": hex("FDE047"),
     ]
 
+    /// 全员护航模式：薄荷青按钮 + 三只小团子与宽弹簧挡板
+    static let pinballAllHandsRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBBBKKKBBBBK.",
+        "KBBKKBBKWWPKBBKKK",
+        "KBKWPKBKPPPKBKWPK",
+        "KBBKKBBBKKKBBBKKK",
+        "KBBBBBBBBBBBBBBBK",
+        "KBBBBBBBBBBBBBBBK",
+        "KBBBBBBBBBBBBBBBK",
+        "KBBKKKKKKKKKKKBBK",
+        "KBBKYYMMMMMYYKBBK",
+        "KBBKKKKKKKKKKKBBK",
+        "KBBBBKBBBBBKBBBBK",
+        ".KBBBKBBBBBKBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let pinballAllHandsPalette: [Character: NSColor] = [
+        "K": hex("11302D"),
+        "B": hex("0D9488"),
+        "S": hex("0F766E"),
+        "M": hex("99F6E4"),
+        "P": hex("FB7185"),
+        "W": hex("FFF1F2"),
+        "Y": hex("FDE047"),
+    ]
+
+    /// 最后团子模式：琥珀金按钮 + 皇冠单团子（淘汰生存+连击复活）
+    static let pinballLastPawRows: [String] = [
+        "....KKKKKKKKK....",
+        "..KKBBBBBBBBBKK..",
+        ".KBBBBBBBBBBBBBK.",
+        ".KBBBBKBBKBBKBBK.",
+        "KBBBBKYKKYKKYKBBK",
+        "KBBBBKYYYYYYYKBBK",
+        "KBBBBBKKKKKKKBBBK",
+        "KBBBBBKWWPPPKBBBK",
+        "KBBBBBKPPPPPKBBBK",
+        "KBBBBBKPPPPPKBBBK",
+        "KBBBBBBKKKKKBBBBK",
+        "KBBBBBBBBBBBBBBBK",
+        "KBBBBKWWWWWKKKKBK",
+        "KBBBBBBBBBBBBBBBK",
+        ".KBBBBBBBBBBBBBK.",
+        "..KKSSSSSSSSSKK..",
+        "....KKKKKKKKK....",
+    ]
+
+    static let pinballLastPawPalette: [Character: NSColor] = [
+        "K": hex("451A03"),
+        "B": hex("F59E0B"),
+        "S": hex("B45309"),
+        "Y": hex("FEF08A"),
+        "P": hex("38BDF8"),
+        "W": hex("FFFFFF"),
+    ]
+
     /// 返回上一级：蓝灰按钮 + 向左像素箭头
     static let radialBackRows: [String] = [
         "....KKKKKKKKK....",
@@ -378,6 +441,8 @@ enum PetRadialArtwork {
         case .laserPointer: return laserPointerRows
         case .hideAndSeek: return hideSeekRows
         case .petPinball: return petPinballRows
+        case .pinballAllHands: return pinballAllHandsRows
+        case .pinballLastPaw: return pinballLastPawRows
         case .radialBack: return radialBackRows
         case .exitToy: return exitToyRows
         case .letAllOut: return letAllOutRows
@@ -400,6 +465,8 @@ enum PetRadialArtwork {
         case .laserPointer: base = laserPointerPalette
         case .hideAndSeek: base = hideSeekPalette
         case .petPinball: base = petPinballPalette
+        case .pinballAllHands: base = pinballAllHandsPalette
+        case .pinballLastPaw: base = pinballLastPawPalette
         case .radialBack: base = radialBackPalette
         case .exitToy: base = exitToyPalette
         case .letAllOut: base = letAllOutPalette

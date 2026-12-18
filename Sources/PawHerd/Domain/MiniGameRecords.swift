@@ -29,13 +29,13 @@ struct MiniGameDescriptor: Equatable {
             MiniGameDescriptor(
                 id: .petPinball,
                 title: L10n.tr("团子弹珠台", en: "Pet Pinball", ja: "ペットピンボール"),
-                subtitle: L10n.tr("1→N 弹珠生存战 · 难度阶梯",
-                                  en: "1→N Survival · Escalating Speed",
-                                  ja: "1→Nサバイバル・難易度上昇"),
+                subtitle: L10n.tr("双模式弹珠生存战 · 全员护航 / 最后团子",
+                                  en: "Dual-Mode Pinball · All-Hands / Last Paw",
+                                  ja: "2モードピンボール・全員キープ / 最後の1匹"),
                 summary: L10n.tr(
-                    "1 到 N 只桌面伙伴轮番化作弹性像素弹珠升空，移动鼠标控制底边蹦床接住全员！撞击桌面窗口与伙伴互撞会持续加速，任意一只落地即结束。",
-                    en: "1 to N pets launch into the air like bouncy pixel pinballs. Move your mouse to slide the bottom trampoline and keep everyone airborne—window hits and pet bonks build speed until anyone drops!",
-                    ja: "1〜N匹の仲間が次々と弾むピクセルピンボールに変身！マウスで底辺のトランポリンを操作して全員を落とさず支えよう。ウィンドウ衝突や仲間同士のバウンドでさらに加速！"
+                    "桌面伙伴化作弹性像素团子升空，移动底边蹦床接住大家！支持「全员护航」（任一落地即结束）与「最后团子」（淘汰生存 + 高连击复活返场）双模式。",
+                    en: "Desktop pets curl into bouncy pixel pinballs! Play All-Hands (first drop ends the run) or Last Paw Standing (keep going while any pet stays aloft, with high-combo revives).",
+                    ja: "仲間が弾むピクセル団子に変身！誰か1匹でも落ちたら終了の「全員キープ」と、最後の1匹まで粘り高コンボで復活できる「最後の1匹」の2モード搭載！"
                 )
             ),
         ]
@@ -506,9 +506,52 @@ struct PetPinballPetParticipation: Equatable {
     let dropped: Bool
 }
 
+/// Playable rule modes for Pet Pinball.
+enum PetPinballMode: String, Codable, CaseIterable {
+    /// Classic 1-life survival: first pet to hit the floor ends the round.
+    case allHands
+    /// Survivor mode: keep playing as long as at least 1 pet stays airborne, with combo revives.
+    case lastPaw
+
+    var label: String {
+        switch self {
+        case .allHands: return L10n.tr("全员护航", en: "All-Hands", ja: "全員キープ")
+        case .lastPaw: return L10n.tr("最后团子", en: "Last Paw", ja: "最後の1匹")
+        }
+    }
+
+    var descriptionText: String {
+        switch self {
+        case .allHands:
+            return L10n.tr("任意一只落地即结束，考验全员控场",
+                           en: "First drop ends the run—keep everyone aloft",
+                           ja: "1匹でも落ちたら終了・全員キープ勝負")
+        case .lastPaw:
+            return L10n.tr("剩 1 只也能继续，连击满 12 可复活落地伙伴",
+                           en: "Play until the last paw drops; +12 combo revives a buddy",
+                           ja: "最後の1匹まで続行・12コンボで落下した仲間が復活")
+        }
+    }
+
+    var otherMode: PetPinballMode {
+        switch self {
+        case .allHands: return .lastPaw
+        case .lastPaw: return .allHands
+        }
+    }
+
+    var iconEmoji: String {
+        switch self {
+        case .allHands: return "🎈"
+        case .lastPaw: return "🏆"
+        }
+    }
+}
+
 struct PetPinballRoundRecord: Codable, Equatable, Identifiable {
     let id: UUID
     let playedAt: Date
+    let mode: PetPinballMode
     let difficulty: PetPinballDifficulty
     let totalPets: Int
     let peakAirbornePets: Int
@@ -517,10 +560,71 @@ struct PetPinballRoundRecord: Codable, Equatable, Identifiable {
     let windowHits: Int
     let petCollisions: Int
     let clutchSaves: Int
+    let revives: Int
+    let lastStandingSeconds: Double
     let grade: MiniGameGrade
     let mvpPetID: String?
     let droppedPetID: String?
     let isNewBest: Bool
+
+    init(
+        id: UUID,
+        playedAt: Date,
+        mode: PetPinballMode = .allHands,
+        difficulty: PetPinballDifficulty,
+        totalPets: Int,
+        peakAirbornePets: Int,
+        survivalSeconds: Double,
+        maxCombo: Int,
+        windowHits: Int,
+        petCollisions: Int,
+        clutchSaves: Int,
+        revives: Int = 0,
+        lastStandingSeconds: Double = 0,
+        grade: MiniGameGrade,
+        mvpPetID: String?,
+        droppedPetID: String?,
+        isNewBest: Bool
+    ) {
+        self.id = id
+        self.playedAt = playedAt
+        self.mode = mode
+        self.difficulty = difficulty
+        self.totalPets = totalPets
+        self.peakAirbornePets = peakAirbornePets
+        self.survivalSeconds = survivalSeconds
+        self.maxCombo = maxCombo
+        self.windowHits = windowHits
+        self.petCollisions = petCollisions
+        self.clutchSaves = clutchSaves
+        self.revives = revives
+        self.lastStandingSeconds = lastStandingSeconds
+        self.grade = grade
+        self.mvpPetID = mvpPetID
+        self.droppedPetID = droppedPetID
+        self.isNewBest = isNewBest
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        playedAt = try c.decode(Date.self, forKey: .playedAt)
+        mode = try c.decodeIfPresent(PetPinballMode.self, forKey: .mode) ?? .allHands
+        difficulty = try c.decode(PetPinballDifficulty.self, forKey: .difficulty)
+        totalPets = try c.decode(Int.self, forKey: .totalPets)
+        peakAirbornePets = try c.decode(Int.self, forKey: .peakAirbornePets)
+        survivalSeconds = try c.decode(Double.self, forKey: .survivalSeconds)
+        maxCombo = try c.decode(Int.self, forKey: .maxCombo)
+        windowHits = try c.decode(Int.self, forKey: .windowHits)
+        petCollisions = try c.decode(Int.self, forKey: .petCollisions)
+        clutchSaves = try c.decode(Int.self, forKey: .clutchSaves)
+        revives = try c.decodeIfPresent(Int.self, forKey: .revives) ?? 0
+        lastStandingSeconds = try c.decodeIfPresent(Double.self, forKey: .lastStandingSeconds) ?? 0
+        grade = try c.decode(MiniGameGrade.self, forKey: .grade)
+        mvpPetID = try c.decodeIfPresent(String.self, forKey: .mvpPetID)
+        droppedPetID = try c.decodeIfPresent(String.self, forKey: .droppedPetID)
+        isNewBest = try c.decode(Bool.self, forKey: .isNewBest)
+    }
 }
 
 struct PetPinballPetStat: Codable, Equatable {
@@ -540,6 +644,7 @@ struct PetPinballStats: Codable, Equatable {
     var totalRounds: Int = 0
     var currentStreak: Int = 0
     var bestStreak: Int = 0
+    /// Best survival time in Classic All-Hands mode.
     var bestSurvivalSeconds: Double?
     var bestSurvivalPetCount: Int = 0
     var maxSimultaneousPets: Int = 0
@@ -547,10 +652,60 @@ struct PetPinballStats: Codable, Equatable {
     var totalWindowHits: Int = 0
     var totalPetCollisions: Int = 0
     var totalClutchSaves: Int = 0
+    /// Mode-specific records for Last Paw Standing (Survivor) mode.
+    var lastPawRounds: Int = 0
+    var bestLastPawSeconds: Double?
+    var bestLastPawPetCount: Int = 0
+    var bestLastStandingSeconds: Double = 0
+    var totalRevives: Int = 0
+    var allHandsBestGrade: MiniGameGrade?
+    var lastPawBestGrade: MiniGameGrade?
+    var preferredMode: PetPinballMode = .allHands
     var petStats: [String: PetPinballPetStat] = [:]
     var recentRounds: [PetPinballRoundRecord] = []
     /// `nil` means difficulty automatically escalates with `currentStreak`.
     var preferredDifficulty: PetPinballDifficulty? = nil
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        totalRounds = try c.decodeIfPresent(Int.self, forKey: .totalRounds) ?? 0
+        currentStreak = try c.decodeIfPresent(Int.self, forKey: .currentStreak) ?? 0
+        bestStreak = try c.decodeIfPresent(Int.self, forKey: .bestStreak) ?? 0
+        bestSurvivalSeconds = try c.decodeIfPresent(Double.self, forKey: .bestSurvivalSeconds)
+        bestSurvivalPetCount = try c.decodeIfPresent(Int.self, forKey: .bestSurvivalPetCount) ?? 0
+        maxSimultaneousPets = try c.decodeIfPresent(Int.self, forKey: .maxSimultaneousPets) ?? 0
+        maxBounceCombo = try c.decodeIfPresent(Int.self, forKey: .maxBounceCombo) ?? 0
+        totalWindowHits = try c.decodeIfPresent(Int.self, forKey: .totalWindowHits) ?? 0
+        totalPetCollisions = try c.decodeIfPresent(Int.self, forKey: .totalPetCollisions) ?? 0
+        totalClutchSaves = try c.decodeIfPresent(Int.self, forKey: .totalClutchSaves) ?? 0
+        lastPawRounds = try c.decodeIfPresent(Int.self, forKey: .lastPawRounds) ?? 0
+        bestLastPawSeconds = try c.decodeIfPresent(Double.self, forKey: .bestLastPawSeconds)
+        bestLastPawPetCount = try c.decodeIfPresent(Int.self, forKey: .bestLastPawPetCount) ?? 0
+        bestLastStandingSeconds = try c.decodeIfPresent(Double.self, forKey: .bestLastStandingSeconds) ?? 0
+        totalRevives = try c.decodeIfPresent(Int.self, forKey: .totalRevives) ?? 0
+        allHandsBestGrade = try c.decodeIfPresent(MiniGameGrade.self, forKey: .allHandsBestGrade)
+        lastPawBestGrade = try c.decodeIfPresent(MiniGameGrade.self, forKey: .lastPawBestGrade)
+        preferredMode = try c.decodeIfPresent(PetPinballMode.self, forKey: .preferredMode) ?? .allHands
+        petStats = try c.decodeIfPresent([String: PetPinballPetStat].self, forKey: .petStats) ?? [:]
+        recentRounds = try c.decodeIfPresent([PetPinballRoundRecord].self, forKey: .recentRounds) ?? []
+        preferredDifficulty = try c.decodeIfPresent(PetPinballDifficulty.self, forKey: .preferredDifficulty)
+    }
+
+    var allHandsRounds: Int {
+        max(0, totalRounds - lastPawRounds)
+    }
+
+    static func gradeRank(_ grade: MiniGameGrade?) -> Int {
+        switch grade {
+        case .s: return 4
+        case .a: return 3
+        case .b: return 2
+        case .c: return 1
+        case nil: return 0
+        }
+    }
 
     var nextAutoDifficulty: PetPinballDifficulty {
         preferredDifficulty ?? PetPinballDifficulty.forStreak(currentStreak)
@@ -614,6 +769,13 @@ final class MiniGameRecordStore {
 
     func setPetPinballPreferredDifficulty(_ difficulty: PetPinballDifficulty?) {
         petPinball.preferredDifficulty = difficulty
+        save()
+        onChange?()
+    }
+
+    func setPetPinballPreferredMode(_ mode: PetPinballMode) {
+        guard petPinball.preferredMode != mode else { return }
+        petPinball.preferredMode = mode
         save()
         onChange?()
     }
@@ -761,6 +923,7 @@ final class MiniGameRecordStore {
 
     @discardableResult
     func recordPetPinballRound(
+        mode: PetPinballMode = .allHands,
         difficulty: PetPinballDifficulty,
         totalPets: Int,
         peakAirbornePets: Int,
@@ -770,37 +933,77 @@ final class MiniGameRecordStore {
         windowHits: Int,
         petCollisions: Int,
         clutchSaves: Int,
+        revives: Int = 0,
+        lastStandingSeconds: Double = 0,
         droppedPetID: String?,
         participations: [PetPinballPetParticipation],
         playedAt: Date = Date()
     ) -> PetPinballRoundRecord {
         let clampedSurvival = max(0.1, survivalSeconds)
         let grade: MiniGameGrade
-        if clampedSurvival >= 45.0 || fullAirborneSeconds >= 10.0 {
-            grade = .s
-        } else if clampedSurvival >= 28.0 {
-            grade = .a
-        } else if clampedSurvival >= 15.0 {
-            grade = .b
-        } else {
-            grade = .c
+        switch mode {
+        case .allHands:
+            if clampedSurvival >= 45.0 || fullAirborneSeconds >= 10.0 {
+                grade = .s
+            } else if clampedSurvival >= 28.0 {
+                grade = .a
+            } else if clampedSurvival >= 15.0 {
+                grade = .b
+            } else {
+                grade = .c
+            }
+        case .lastPaw:
+            if clampedSurvival >= 65.0 || (clampedSurvival >= 48.0 && revives >= 1) {
+                grade = .s
+            } else if clampedSurvival >= 42.0 {
+                grade = .a
+            } else if clampedSurvival >= 24.0 {
+                grade = .b
+            } else {
+                grade = .c
+            }
         }
 
         var isNewBest = false
-        if let prevBest = petPinball.bestSurvivalSeconds {
-            if clampedSurvival > prevBest + 0.05 {
+        switch mode {
+        case .allHands:
+            if let prevBest = petPinball.bestSurvivalSeconds {
+                if clampedSurvival > prevBest + 0.05 {
+                    isNewBest = true
+                    petPinball.bestSurvivalSeconds = clampedSurvival
+                    petPinball.bestSurvivalPetCount = peakAirbornePets
+                }
+            } else {
                 isNewBest = true
                 petPinball.bestSurvivalSeconds = clampedSurvival
                 petPinball.bestSurvivalPetCount = peakAirbornePets
             }
-        } else {
-            isNewBest = true
-            petPinball.bestSurvivalSeconds = clampedSurvival
-            petPinball.bestSurvivalPetCount = peakAirbornePets
+            if PetPinballStats.gradeRank(grade) > PetPinballStats.gradeRank(petPinball.allHandsBestGrade) {
+                petPinball.allHandsBestGrade = grade
+            }
+        case .lastPaw:
+            petPinball.lastPawRounds += 1
+            if let prevBest = petPinball.bestLastPawSeconds {
+                if clampedSurvival > prevBest + 0.05 {
+                    isNewBest = true
+                    petPinball.bestLastPawSeconds = clampedSurvival
+                    petPinball.bestLastPawPetCount = peakAirbornePets
+                }
+            } else {
+                isNewBest = true
+                petPinball.bestLastPawSeconds = clampedSurvival
+                petPinball.bestLastPawPetCount = peakAirbornePets
+            }
+            petPinball.bestLastStandingSeconds = max(petPinball.bestLastStandingSeconds, lastStandingSeconds)
+            petPinball.totalRevives += max(0, revives)
+            if PetPinballStats.gradeRank(grade) > PetPinballStats.gradeRank(petPinball.lastPawBestGrade) {
+                petPinball.lastPawBestGrade = grade
+            }
         }
 
         petPinball.totalRounds += 1
-        if clampedSurvival >= difficulty.streakQualifySeconds {
+        let qualifyThreshold = mode == .lastPaw ? difficulty.streakQualifySeconds * 1.4 : difficulty.streakQualifySeconds
+        if clampedSurvival >= qualifyThreshold {
             petPinball.currentStreak += 1
             petPinball.bestStreak = max(petPinball.bestStreak, petPinball.currentStreak)
         } else {
@@ -841,6 +1044,7 @@ final class MiniGameRecordStore {
         let record = PetPinballRoundRecord(
             id: UUID(),
             playedAt: playedAt,
+            mode: mode,
             difficulty: difficulty,
             totalPets: totalPets,
             peakAirbornePets: peakAirbornePets,
@@ -849,6 +1053,8 @@ final class MiniGameRecordStore {
             windowHits: windowHits,
             petCollisions: petCollisions,
             clutchSaves: clutchSaves,
+            revives: revives,
+            lastStandingSeconds: lastStandingSeconds,
             grade: grade,
             mvpPetID: mvpPetID,
             droppedPetID: droppedPetID,
@@ -866,8 +1072,10 @@ final class MiniGameRecordStore {
 
     func resetPetPinballRecords() {
         let keptDifficulty = petPinball.preferredDifficulty
+        let keptMode = petPinball.preferredMode
         petPinball = PetPinballStats()
         petPinball.preferredDifficulty = keptDifficulty
+        petPinball.preferredMode = keptMode
         save()
         onChange?()
     }

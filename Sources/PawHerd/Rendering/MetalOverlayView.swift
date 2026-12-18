@@ -721,7 +721,7 @@ struct DesktopSceneBatcher {
 
         // 1. Badge
         let badgeText = p.map { "\($0.def.localizedName) · Lv.\($0.level)" }
-            ?? (world.nestRadialSubmenu == .toyBox ? L10n.radialToyBox : L10n.radialCabinActions)
+            ?? (world.nestRadialSubmenu == .toyBox ? L10n.radialToyBox : (world.nestRadialSubmenu == .pinballModes ? L10n.radialPinballModes : L10n.radialCabinActions))
         let measuredBadge = measuredText(kind: .radialBadge, text: badgeText, font: Self.badgeFont, color: NSColor.white)
         let badgeStr = measuredBadge.attributed
         let bSz = measuredBadge.size
@@ -1419,14 +1419,15 @@ struct DesktopSceneBatcher {
         }
 
         if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
-            let hoverCode = world.hoveredPinballSummaryAction == .playAgain ? 1 : (world.hoveredPinballSummaryAction == .exit ? 2 : 0)
-            let pressCode = world.pressedPinballSummaryAction == .playAgain ? 1 : (world.pressedPinballSummaryAction == .exit ? 2 : 0)
+            let hoverCode = world.hoveredPinballSummaryAction == .playAgain ? 1 : (world.hoveredPinballSummaryAction == .exit ? 2 : (world.hoveredPinballSummaryAction == .switchMode ? 3 : 0))
+            let pressCode = world.pressedPinballSummaryAction == .playAgain ? 1 : (world.pressedPinballSummaryAction == .exit ? 2 : (world.pressedPinballSummaryAction == .switchMode ? 3 : 0))
             let cardPad: CGFloat = 4
             let cardBox = CGSize(width: card.width + cardPad * 2, height: card.height + cardPad * 2)
             let key = MetalEngine.UIAtlasKey.pinballSummaryCard(
                 title: snap.summaryTitle,
                 detail: snap.summaryDetail,
                 highlight: snap.summaryHighlightLine,
+                switchLabel: snap.switchModeLabel,
                 lang: L10n.current.rawValue,
                 hovered: hoverCode,
                 pressed: pressCode,
@@ -1440,6 +1441,8 @@ struct DesktopSceneBatcher {
                     card: card,
                     playRect: playRect,
                     exitRect: exitRect,
+                    switchModeRect: snap.switchModeRect,
+                    switchModeLabel: snap.switchModeLabel,
                     title: snap.summaryTitle,
                     detail: snap.summaryDetail,
                     highlightLine: snap.summaryHighlightLine,

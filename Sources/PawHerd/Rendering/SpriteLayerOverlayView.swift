@@ -35,7 +35,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         case hideSummary(String, String, String, String, Int, Int, Int)
         case pinballHud(String, String, Bool, Bool, Int)
         case pinballPaddle(Int, Int, Bool)
-        case pinballSummary(String, String, String, String, Int, Int, Int)
+        case pinballSummary(String, String, String, String, String, Int, Int, Int)
     }
 
     private struct CachedTextImage {
@@ -843,7 +843,7 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
 
         // 1. Badge
         let badgeText = p.map { "\($0.def.localizedName) · Lv.\($0.level)" }
-            ?? (world.nestRadialSubmenu == .toyBox ? L10n.radialToyBox : L10n.radialCabinActions)
+            ?? (world.nestRadialSubmenu == .toyBox ? L10n.radialToyBox : (world.nestRadialSubmenu == .pinballModes ? L10n.radialPinballModes : L10n.radialCabinActions))
         let badgePad: CGFloat = 3
         let badgeCached: CachedTextImage?
         if let existing = textImages[.radialBadge(badgeText)] {
@@ -1562,9 +1562,9 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
         }
 
         if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
-            let hoverCode = world.hoveredPinballSummaryAction == .playAgain ? 1 : (world.hoveredPinballSummaryAction == .exit ? 2 : 0)
-            let pressCode = world.pressedPinballSummaryAction == .playAgain ? 1 : (world.pressedPinballSummaryAction == .exit ? 2 : 0)
-            let key = TextImageKey.pinballSummary(snap.summaryTitle, snap.summaryDetail, snap.summaryHighlightLine, L10n.current.rawValue, hoverCode, pressCode, Int(card.width))
+            let hoverCode = world.hoveredPinballSummaryAction == .playAgain ? 1 : (world.hoveredPinballSummaryAction == .exit ? 2 : (world.hoveredPinballSummaryAction == .switchMode ? 3 : 0))
+            let pressCode = world.pressedPinballSummaryAction == .playAgain ? 1 : (world.pressedPinballSummaryAction == .exit ? 2 : (world.pressedPinballSummaryAction == .switchMode ? 3 : 0))
+            let key = TextImageKey.pinballSummary(snap.summaryTitle, snap.summaryDetail, snap.summaryHighlightLine, snap.switchModeLabel, L10n.current.rawValue, hoverCode, pressCode, Int(card.width))
             let cardPad: CGFloat = 4
             let cardBox = CGSize(width: card.width + cardPad * 2, height: card.height + cardPad * 2)
             let cardImg = textImages[key] ?? textImage(key: key, logicalSize: cardBox, scale: scale) { ctx in
@@ -1574,6 +1574,8 @@ final class SpriteLayerOverlayView: NSView, DesktopOverlayPresenting {
                     card: card,
                     playRect: playRect,
                     exitRect: exitRect,
+                    switchModeRect: snap.switchModeRect,
+                    switchModeLabel: snap.switchModeLabel,
                     title: snap.summaryTitle,
                     detail: snap.summaryDetail,
                     highlightLine: snap.summaryHighlightLine,

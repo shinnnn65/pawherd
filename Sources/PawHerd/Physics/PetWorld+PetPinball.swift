@@ -7,14 +7,85 @@ enum PetPinballPhaseState: Equatable {
     case summary
 }
 
+enum PinballBumperMotion: Equatable {
+    case stationary
+    case horizontalDrift(ampX: CGFloat, ampY: CGFloat, speed: Double)
+    case orbit(ampX: CGFloat, ampY: CGFloat, speed: Double, figureEight: Bool)
+    case verticalBob(ampX: CGFloat, ampY: CGFloat, speed: Double)
+
+    var angularSpeed: Double {
+        switch self {
+        case .stationary: return 0
+        case .horizontalDrift(_, _, let s), .orbit(_, _, let s, _), .verticalBob(_, _, let s): return s
+        }
+    }
+
+    func offset(at phase: Double) -> CGPoint {
+        switch self {
+        case .stationary:
+            return .zero
+        case .horizontalDrift(let ax, let ay, _):
+            return CGPoint(x: CGFloat(sin(phase)) * ax, y: CGFloat(cos(phase * 1.4)) * ay)
+        case .orbit(let ax, let ay, _, let figureEight):
+            if figureEight {
+                return CGPoint(x: CGFloat(sin(phase)) * ax, y: CGFloat(sin(phase * 2.0)) * ay)
+            }
+            return CGPoint(x: CGFloat(cos(phase)) * ax, y: CGFloat(sin(phase)) * ay)
+        case .verticalBob(let ax, let ay, _):
+            return CGPoint(x: CGFloat(sin(phase * 0.7)) * ax, y: CGFloat(sin(phase)) * ay)
+        }
+    }
+}
+
+struct PinballBumperBlueprint: Equatable, Identifiable {
+    let id: String
+    let kind: PinballBumperKind
+    let rx: CGFloat
+    let ry: CGFloat
+    let radius: CGFloat
+    let motion: PinballBumperMotion
+    let initialPhase: Double
+    let initialDirection: Double
+}
+
 struct PinballBumper: Equatable, Identifiable {
     let id: String
     let kind: PinballBumperKind
     var center: CGPoint
+    var anchor: CGPoint
     var radius: CGFloat
-    var hitTimer: Double = 0
-    var hitDuration: Double = 0.45
-    var cooldown: Double = 0
+    var motion: PinballBumperMotion
+    var motionPhase: Double
+    var motionDirection: Double
+    var hitTimer: Double
+    var hitDuration: Double
+    var cooldown: Double
+
+    init(
+        id: String,
+        kind: PinballBumperKind,
+        center: CGPoint,
+        radius: CGFloat,
+        anchor: CGPoint? = nil,
+        motion: PinballBumperMotion = .stationary,
+        motionPhase: Double = 0,
+        motionDirection: Double = 1,
+        hitTimer: Double = 0,
+        hitDuration: Double = 0.45,
+        cooldown: Double = 0
+    ) {
+        self.id = id
+        self.kind = kind
+        self.center = center
+        self.anchor = anchor ?? center
+        self.radius = radius
+        self.motion = motion
+        self.motionPhase = motionPhase
+        self.motionDirection = motionDirection
+        self.hitTimer = hitTimer
+        self.hitDuration = hitDuration
+        self.cooldown = cooldown
+    }
 
     func animationMetrics() -> (scaleX: CGFloat, scaleY: CGFloat, opacity: Float) {
         guard hitTimer > 0, hitDuration > 0 else {
@@ -129,6 +200,8 @@ struct PetPinballRenderSnapshot {
     let hudExitRect: CGRect
     let hudExitLabel: String
     let summaryCardRect: CGRect?
+    let switchModeRect: CGRect?
+    let switchModeLabel: String
     let playAgainRect: CGRect?
     let exitRect: CGRect?
     let summaryTitle: String
@@ -204,6 +277,7 @@ struct PetPinballRenderSnapshot {
 
         let participants = world.pets.filter { $0.pinball.sessionID == world.pinballSessionID && $0.pinball.phase != .none }
         let airborneCount = participants.count { $0.pinball.phase == .airborne }
+        let droppedCount = participants.count { $0.pinball.phase == .dropped }
         let totalCount = max(participants.count, world.pinballParticipantIDs.count)
 
         switch world.pinballPhase {
@@ -211,25 +285,47 @@ struct PetPinballRenderSnapshot {
             return nil
         case .intro:
             hudText = L10n.tr(
-                "团子弹珠台 · \(world.pinballDifficulty.label) · 准备起飞!",
-                en: "Pet Pinball · \(world.pinballDifficulty.label) · Get Ready!",
-                ja: "ペットピンボール · \(world.pinballDifficulty.label) · まもなく発射!"
+                "\(world.pinballMode.label) · \(world.pinballDifficulty.label) · 准备起飞!",
+                en: "\(world.pinballMode.label) · \(world.pinballDifficulty.label) · Get Ready!",
+                ja: "\(world.pinballMode.label) · \(world.pinballDifficulty.label) · まもなく発射!"
             )
         case .playing:
             let comboText = world.pinballCombo >= 2
                 ? L10n.tr(" · 连击 x\(world.pinballCombo)", en: " · Combo x\(world.pinballCombo)", ja: " · コンボ x\(world.pinballCombo)")
                 : ""
-            hudText = L10n.tr(
-                String(format: "弹珠 %.1fs · 在空 %d/%d · %@%@", world.pinballElapsed, airborneCount, totalCount, world.pinballDifficulty.label, comboText),
-                en: String(format: "Pinball %.1fs · Air %d/%d · %@%@", world.pinballElapsed, airborneCount, totalCount, world.pinballDifficulty.label, comboText),
-                ja: String(format: "ピンボール %.1fs · 滞空 %d/%d · %@%@", world.pinballElapsed, airborneCount, totalCount, world.pinballDifficulty.label, comboText)
-            )
+            switch world.pinballMode {
+            case .allHands:
+                hudText = L10n.tr(
+                    String(format: "%@ %.1fs · 在空 %d/%d · %@%@", world.pinballMode.label, world.pinballElapsed, airborneCount, totalCount, world.pinballDifficulty.label, comboText),
+                    en: String(format: "%@ %.1fs · Air %d/%d · %@%@", world.pinballMode.label, world.pinballElapsed, airborneCount, totalCount, world.pinballDifficulty.label, comboText),
+                    ja: String(format: "%@ %.1fs · 滞空 %d/%d · %@%@", world.pinballMode.label, world.pinballElapsed, airborneCount, totalCount, world.pinballDifficulty.label, comboText)
+                )
+            case .lastPaw:
+                if droppedCount > 0 {
+                    let reviveText = L10n.tr(
+                        " · 复活 \(world.pinballReviveComboProgress)/\(PetWorld.pinballReviveComboTarget)",
+                        en: " · Revive \(world.pinballReviveComboProgress)/\(PetWorld.pinballReviveComboTarget)",
+                        ja: " · 復活 \(world.pinballReviveComboProgress)/\(PetWorld.pinballReviveComboTarget)"
+                    )
+                    hudText = L10n.tr(
+                        String(format: "%@ %.1fs · 在空 %d · 落地 %d%@%@", world.pinballMode.label, world.pinballElapsed, airborneCount, droppedCount, comboText, reviveText),
+                        en: String(format: "%@ %.1fs · Air %d · Out %d%@%@", world.pinballMode.label, world.pinballElapsed, airborneCount, droppedCount, comboText, reviveText),
+                        ja: String(format: "%@ %.1fs · 滞空 %d · 着地 %d%@%@", world.pinballMode.label, world.pinballElapsed, airborneCount, droppedCount, comboText, reviveText)
+                    )
+                } else {
+                    hudText = L10n.tr(
+                        String(format: "%@ %.1fs · 在空 %d/%d%@", world.pinballMode.label, world.pinballElapsed, airborneCount, totalCount, comboText),
+                        en: String(format: "%@ %.1fs · Air %d/%d%@", world.pinballMode.label, world.pinballElapsed, airborneCount, totalCount, comboText),
+                        ja: String(format: "%@ %.1fs · 滞空 %d/%d%@", world.pinballMode.label, world.pinballElapsed, airborneCount, totalCount, comboText)
+                    )
+                }
+            }
         case .summary:
             if let rec = world.pinballLastRecord {
                 hudText = L10n.tr(
-                    String(format: "坚持 %.1fs · 最高同空 %d/%d · 评级 %@", rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.grade.rawValue),
-                    en: String(format: "Survived %.1fs · Peak %d/%d · Grade %@", rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.grade.rawValue),
-                    ja: String(format: "記録 %.1fs · 同時 %d/%d · ランク %@", rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.grade.rawValue)
+                    String(format: "%@ · 坚持 %.1fs · 最高同空 %d/%d · 评级 %@", rec.mode.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.grade.rawValue),
+                    en: String(format: "%@ · Survived %.1fs · Peak %d/%d · Grade %@", rec.mode.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.grade.rawValue),
+                    ja: String(format: "%@ · 記録 %.1fs · 同時 %d/%d · ランク %@", rec.mode.label, rec.survivalSeconds, rec.peakAirbornePets, rec.totalPets, rec.grade.rawValue)
                 )
             } else {
                 hudText = L10n.tr("弹珠结算", en: "Pinball Summary", ja: "ピンボール結果")
@@ -257,16 +353,23 @@ struct PetPinballRenderSnapshot {
         )
 
         if isArenaScreen && world.pinballPhase == .summary {
-            let card = HideAndSeekArtwork.summaryCardRect(in: arena)
+            let card = PetPinballArtwork.summaryCardRect(in: arena)
             summaryCardRect = card
-            playAgainRect = HideAndSeekArtwork.summaryPlayAgainRect(card: card)
-            exitRect = HideAndSeekArtwork.summaryExitRect(card: card)
+            switchModeRect = PetPinballArtwork.summarySwitchModeRect(card: card)
+            let otherMode = world.pinballMode.otherMode
+            switchModeLabel = L10n.tr(
+                "换：\(otherMode.label) 再来一局",
+                en: "Switch: Play \(otherMode.label)",
+                ja: "切替：\(otherMode.label) で再戦"
+            )
+            playAgainRect = PetPinballArtwork.summaryPlayAgainRect(card: card)
+            exitRect = PetPinballArtwork.summaryExitRect(card: card)
             if let rec = world.pinballLastRecord {
                 let bestTag = rec.isNewBest ? " · NEW BEST!" : ""
                 summaryTitle = L10n.tr(
-                    String(format: "🎈 坚持 %.1fs! [\(rec.grade.rawValue)级]\(bestTag)", rec.survivalSeconds),
-                    en: String(format: "🎈 Survived %.1fs! [Grade \(rec.grade.rawValue)]\(bestTag)", rec.survivalSeconds),
-                    ja: String(format: "🎈 %.1fs 耐えた! [ランク\(rec.grade.rawValue)]\(bestTag)", rec.survivalSeconds)
+                    String(format: "\(rec.mode.iconEmoji) \(rec.mode.label) · 坚持 %.1fs! [\(rec.grade.rawValue)级]\(bestTag)", rec.survivalSeconds),
+                    en: String(format: "\(rec.mode.iconEmoji) \(rec.mode.label) · %.1fs! [Grade \(rec.grade.rawValue)]\(bestTag)", rec.survivalSeconds),
+                    ja: String(format: "\(rec.mode.iconEmoji) \(rec.mode.label) · %.1fs! [ランク\(rec.grade.rawValue)]\(bestTag)", rec.survivalSeconds)
                 )
                 let mvpName = rec.mvpPetID.flatMap { id in
                     world.pets.first { $0.def.id == id }?.def.localizedName
@@ -274,10 +377,13 @@ struct PetPinballRenderSnapshot {
                         ?? L10n.appDisplayName(id: id, fallback: id)
                 }
                 let mvpText = mvpName.map { " · MVP: \($0)" } ?? ""
+                let reviveInfo = rec.revives > 0
+                    ? L10n.tr(" · 复活 \(rec.revives)", en: " · Revives \(rec.revives)", ja: " · 復活 \(rec.revives)")
+                    : ""
                 summaryDetail = L10n.tr(
-                    "同空 \(rec.peakAirbornePets)/\(rec.totalPets) · 连击 x\(rec.maxCombo) · 撞窗 \(rec.windowHits) · 互撞 \(rec.petCollisions)\(mvpText)",
-                    en: "Peak \(rec.peakAirbornePets)/\(rec.totalPets) · Combo x\(rec.maxCombo) · Windows \(rec.windowHits) · Bonks \(rec.petCollisions)\(mvpText)",
-                    ja: "同時 \(rec.peakAirbornePets)/\(rec.totalPets) · コンボ x\(rec.maxCombo) · 窓 \(rec.windowHits) · 衝突 \(rec.petCollisions)\(mvpText)"
+                    "同空 \(rec.peakAirbornePets)/\(rec.totalPets) · 连击 x\(rec.maxCombo) · 撞窗 \(rec.windowHits) · 互撞 \(rec.petCollisions)\(reviveInfo)\(mvpText)",
+                    en: "Peak \(rec.peakAirbornePets)/\(rec.totalPets) · Combo x\(rec.maxCombo) · Windows \(rec.windowHits) · Bonks \(rec.petCollisions)\(reviveInfo)\(mvpText)",
+                    ja: "同時 \(rec.peakAirbornePets)/\(rec.totalPets) · コンボ x\(rec.maxCombo) · 窓 \(rec.windowHits) · 衝突 \(rec.petCollisions)\(reviveInfo)\(mvpText)"
                 )
             } else {
                 summaryTitle = L10n.tr("团子弹珠台结算", en: "Pet Pinball Summary", ja: "ペットピンボール結果")
@@ -299,6 +405,8 @@ struct PetPinballRenderSnapshot {
             }
         } else {
             summaryCardRect = nil
+            switchModeRect = nil
+            switchModeLabel = ""
             playAgainRect = nil
             exitRect = nil
             summaryTitle = ""
@@ -322,6 +430,7 @@ extension PetWorld {
 
     static let pinballMaxParticipants = 8
     static let pinballSlitSealThreshold: CGFloat = 76
+    static let pinballReviveComboTarget = 12
 
     var pinballEffectiveGravity: CGFloat {
         let h = max(360, pinballArenaScreen.height) * pinballDifficulty.targetBounceHeightFraction
@@ -351,15 +460,15 @@ extension PetWorld {
         )
     }
 
-    func togglePetPinball(difficultyOverride: PetPinballDifficulty? = nil, preferredPoint: CGPoint? = nil) {
+    func togglePetPinball(modeOverride: PetPinballMode? = nil, difficultyOverride: PetPinballDifficulty? = nil, preferredPoint: CGPoint? = nil) {
         if isPetPinballActive {
             stopPetPinball()
         } else {
-            startPetPinball(difficultyOverride: difficultyOverride, preferredPoint: preferredPoint)
+            startPetPinball(modeOverride: modeOverride, difficultyOverride: difficultyOverride, preferredPoint: preferredPoint)
         }
     }
 
-    func startPetPinball(difficultyOverride: PetPinballDifficulty? = nil, preferredPoint: CGPoint? = nil) {
+    func startPetPinball(modeOverride: PetPinballMode? = nil, difficultyOverride: PetPinballDifficulty? = nil, preferredPoint: CGPoint? = nil) {
         if isLaserActive { stopLaserPointer() }
         if isHideAndSeekActive { stopHideAndSeek() }
 
@@ -382,8 +491,11 @@ extension PetWorld {
         let arena = anchor.map { screenForPoint($0) } ?? screenContaining(nestPos)
         guard arena.width >= 240, arena.height >= 240 else { return }
 
+        let chosenMode = modeOverride ?? miniGameRecords?.petPinball.preferredMode ?? .allHands
         activeToy = .petPinball
         pinballSessionID += 1
+        pinballMode = chosenMode
+        miniGameRecords?.setPetPinballPreferredMode(chosenMode)
         pinballDifficulty = difficultyOverride ?? miniGameRecords?.petPinball.nextAutoDifficulty ?? .standard
         pinballArenaScreen = arena
         pinballPhase = .intro
@@ -398,6 +510,10 @@ extension PetWorld {
         pinballClutchSaves = 0
         pinballPeakAirborne = 1
         pinballFullAirborneSeconds = 0
+        pinballRevives = 0
+        pinballReviveComboProgress = 0
+        pinballLastStandingSeconds = 0
+        pinballHadElimination = false
         pinballPaddleWidth = min(pinballDifficulty.paddleBaseWidth, max(120, arena.width * 0.28))
         let startMouseX = anchor.map { clamp($0.x, min: arena.minX + pinballPaddleWidth / 2 + 8, max: arena.maxX - pinballPaddleWidth / 2 - 8) } ?? arena.midX
         pinballPaddleX = startMouseX
@@ -405,6 +521,7 @@ extension PetWorld {
         pinballPaddleCompression = 0
         pinballPaddleClutchGlow = 0
         pinballBumpers.removeAll(keepingCapacity: true)
+        pinballBumperBlueprints = generateRandomizedPinballBumperBlueprints(for: arena)
         pinballEdgeFlashes.removeAll(keepingCapacity: true)
         pinballSparks.removeAll(keepingCapacity: true)
         pinballRings.removeAll(keepingCapacity: true)
@@ -486,7 +603,12 @@ extension PetWorld {
         pinballWaveTimer = 0
         pinballBouncesSinceWave = 0
         pinballCombo = 0
+        pinballRevives = 0
+        pinballReviveComboProgress = 0
+        pinballLastStandingSeconds = 0
+        pinballHadElimination = false
         pinballBumpers.removeAll(keepingCapacity: true)
+        pinballBumperBlueprints.removeAll(keepingCapacity: true)
         pinballEdgeFlashes.removeAll(keepingCapacity: true)
         pinballSparks.removeAll(keepingCapacity: true)
         pinballRings.removeAll(keepingCapacity: true)
@@ -553,6 +675,7 @@ extension PetWorld {
             return
 
         case .intro:
+            updatePinballBumpers(dt: dt, arena: arena)
             pinballIntroTimer = max(0, pinballIntroTimer - dt)
             if var tele = pinballTelegraph {
                 tele.remaining = pinballIntroTimer
@@ -571,11 +694,18 @@ extension PetWorld {
             pinballElapsed += dt
             pinballWaveTimer += dt
             syncPinballBumpersIfNeeded(force: false)
+            updatePinballBumpers(dt: dt, arena: arena)
 
             let airborneCount = participants.count { $0.pinball.phase == .airborne }
             pinballPeakAirborne = max(pinballPeakAirborne, airborneCount)
             if airborneCount == participants.count && participants.count > 1 {
                 pinballFullAirborneSeconds += dt
+            }
+            if pinballMode == .lastPaw && pinballHadElimination {
+                let inPlayCount = participants.count { $0.pinball.phase == .airborne || $0.pinball.phase == .telegraph }
+                if inPlayCount == 1 {
+                    pinballLastStandingSeconds += dt
+                }
             }
 
             // Time-based gradual paddle shrink from long starting width down to minimum width
@@ -635,11 +765,12 @@ extension PetWorld {
                 for _ in 0..<steps {
                     guard pinballPhase == .playing else { break }
                     for p in airbornePets {
+                        guard p.pinball.phase == .airborne else { continue }
                         stepPinballPet(p, subDt: subDt, arena: arena, obstacles: arenaObstacles)
                         if pinballPhase != .playing { break }
                     }
                     if pinballPhase != .playing { break }
-                    resolvePinballPetCollisions(airbornePets)
+                    resolvePinballPetCollisions(airbornePets.filter { $0.pinball.phase == .airborne })
                 }
             }
 
@@ -952,9 +1083,9 @@ extension PetWorld {
         // 5. Empty-desktop bumpers
         resolvePinballBumperCollisions(for: p, arena: arena, obstacles: obstacles)
 
-        // 6. Floor miss -> 1-life survival round end
+        // 6. Floor miss -> mode-dependent handling (All-Hands ends immediately; Last Paw eliminates or ends if last survivor)
         if p.y < arena.minY - 6 {
-            finishPetPinballRound(droppedPet: p)
+            handlePinballPetFloorDrop(p, arena: arena)
         }
     }
 
@@ -1118,8 +1249,7 @@ extension PetWorld {
             p.pinball.windowHits += 1
             pinballWindowHits += 1
             pinballBouncesSinceWave += 1
-            pinballCombo += isCornerCrit ? 2 : 1
-            pinballMaxCombo = max(pinballMaxCombo, pinballCombo)
+            addPinballCombo(isCornerCrit ? 2 : 1)
 
             if verticalFaceHit {
                 applyPinballSquish(p, sx: 0.74, sy: 1.28)
@@ -1233,8 +1363,7 @@ extension PetWorld {
 
                 pinballBumpers[i].hitDuration = 0.45
                 pinballBumpers[i].hitTimer = 0.45
-                pinballCombo += 2
-                pinballMaxCombo = max(pinballMaxCombo, pinballCombo)
+                addPinballCombo(2)
                 pinballBouncesSinceWave += 1
                 p.pinball.happyTimer = 0.65
                 p.pinball.boostTimer = max(p.pinball.boostTimer, 0.90)
@@ -1278,8 +1407,7 @@ extension PetWorld {
 
                 pinballBumpers[i].hitDuration = 0.50
                 pinballBumpers[i].hitTimer = 0.50
-                pinballCombo += 1
-                pinballMaxCombo = max(pinballMaxCombo, pinballCombo)
+                addPinballCombo(1)
                 p.pinball.happyTimer = 0.55
                 p.pinball.cushionTimer = max(p.pinball.cushionTimer, 0.85)
                 p.pinball.boostTimer = 0
@@ -1330,8 +1458,7 @@ extension PetWorld {
                 pinballBumpers[i].hitDuration = 0.42
                 pinballBumpers[i].hitTimer = 0.42
                 pinballBumpers[i].cooldown = 0.12
-                pinballCombo += 1
-                pinballMaxCombo = max(pinballMaxCombo, pinballCombo)
+                addPinballCombo(1)
                 pinballBouncesSinceWave += 1
                 applyPinballSquish(p, sx: 1.24, sy: 0.78)
                 pinballRings.append(PinballRingEffect(
@@ -1414,8 +1541,7 @@ extension PetWorld {
                 pinballPairCooldowns[pairKey] = 0.12
                 pinballPetCollisions += 1
                 pinballBouncesSinceWave += 1
-                pinballCombo += 1
-                pinballMaxCombo = max(pinballMaxCombo, pinballCombo)
+                addPinballCombo(1)
 
                 let mid = CGPoint(x: (a.cx + b.cx) * 0.5, y: (a.cy + b.cy) * 0.5)
                 spawnPinballSparks(at: mid, count: 7, style: .gold)
@@ -1581,47 +1707,220 @@ extension PetWorld {
         }
     }
 
+    func generateRandomizedPinballBumperBlueprints(for arena: CGRect) -> [PinballBumperBlueprint] {
+        let targetCount = arena.width >= 1180 ? 10 : 8
+        var kinds: [PinballBumperKind] = [.star, .star, .mushroom, .mushroom, .cloud, .cloud]
+        while kinds.count < targetCount {
+            kinds.append(PinballBumperKind.allCases.randomElement() ?? .cloud)
+        }
+        kinds.shuffle()
+
+        // Difficulty-adaptive map mobility:
+        // - Standard: mostly stationary map with only 1-2 gentle movers (clouds/stars first; mushrooms stay anchored)
+        // - Tricky: balanced mixed map (~50% mobile, ~50% stationary landmarks)
+        // - Master: high-dynamics map (~70-75% mobile, keeping 2-3 stationary anchors)
+        let mobileQuota: Int = {
+            switch pinballDifficulty {
+            case .standard: return targetCount >= 10 ? 2 : 1
+            case .tricky: return targetCount >= 10 ? 5 : 4
+            case .master: return targetCount >= 10 ? 7 : 6
+            }
+        }()
+        let ampScale: CGFloat = {
+            switch pinballDifficulty {
+            case .standard: return 0.75
+            case .tricky: return 1.0
+            case .master: return 1.15
+            }
+        }()
+
+        // Prioritize clouds & stars for mobility on Standard; mix all kinds on Tricky/Master
+        let preferredIndices: [Int] = {
+            let cloudStar = kinds.indices.filter { kinds[$0] == .cloud || kinds[$0] == .star }.shuffled()
+            let mushrooms = kinds.indices.filter { kinds[$0] == .mushroom }.shuffled()
+            switch pinballDifficulty {
+            case .standard:
+                return cloudStar + mushrooms
+            case .tricky, .master:
+                return Array(kinds.indices).shuffled()
+            }
+        }()
+        let mobileIndices = Set(preferredIndices.prefix(mobileQuota))
+
+        let minSepX: CGFloat = arena.width >= 1180 ? 0.13 : 0.15
+        let minSepY: CGFloat = 0.14
+        var placed: [(rx: CGFloat, ry: CGFloat)] = []
+        var blueprints: [PinballBumperBlueprint] = []
+
+        for (idx, kind) in kinds.enumerated() {
+            let radius: CGFloat = kind == .star ? 24 : 26
+            var chosenRx = CGFloat.random(in: 0.14...0.86)
+            var chosenRy = CGFloat.random(in: 0.36...0.84)
+
+            for attempt in 0..<28 {
+                let candRx = CGFloat.random(in: 0.13...0.87)
+                let candRy: CGFloat = {
+                    switch kind {
+                    case .star: return CGFloat.random(in: 0.44...0.84)
+                    case .mushroom: return CGFloat.random(in: 0.40...0.78)
+                    case .cloud: return CGFloat.random(in: 0.36...0.82)
+                    }
+                }()
+                let scale: CGFloat = attempt < 18 ? 1.0 : 0.72
+                let tooClose = placed.contains { existing in
+                    let dx = (candRx - existing.rx) / (minSepX * scale)
+                    let dy = (candRy - existing.ry) / (minSepY * scale)
+                    return hypot(dx, dy) < 1.0
+                }
+                if !tooClose {
+                    chosenRx = candRx
+                    chosenRy = candRy
+                    break
+                }
+            }
+            placed.append((chosenRx, chosenRy))
+
+            let motion: PinballBumperMotion = {
+                guard mobileIndices.contains(idx) else { return .stationary }
+                switch kind {
+                case .cloud:
+                    return .horizontalDrift(
+                        ampX: CGFloat.random(in: 42...88) * ampScale,
+                        ampY: CGFloat.random(in: 6...12) * ampScale,
+                        speed: Double.random(in: 0.55...0.95)
+                    )
+                case .star:
+                    return .orbit(
+                        ampX: CGFloat.random(in: 28...56) * ampScale,
+                        ampY: CGFloat.random(in: 20...42) * ampScale,
+                        speed: Double.random(in: 0.85...1.30),
+                        figureEight: pinballDifficulty != .standard && Bool.random()
+                    )
+                case .mushroom:
+                    return .verticalBob(
+                        ampX: CGFloat.random(in: 0...36) * ampScale,
+                        ampY: CGFloat.random(in: 18...40) * ampScale,
+                        speed: Double.random(in: 0.70...1.15)
+                    )
+                }
+            }()
+
+            blueprints.append(PinballBumperBlueprint(
+                id: "bumper_\(pinballSessionID)_\(idx)",
+                kind: kind,
+                rx: chosenRx,
+                ry: chosenRy,
+                radius: radius,
+                motion: motion,
+                initialPhase: Double.random(in: 0..<(2 * .pi)),
+                initialDirection: Bool.random() ? 1 : -1
+            ))
+        }
+        return blueprints
+    }
+
     func syncPinballBumpersIfNeeded(force: Bool) {
         let arena = pinballArenaScreen
         guard !arena.isEmpty else { return }
-        let obstacles = pinballArenaObstacles(in: arena)
-
-        var specs: [(id: String, kind: PinballBumperKind, rx: CGFloat, ry: CGFloat, radius: CGFloat)] = [
-            ("bumper_top_left", .cloud, 0.26, 0.76, 26),
-            ("bumper_top_star", .star, 0.50, 0.80, 24),
-            ("bumper_top_right", .cloud, 0.74, 0.76, 26),
-            ("bumper_mid_left", .mushroom, 0.34, 0.58, 26),
-            ("bumper_mid_star", .star, 0.50, 0.50, 24),
-            ("bumper_mid_right", .mushroom, 0.66, 0.58, 26),
-            ("bumper_low_left", .cloud, 0.18, 0.42, 26),
-            ("bumper_low_right", .cloud, 0.82, 0.42, 26),
-        ]
-        if arena.width >= 1180 {
-            specs.append(("bumper_wide_left", .mushroom, 0.14, 0.68, 26))
-            specs.append(("bumper_wide_right", .mushroom, 0.86, 0.68, 26))
+        if force && pinballBumperBlueprints.isEmpty {
+            pinballBumperBlueprints = generateRandomizedPinballBumperBlueprints(for: arena)
         }
-
+        guard !pinballBumperBlueprints.isEmpty else { return }
+        let obstacles = pinballArenaObstacles(in: arena)
         let prevByID = Dictionary(uniqueKeysWithValues: pinballBumpers.map { ($0.id, $0) })
-        let clearance: CGFloat = 54
+        let clearance: CGFloat = 46
+        let minX = arena.minX + 46
+        let maxX = max(minX, arena.maxX - 46)
+        let minY = pinballPaddleTopY + 72
+        let maxY = max(minY, arena.maxY - 46)
 
         var nextBumpers: [PinballBumper] = []
-        for spec in specs {
-            let center = CGPoint(
-                x: arena.minX + arena.width * spec.rx,
-                y: arena.minY + arena.height * spec.ry
+        for spec in pinballBumperBlueprints {
+            let anchor = CGPoint(
+                x: clamp(arena.minX + arena.width * spec.rx, min: minX, max: maxX),
+                y: clamp(arena.minY + arena.height * spec.ry, min: minY, max: maxY)
+            )
+            if !force, var existing = prevByID[spec.id] {
+                existing.anchor = anchor
+                let blocked = obstacles.contains { obs in
+                    obs.collisionRect.insetBy(dx: -clearance, dy: -clearance).contains(existing.center)
+                }
+                if !blocked {
+                    nextBumpers.append(existing)
+                }
+                continue
+            }
+
+            let offset = spec.motion.offset(at: spec.initialPhase)
+            let startCenter = CGPoint(
+                x: clamp(anchor.x + offset.x, min: arena.minX + spec.radius + 20, max: arena.maxX - spec.radius - 20),
+                y: clamp(anchor.y + offset.y, min: minY, max: arena.maxY - spec.radius - 20)
             )
             let blockedByWindow = obstacles.contains { obs in
-                obs.collisionRect.insetBy(dx: -clearance, dy: -clearance).contains(center)
+                obs.collisionRect.insetBy(dx: -clearance, dy: -clearance).contains(startCenter)
             }
             guard !blockedByWindow else { continue }
-            var b = PinballBumper(id: spec.id, kind: spec.kind, center: center, radius: spec.radius)
-            if !force, let old = prevByID[spec.id] {
-                b.hitTimer = old.hitTimer
-                b.cooldown = old.cooldown
-            }
-            nextBumpers.append(b)
+            nextBumpers.append(PinballBumper(
+                id: spec.id,
+                kind: spec.kind,
+                center: startCenter,
+                radius: spec.radius,
+                anchor: anchor,
+                motion: spec.motion,
+                motionPhase: spec.initialPhase,
+                motionDirection: spec.initialDirection
+            ))
         }
         pinballBumpers = nextBumpers
+    }
+
+    private func updatePinballBumpers(dt: Double, arena: CGRect) {
+        guard !pinballBumpers.isEmpty, dt > 0 else { return }
+        let obstacles = pinballArenaObstacles(in: arena)
+        let speedMul: Double = {
+            switch pinballDifficulty {
+            case .standard: return 1.0
+            case .tricky: return 1.15
+            case .master: return 1.30
+            }
+        }()
+        let floorLimit = pinballPaddleTopY + 72
+
+        for i in pinballBumpers.indices {
+            let motion = pinballBumpers[i].motion
+            let baseSpeed = motion.angularSpeed
+            guard baseSpeed > 0 else { continue }
+
+            let r = pinballBumpers[i].radius
+            let nextPhase = pinballBumpers[i].motionPhase + baseSpeed * pinballBumpers[i].motionDirection * speedMul * dt
+            let offset = motion.offset(at: nextPhase)
+            let rawNext = CGPoint(x: pinballBumpers[i].anchor.x + offset.x, y: pinballBumpers[i].anchor.y + offset.y)
+            let clampedNext = CGPoint(
+                x: clamp(rawNext.x, min: arena.minX + r + 20, max: arena.maxX - r - 20),
+                y: clamp(rawNext.y, min: floorLimit, max: arena.maxY - r - 20)
+            )
+
+            let hitsWindow = obstacles.contains { obs in
+                obs.collisionRect.insetBy(dx: -(r + 12), dy: -(r + 12)).contains(clampedNext)
+            }
+            var hitsOtherBumper = false
+            if !hitsWindow {
+                for j in pinballBumpers.indices where j != i {
+                    let other = pinballBumpers[j]
+                    if hypot(clampedNext.x - other.center.x, clampedNext.y - other.center.y) < r + other.radius + 14 {
+                        hitsOtherBumper = true
+                        break
+                    }
+                }
+            }
+
+            if hitsWindow || hitsOtherBumper {
+                pinballBumpers[i].motionDirection *= -1
+            } else {
+                pinballBumpers[i].motionPhase = nextPhase
+                pinballBumpers[i].center = clampedNext
+            }
+        }
     }
 
     private func spawnPinballSparks(at pt: CGPoint, count: Int, style: PinballSparkStyle) {
@@ -1641,6 +1940,103 @@ extension PetWorld {
         }
     }
 
+    private func addPinballCombo(_ delta: Int) {
+        guard delta > 0 else { return }
+        pinballCombo += delta
+        pinballMaxCombo = max(pinballMaxCombo, pinballCombo)
+        guard pinballMode == .lastPaw, pinballPhase == .playing else { return }
+        let hasDropped = pets.contains { $0.pinball.sessionID == pinballSessionID && $0.pinball.phase == .dropped }
+        guard hasDropped else {
+            pinballReviveComboProgress = 0
+            return
+        }
+        pinballReviveComboProgress += delta
+        while pinballReviveComboProgress >= Self.pinballReviveComboTarget {
+            if reviveDroppedPinballPet(in: pinballArenaScreen) {
+                pinballReviveComboProgress -= Self.pinballReviveComboTarget
+            } else {
+                pinballReviveComboProgress = 0
+                break
+            }
+        }
+    }
+
+    @discardableResult
+    func reviveDroppedPinballPet(in arena: CGRect) -> Bool {
+        guard !arena.isEmpty,
+              let target = pets.first(where: { $0.pinball.sessionID == pinballSessionID && $0.pinball.phase == .dropped }) else {
+            return false
+        }
+        target.pinball.phase = .airborne
+        target.pinball.paddleCooldown = 0.20
+        target.pinball.windowIgnoreTimer = 0.08
+        target.pinball.cushionTimer = 0
+        target.pinball.dangerTimer = 0
+        target.pinball.happyTimer = 0.9
+        target.pinball.tuckTimer = 0.14
+        target.pinball.boostTimer = 0.45
+        target.pinball.visualMode = .tucking
+        target.pinball.recentBounces.removeAll(keepingCapacity: true)
+        target.surface = .floor
+        target.standingOn = nil
+        target.windowGrip = nil
+        target.edgeLeap = nil
+        target.x = clamp(target.x, min: arena.minX + 12, max: arena.maxX - target.w - 12)
+        target.y = pinballPaddleTopY + 12
+        let dirX: CGFloat = target.cx < arena.midX ? 1 : -1
+        let launchVy = max(pinballPaddleBounceVy * 0.96, pinballDifficulty.launchSpeed * 1.15)
+        target.vx = dirX * max(170, arena.width * 0.16)
+        target.vy = launchVy
+        target.facing = dirX
+        target.pinball.scaleX = 0.78
+        target.pinball.scaleY = 1.28
+        target.pinball.spinVelocity = dirX * 22.0
+        target.hearts(3)
+        target.say(L10n.tr("满血复活!!", en: "Revived!!", ja: "復活したよ!!"), 1.6)
+        spawnPinballSparks(at: CGPoint(x: target.cx, y: target.cy), count: 10, style: .gold)
+        SoundEffectsManager.shared.play(.pinballWaveIn)
+        pinballRevives += 1
+        return true
+    }
+
+    private func handlePinballPetFloorDrop(_ p: Pet, arena: CGRect) {
+        guard pinballPhase == .playing else { return }
+        if pinballMode == .allHands {
+            finishPetPinballRound(droppedPet: p)
+            return
+        }
+
+        // Last Paw Standing: drop this pet onto the floor; continue if any participant is still alive
+        p.pinball.phase = .dropped
+        p.pinball.trail.removeAll(keepingCapacity: true)
+        p.pinball.isHotBall = false
+        p.pinball.scaleX = 1
+        p.pinball.scaleY = 1
+        p.surface = .floor
+        p.x = clamp(p.x, min: arena.minX + 6, max: arena.maxX - p.w - 6)
+        p.y = arena.minY
+        p.vx = 0
+        p.vy = 0
+        p.state = .idle
+        p.activity = .idle
+        p.stateTimer = 2.0
+        p.petSquish = 0.42
+        p.petSquishVel = 2.2
+        p.emit(.sweat, count: 3)
+        pinballHadElimination = true
+
+        let remainingInPlay = pets.filter {
+            $0.pinball.sessionID == pinballSessionID
+                && ($0.pinball.phase == .airborne || $0.pinball.phase == .telegraph)
+        }
+        if remainingInPlay.isEmpty {
+            finishPetPinballRound(droppedPet: p)
+        } else {
+            p.say(L10n.tr("先着陆啦，等连击救我~", en: "Landed! Revive me with combos~", ja: "着地しちゃった、コンボで助けて~"), 2.0)
+            SoundEffectsManager.shared.play(.pinballCloudSlow)
+        }
+    }
+
     func finishPetPinballRound(droppedPet: Pet) {
         guard pinballPhase == .playing else { return }
         pinballPhase = .summary
@@ -1653,7 +2049,8 @@ extension PetWorld {
 
         for p in participants {
             let phase = p.pinball.phase
-            let isDropped = (p === droppedPet)
+            let isFinalDrop = (p === droppedPet)
+            let isDropped = isFinalDrop || phase == .dropped
             participations.append(PetPinballPetParticipation(
                 petID: p.def.id,
                 airborneSeconds: p.pinball.airborneSeconds,
@@ -1666,7 +2063,7 @@ extension PetWorld {
             p.pinball.isHotBall = false
             p.pinball.scaleX = 1
             p.pinball.scaleY = 1
-            if isDropped {
+            if isFinalDrop {
                 p.pinball.phase = .dropped
                 p.surface = .floor
                 p.x = clamp(p.x, min: arena.minX + 6, max: arena.maxX - p.w - 6)
@@ -1694,6 +2091,9 @@ extension PetWorld {
                     p.activity = .idle
                     p.stateTimer = 1.6
                 }
+            } else if phase == .dropped {
+                p.surface = .floor
+                p.y = arena.minY
             } else {
                 p.pinball.reset()
             }
@@ -1702,6 +2102,7 @@ extension PetWorld {
         let survival = max(0.1, pinballElapsed)
         if let store = miniGameRecords {
             pinballLastRecord = store.recordPetPinballRound(
+                mode: pinballMode,
                 difficulty: pinballDifficulty,
                 totalPets: participants.count,
                 peakAirbornePets: max(1, pinballPeakAirborne),
@@ -1711,6 +2112,8 @@ extension PetWorld {
                 windowHits: pinballWindowHits,
                 petCollisions: pinballPetCollisions,
                 clutchSaves: pinballClutchSaves,
+                revives: pinballRevives,
+                lastStandingSeconds: pinballLastStandingSeconds,
                 droppedPetID: droppedPet.def.id,
                 participations: participations
             )
@@ -1719,6 +2122,7 @@ extension PetWorld {
             pinballLastRecord = PetPinballRoundRecord(
                 id: UUID(),
                 playedAt: Date(),
+                mode: pinballMode,
                 difficulty: pinballDifficulty,
                 totalPets: participants.count,
                 peakAirbornePets: max(1, pinballPeakAirborne),
@@ -1727,6 +2131,8 @@ extension PetWorld {
                 windowHits: pinballWindowHits,
                 petCollisions: pinballPetCollisions,
                 clutchSaves: pinballClutchSaves,
+                revives: pinballRevives,
+                lastStandingSeconds: pinballLastStandingSeconds,
                 grade: survival >= 45 ? .s : (survival >= 28 ? .a : (survival >= 15 ? .b : .c)),
                 mvpPetID: nil,
                 droppedPetID: droppedPet.def.id,
@@ -1750,6 +2156,10 @@ extension PetWorld {
         }
         if pinballPhase == .summary {
             hoveredPinballSummaryCard = snap.summaryCardRect?.contains(pt) ?? false
+            if let r = snap.switchModeRect, r.contains(pt) {
+                hoveredPinballSummaryAction = .switchMode
+                return true
+            }
             if let r = snap.playAgainRect, r.contains(pt) {
                 hoveredPinballSummaryAction = .playAgain
                 return true
