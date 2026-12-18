@@ -7,6 +7,12 @@ English · [简体中文](docs/CHANGE.zh-CN.md) · [日本語](docs/CHANGE.ja.md
 
 ---
 
+## [1.3.1] - 2026-12-18
+
+- **Pinball Modes & Animations**: Added dual Pet Pinball modes, combo revives, moving props, and richer ball roll, boost, parachute, and danger drop animations.
+- **Games Tab Redesign**: Refactored the Games tab with mode cards and dedicated Pet Pinball statistics.
+- **Signed & Notarized Releases**: Added Developer ID signing and Apple notarization support for release packages.
+
 ## [1.3.0] - 2026-12-17
 
 - **Pet Pinball**: Added a survival desktop pinball mini-game where pets bounce across windows and floating props above a mouse-controlled trampoline.
