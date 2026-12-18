@@ -71,10 +71,11 @@ final class AutoUpdater {
     static let shared = AutoUpdater()
     static let repo = "shinnnn65/pawherd"
     static let releasesPageURL = URL(string: "https://github.com/\(repo)/releases")!
+    static let periodicCheckInterval: TimeInterval = 8 * 3600
     private static let autoCheckKey = "pawherd.autoCheckUpdates"
 
     var autoCheckEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: Self.autoCheckKey) }
+        get { UserDefaults.standard.object(forKey: Self.autoCheckKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: Self.autoCheckKey) }
     }
 
@@ -86,7 +87,7 @@ final class AutoUpdater {
     private var isInstalling = false
 
     var dailyCheckEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: Self.dailyKey) }
+        get { UserDefaults.standard.object(forKey: Self.dailyKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: Self.dailyKey) }
     }
 
@@ -94,7 +95,7 @@ final class AutoUpdater {
         if launch { return 5 }
         guard daily else { return nil }
         guard let lastDaily, lastDaily <= now else { return 5 }
-        return max(5, 86400 - now.timeIntervalSince(lastDaily))
+        return max(5, periodicCheckInterval - now.timeIntervalSince(lastDaily))
     }
 
     func scheduleAutomaticChecks(atLaunch: Bool = false) {
