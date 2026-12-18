@@ -1148,4 +1148,49 @@ final class PetPinballTests: XCTestCase {
         XCTAssertEqual(achievements.state(for: .pbClutchRevive), .readyToClaim)
         XCTAssertEqual(achievements.state(for: .pbDualModeMaster), .readyToClaim)
     }
+
+    func testLeaderboardResolvesSpritesForCatalogCustomAppsAndBundleIDs() {
+        let world = makeWorld()
+        XCTAssertNotNil(GamesViewController.resolvePetSprite(for: "codex", in: world))
+        for id in ["finder", "wecom", "deepseek", "weather", "gemini", "tencentMeeting"] {
+            XCTAssertNotNil(GamesViewController.resolvePetSprite(for: id, in: world), "Expected sprite for custom app id \(id)")
+        }
+        XCTAssertNotNil(GamesViewController.resolvePetSprite(for: "app:com.apple.finder", in: world))
+        XCTAssertNotNil(GamesViewController.resolvePetSprite(for: "app:com.tencent.WeWorkMac", in: world))
+    }
+
+    func testGamesRecordsSortingAndFiltering() {
+        let pinballStats = [
+            PetPinballPetStat(petID: "a", roundsPlayed: 5, totalAirborneSeconds: 120, bestAirborneSeconds: 20, windowHits: 10, petCollisions: 30, paddleSaves: 8, droppedCount: 1),
+            PetPinballPetStat(petID: "b", roundsPlayed: 4, totalAirborneSeconds: 80, bestAirborneSeconds: 45, windowHits: 40, petCollisions: 5, paddleSaves: 6, droppedCount: 2),
+            PetPinballPetStat(petID: "c", roundsPlayed: 6, totalAirborneSeconds: 100, bestAirborneSeconds: 30, windowHits: 20, petCollisions: 12, paddleSaves: 7, droppedCount: 1),
+        ]
+        XCTAssertEqual(GamesViewController.sortedPinballPetStats(pinballStats, by: .overall).map(\.petID), ["a", "c", "b"])
+        XCTAssertEqual(GamesViewController.sortedPinballPetStats(pinballStats, by: .airborne).map(\.petID), ["b", "c", "a"])
+        XCTAssertEqual(GamesViewController.sortedPinballPetStats(pinballStats, by: .windowHits).map(\.petID), ["b", "c", "a"])
+        XCTAssertEqual(GamesViewController.sortedPinballPetStats(pinballStats, by: .bonks).map(\.petID), ["a", "c", "b"])
+
+        let hideStats = [
+            HideAndSeekPetStat(petID: "x", roundsHidden: 10, escapedCount: 4, caughtCount: 6, totalHiddenSeconds: 120, fastestCaughtSeconds: 2.0),
+            HideAndSeekPetStat(petID: "y", roundsHidden: 4, escapedCount: 3, caughtCount: 1, totalHiddenSeconds: 68, fastestCaughtSeconds: 5.0),
+        ]
+        XCTAssertEqual(GamesViewController.sortedHidePetStats(hideStats, by: .overall).map(\.petID), ["x", "y"])
+        XCTAssertEqual(GamesViewController.sortedHidePetStats(hideStats, by: .escapeRate).map(\.petID), ["y", "x"])
+        XCTAssertEqual(GamesViewController.sortedHidePetStats(hideStats, by: .avgDuration).map(\.petID), ["y", "x"])
+
+        let pbRounds = [
+            PetPinballRoundRecord(id: UUID(), playedAt: Date(), mode: .allHands, difficulty: .standard, totalPets: 3, peakAirbornePets: 3, survivalSeconds: 20, maxCombo: 10, windowHits: 5, petCollisions: 2, clutchSaves: 1, grade: .b, mvpPetID: "a", droppedPetID: "b", isNewBest: false),
+            PetPinballRoundRecord(id: UUID(), playedAt: Date(), mode: .lastPaw, difficulty: .tricky, totalPets: 3, peakAirbornePets: 3, survivalSeconds: 50, maxCombo: 25, windowHits: 12, petCollisions: 4, clutchSaves: 2, revives: 1, lastStandingSeconds: 15, grade: .s, mvpPetID: "b", droppedPetID: "a", isNewBest: true),
+        ]
+        XCTAssertEqual(GamesViewController.filteredPinballRounds(pbRounds, by: .all).count, 2)
+        XCTAssertEqual(GamesViewController.filteredPinballRounds(pbRounds, by: .allHands).count, 1)
+        XCTAssertEqual(GamesViewController.filteredPinballRounds(pbRounds, by: .lastPaw).count, 1)
+
+        let hideRounds = [
+            HideAndSeekRoundRecord(id: UUID(), playedAt: Date(), difficulty: .standard, totalPets: 3, foundPets: 3, cleared: true, durationSeconds: 10, clicks: 3, hits: 3, maxCombo: 3, windowFlushCatches: 1, screenCount: 1, grade: .s, mvpPetID: "x", isNewBest: true),
+            HideAndSeekRoundRecord(id: UUID(), playedAt: Date(), difficulty: .tricky, totalPets: 3, foundPets: 2, cleared: false, durationSeconds: 20, clicks: 4, hits: 2, maxCombo: 2, windowFlushCatches: 0, screenCount: 1, grade: .b, mvpPetID: "y", isNewBest: false),
+        ]
+        XCTAssertEqual(GamesViewController.filteredHideRounds(hideRounds, by: .all).count, 2)
+        XCTAssertEqual(GamesViewController.filteredHideRounds(hideRounds, by: .clearedOnly).count, 1)
+    }
 }
