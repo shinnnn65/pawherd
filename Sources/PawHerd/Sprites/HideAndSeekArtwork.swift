@@ -270,6 +270,54 @@ enum HideAndSeekArtwork {
         )
     }
 
+    static func drawHudPill(
+        ctx: CGContext,
+        boxOrigin: CGPoint,
+        hudRect: CGRect,
+        helpRect: CGRect,
+        hudText: String,
+        helpHovered: Bool,
+        helpPressed: Bool
+    ) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+
+        let localHud = CGRect(origin: boxOrigin, size: hudRect.size)
+        let outer = NSBezierPath(roundedRect: localHud.insetBy(dx: -1.5, dy: -1.5), xRadius: 8, yRadius: 8)
+        NSColor.white.withAlphaComponent(0.9).setFill(); outer.fill()
+        let bg = NSBezierPath(roundedRect: localHud, xRadius: 6, yRadius: 6)
+        hex("0F172A").withAlphaComponent(0.94).setFill(); bg.fill()
+        hex("A855F7").setStroke(); bg.lineWidth = 1.5; bg.stroke()
+
+        let str = NSAttributedString(
+            string: hudText,
+            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold), .foregroundColor: NSColor.white]
+        )
+        let sSz = str.size()
+        str.draw(at: CGPoint(x: localHud.minX + 12, y: localHud.minY + (localHud.height - sSz.height) / 2))
+
+        let localHelp = CGRect(
+            x: boxOrigin.x + (helpRect.minX - hudRect.minX),
+            y: boxOrigin.y + (helpRect.minY - hudRect.minY),
+            width: helpRect.width,
+            height: helpRect.height
+        )
+        let helpBase = hex("334155")
+        let helpFill = helpPressed ? (helpBase.blended(withFraction: 0.24, of: .black) ?? helpBase)
+            : (helpHovered ? (helpBase.blended(withFraction: 0.20, of: .white) ?? helpBase) : helpBase)
+        let helpPath = NSBezierPath(roundedRect: localHelp, xRadius: 5, yRadius: 5)
+        helpFill.setFill(); helpPath.fill()
+        (helpHovered ? hex("FEF08A") : hex("94A3B8")).setStroke(); helpPath.lineWidth = 1.25; helpPath.stroke()
+        let helpStr = NSAttributedString(
+            string: "?",
+            attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .heavy), .foregroundColor: NSColor.white]
+        )
+        let hSz = helpStr.size()
+        helpStr.draw(at: CGPoint(x: localHelp.midX - hSz.width / 2, y: localHelp.midY - hSz.height / 2))
+
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
     static func emptyTagOrigin(for cover: HideCoverProp, tagSize: CGSize) -> CGPoint {
         switch cover.surface {
         case .floor:
@@ -289,6 +337,7 @@ struct HideAndSeekRenderSnapshot {
     let phase: HideAndSeekPhase
     let hudText: String
     let hudRect: CGRect
+    let hudHelpRect: CGRect
     let covers: [HideCoverProp]
     let summaryScreen: CGRect?
     let summaryCardRect: CGRect?
@@ -349,10 +398,18 @@ struct HideAndSeekRenderSnapshot {
             screen.contains(CGPoint(x: $0.midX, y: $0.midY)) || $0.intersects(screen)
         } ?? screen
 
+        let helpBtnW: CGFloat = 22
         let estimatedW = ceil((hudText as NSString).size(withAttributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)
-        ]).width) + 34
-        hudRect = HideAndSeekArtwork.hudPillRect(in: visibleRect, width: estimatedW)
+        ]).width) + helpBtnW + 40
+        let hRect = HideAndSeekArtwork.hudPillRect(in: visibleRect, width: estimatedW)
+        hudRect = hRect
+        hudHelpRect = CGRect(
+            x: hRect.maxX - helpBtnW - 6,
+            y: hRect.minY + 4,
+            width: helpBtnW,
+            height: hRect.height - 8
+        )
         covers = world.hideSeekCovers.filter { screen.intersects($0.rect.insetBy(dx: -24, dy: -24)) }
 
         let targetSummaryScreen = world.primaryHideSummaryScreen()

@@ -230,7 +230,7 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with e: NSEvent) {
-        world.handleMouseDown(globalPt: NSEvent.mouseLocation)
+        world.handleMouseDown(globalPt: NSEvent.mouseLocation, modifiers: e.modifierFlags)
     }
 
     override func mouseDragged(with e: NSEvent) {
@@ -1288,18 +1288,17 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
     }
 
     private func drawHideUI(_ snap: HideAndSeekRenderSnapshot, ctx: CGContext) {
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-        let r = snap.hudRect
-        let outer = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: 8, yRadius: 8)
-        NSColor.white.withAlphaComponent(0.9).setFill(); outer.fill()
-        let bg = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
-        Self.radialBadgeStrokeColor.setFill(); bg.fill()
-        hex("A855F7").setStroke(); bg.lineWidth = 1.5; bg.stroke()
-        let str = NSAttributedString(string: snap.hudText, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .bold), .foregroundColor: Self.tagTextColor])
-        let sSz = str.size()
-        str.draw(at: CGPoint(x: r.minX + max(8, (r.width - sSz.width) / 2), y: r.minY + (r.height - sSz.height) / 2))
-        NSGraphicsContext.restoreGraphicsState()
+        let helpHovered = world.hoveredHideHudHelp
+        let helpPressed = world.pressedHideHudHelp && helpHovered
+        HideAndSeekArtwork.drawHudPill(
+            ctx: ctx,
+            boxOrigin: snap.hudRect.origin,
+            hudRect: snap.hudRect,
+            helpRect: snap.hudHelpRect,
+            hudText: snap.hudText,
+            helpHovered: helpHovered,
+            helpPressed: helpPressed
+        )
 
         if let card = snap.summaryCardRect, let playRect = snap.playAgainRect, let exitRect = snap.exitRect {
             let hoverCode = world.hoveredHideSummaryAction == .playAgain ? 1 : (world.hoveredHideSummaryAction == .exit ? 2 : 0)
@@ -1490,13 +1489,18 @@ final class ScreenOverlayView: NSView, DesktopOverlayPresenting {
     private func drawPinballUI(_ snap: PetPinballRenderSnapshot, ctx: CGContext) {
         let hudHovered = world.hoveredPinballHudExit
         let hudPressed = world.pressedPinballHudExit && hudHovered
+        let helpHovered = world.hoveredPinballHudHelp
+        let helpPressed = world.pressedPinballHudHelp && helpHovered
         PetPinballArtwork.drawHudPill(
             ctx: ctx,
             boxOrigin: snap.hudRect.origin,
             hudRect: snap.hudRect,
+            helpRect: snap.hudHelpRect,
             exitRect: snap.hudExitRect,
             hudText: snap.hudText,
             exitLabel: snap.hudExitLabel,
+            helpHovered: helpHovered,
+            helpPressed: helpPressed,
             exitHovered: hudHovered,
             exitPressed: hudPressed
         )

@@ -4,6 +4,7 @@ import Foundation
 enum MiniGameID: String, Codable, CaseIterable {
     case hideAndSeek
     case petPinball
+    case slingshotDefense
 }
 
 struct MiniGameDescriptor: Equatable {
@@ -36,6 +37,18 @@ struct MiniGameDescriptor: Equatable {
                     "桌面伙伴化作弹性像素团子升空，移动底边蹦床接住大家！支持「全员护航」（任一落地即结束）与「最后团子」（淘汰生存 + 高连击复活返场）双模式。",
                     en: "Desktop pets curl into bouncy pixel pinballs! Play All-Hands (first drop ends the run) or Last Paw Standing (keep going while any pet stays aloft, with high-combo revives).",
                     ja: "仲間が弾むピクセル団子に変身！誰か1匹でも落ちたら終了の「全員キープ」と、最後の1匹まで粘り高コンボで復活できる「最後の1匹」の2モード搭載！"
+                )
+            ),
+            MiniGameDescriptor(
+                id: .slingshotDefense,
+                title: L10n.tr("弹弓守卫", en: "Slingshot Defense", ja: "パチンコ防衛"),
+                subtitle: L10n.tr("屋顶弹弓无尽防守 · 空中特技 / 双侧警戒",
+                                  en: "Endless Roof Slingshot · Mid-Air Specials",
+                                  ja: "屋根パチンコ防衛・空中特技 / 両側警戒"),
+                summary: L10n.tr(
+                    "拖动屋顶的团子，或按住 ⌥ Option 在小屋所在屏幕任意处反向拖拽，松开发射，守住 3 份零食！飞行中按住 ⌥ 单击可触发体型特技。",
+                    en: "Drag the pet or hold ⌥ Option and pull back anywhere on the cabin screen to defend 3 snacks. ⌥-click during flight for a body-type special.",
+                    ja: "屋根のペットを引くか、⌥ Option を押しながら小屋の画面でドラッグして、おやつ3つを守ろう！飛行中に ⌥ + クリックで体型別の特技が発動。"
                 )
             ),
         ]
@@ -306,18 +319,21 @@ struct HideAndSeekStats: Codable, Equatable {
 }
 
 private struct PersistedMiniGameRecords: Codable {
-    var schemaVersion: Int = 2
+    var schemaVersion: Int = 3
     var hideAndSeek: HideAndSeekStats = HideAndSeekStats()
     var petPinball: PetPinballStats = PetPinballStats()
+    var slingshotDefense: SlingshotDefenseStats = SlingshotDefenseStats()
 
     init(
-        schemaVersion: Int = 2,
+        schemaVersion: Int = 3,
         hideAndSeek: HideAndSeekStats = HideAndSeekStats(),
-        petPinball: PetPinballStats = PetPinballStats()
+        petPinball: PetPinballStats = PetPinballStats(),
+        slingshotDefense: SlingshotDefenseStats = SlingshotDefenseStats()
     ) {
         self.schemaVersion = schemaVersion
         self.hideAndSeek = hideAndSeek
         self.petPinball = petPinball
+        self.slingshotDefense = slingshotDefense
     }
 
     init(from decoder: Decoder) throws {
@@ -325,6 +341,7 @@ private struct PersistedMiniGameRecords: Codable {
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
         hideAndSeek = try c.decodeIfPresent(HideAndSeekStats.self, forKey: .hideAndSeek) ?? HideAndSeekStats()
         petPinball = try c.decodeIfPresent(PetPinballStats.self, forKey: .petPinball) ?? PetPinballStats()
+        slingshotDefense = try c.decodeIfPresent(SlingshotDefenseStats.self, forKey: .slingshotDefense) ?? SlingshotDefenseStats()
     }
 }
 
@@ -739,17 +756,122 @@ struct PetPinballStats: Codable, Equatable {
     }
 }
 
+struct SlingshotDefensePetParticipation: Equatable {
+    let petID: String
+    let launches: Int
+    let hits: Int
+    let kills: Int
+    let specialsUsed: Int
+    let armorShatters: Int
+}
+
+struct SlingshotDefenseRoundRecord: Codable, Equatable, Identifiable {
+    let id: UUID
+    let playedAt: Date
+    /// `"snow"` or `"sunny"`.
+    let theme: String
+    let dualSide: Bool
+    let totalPets: Int
+    let score: Int
+    let kills: Int
+    let maxCombo: Int
+    let survivedSeconds: Double
+    let bucketShatters: Int
+    let balloonCrushes: Int
+    let suppliesPopped: Int
+    let specialsUsed: Int
+    let grade: MiniGameGrade
+    let mvpPetID: String?
+    let isNewBest: Bool
+}
+
+struct SlingshotDefensePetStat: Codable, Equatable {
+    let petID: String
+    var roundsPlayed: Int = 0
+    var launches: Int = 0
+    var hits: Int = 0
+    var kills: Int = 0
+    var specialsUsed: Int = 0
+    var armorShatters: Int = 0
+    var bestRoundKills: Int = 0
+}
+
+struct SlingshotDefenseStats: Codable, Equatable {
+    static let maxRecentRounds = 20
+
+    var totalRounds: Int = 0
+    var bestScore: Int = 0
+    var bestKills: Int = 0
+    var bestCombo: Int = 0
+    var bestSurvivedSeconds: Double = 0
+    var totalKills: Int = 0
+    var totalBucketShatters: Int = 0
+    var totalBalloonCrushes: Int = 0
+    var totalSuppliesPopped: Int = 0
+    var totalSpecialsUsed: Int = 0
+    var dualSideRounds: Int = 0
+    var dualSideBestScore: Int = 0
+    var bestGrade: MiniGameGrade? = nil
+    var petStats: [String: SlingshotDefensePetStat] = [:]
+    var recentRounds: [SlingshotDefenseRoundRecord] = []
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        totalRounds = try c.decodeIfPresent(Int.self, forKey: .totalRounds) ?? 0
+        bestScore = try c.decodeIfPresent(Int.self, forKey: .bestScore) ?? 0
+        bestKills = try c.decodeIfPresent(Int.self, forKey: .bestKills) ?? 0
+        bestCombo = try c.decodeIfPresent(Int.self, forKey: .bestCombo) ?? 0
+        bestSurvivedSeconds = try c.decodeIfPresent(Double.self, forKey: .bestSurvivedSeconds) ?? 0
+        totalKills = try c.decodeIfPresent(Int.self, forKey: .totalKills) ?? 0
+        totalBucketShatters = try c.decodeIfPresent(Int.self, forKey: .totalBucketShatters) ?? 0
+        totalBalloonCrushes = try c.decodeIfPresent(Int.self, forKey: .totalBalloonCrushes) ?? 0
+        totalSuppliesPopped = try c.decodeIfPresent(Int.self, forKey: .totalSuppliesPopped) ?? 0
+        totalSpecialsUsed = try c.decodeIfPresent(Int.self, forKey: .totalSpecialsUsed) ?? 0
+        dualSideRounds = try c.decodeIfPresent(Int.self, forKey: .dualSideRounds) ?? 0
+        dualSideBestScore = try c.decodeIfPresent(Int.self, forKey: .dualSideBestScore) ?? 0
+        bestGrade = try c.decodeIfPresent(MiniGameGrade.self, forKey: .bestGrade)
+        petStats = try c.decodeIfPresent([String: SlingshotDefensePetStat].self, forKey: .petStats) ?? [:]
+        recentRounds = try c.decodeIfPresent([SlingshotDefenseRoundRecord].self, forKey: .recentRounds) ?? []
+    }
+
+    var rankedPetStats: [SlingshotDefensePetStat] {
+        petStats.values.sorted { lhs, rhs in
+            if lhs.kills != rhs.kills { return lhs.kills > rhs.kills }
+            if lhs.hits != rhs.hits { return lhs.hits > rhs.hits }
+            if lhs.specialsUsed != rhs.specialsUsed { return lhs.specialsUsed > rhs.specialsUsed }
+            return lhs.petID < rhs.petID
+        }
+    }
+
+    var aceDefenderPetStat: SlingshotDefensePetStat? {
+        rankedPetStats.first { $0.kills > 0 }
+    }
+
+    var specialMasterPetStat: SlingshotDefensePetStat? {
+        petStats.values
+            .filter { $0.specialsUsed > 0 }
+            .max { lhs, rhs in
+                if lhs.specialsUsed != rhs.specialsUsed { return lhs.specialsUsed < rhs.specialsUsed }
+                return lhs.petID > rhs.petID
+            }
+    }
+}
+
 /// Persistent mini-game archive stored cleanly alongside the user's PawHerd support files.
 final class MiniGameRecordStore {
     let fileURL: URL
     private(set) var hideAndSeek: HideAndSeekStats
     private(set) var petPinball: PetPinballStats
+    private(set) var slingshotDefense: SlingshotDefenseStats
     var onChange: (() -> Void)?
 
     init(fileURL: URL? = nil) {
         self.fileURL = fileURL ?? Self.defaultFileURL()
         self.hideAndSeek = HideAndSeekStats()
         self.petPinball = PetPinballStats()
+        self.slingshotDefense = SlingshotDefenseStats()
         load()
     }
 
@@ -1080,6 +1202,113 @@ final class MiniGameRecordStore {
         onChange?()
     }
 
+    @discardableResult
+    func recordSlingshotDefenseRound(
+        theme: String,
+        dualSide: Bool,
+        totalPets: Int,
+        score: Int,
+        kills: Int,
+        maxCombo: Int,
+        survivedSeconds: Double,
+        bucketShatters: Int,
+        balloonCrushes: Int,
+        suppliesPopped: Int,
+        specialsUsed: Int,
+        participations: [SlingshotDefensePetParticipation],
+        playedAt: Date = Date()
+    ) -> SlingshotDefenseRoundRecord {
+        let safeScore = max(0, score)
+        let safeKills = max(0, kills)
+        let safeCombo = max(0, maxCombo)
+        let clampedSurvived = max(0.1, survivedSeconds)
+
+        let grade: MiniGameGrade
+        if safeScore >= 1800 {
+            grade = .s
+        } else if safeScore >= 1000 {
+            grade = .a
+        } else if safeScore >= 450 {
+            grade = .b
+        } else {
+            grade = .c
+        }
+
+        let isNewBest = safeScore > slingshotDefense.bestScore && safeScore > 0
+        if isNewBest {
+            slingshotDefense.bestScore = safeScore
+        }
+        slingshotDefense.totalRounds += 1
+        slingshotDefense.bestKills = max(slingshotDefense.bestKills, safeKills)
+        slingshotDefense.bestCombo = max(slingshotDefense.bestCombo, safeCombo)
+        slingshotDefense.bestSurvivedSeconds = max(slingshotDefense.bestSurvivedSeconds, clampedSurvived)
+        slingshotDefense.totalKills += safeKills
+        slingshotDefense.totalBucketShatters += max(0, bucketShatters)
+        slingshotDefense.totalBalloonCrushes += max(0, balloonCrushes)
+        slingshotDefense.totalSuppliesPopped += max(0, suppliesPopped)
+        slingshotDefense.totalSpecialsUsed += max(0, specialsUsed)
+        if dualSide {
+            slingshotDefense.dualSideRounds += 1
+            slingshotDefense.dualSideBestScore = max(slingshotDefense.dualSideBestScore, safeScore)
+        }
+        if PetPinballStats.gradeRank(grade) > PetPinballStats.gradeRank(slingshotDefense.bestGrade) {
+            slingshotDefense.bestGrade = grade
+        }
+
+        for entry in participations {
+            var stat = slingshotDefense.petStats[entry.petID] ?? SlingshotDefensePetStat(petID: entry.petID)
+            stat.roundsPlayed += 1
+            stat.launches += max(0, entry.launches)
+            stat.hits += max(0, entry.hits)
+            stat.kills += max(0, entry.kills)
+            stat.specialsUsed += max(0, entry.specialsUsed)
+            stat.armorShatters += max(0, entry.armorShatters)
+            stat.bestRoundKills = max(stat.bestRoundKills, entry.kills)
+            slingshotDefense.petStats[entry.petID] = stat
+        }
+
+        let mvpPetID = participations.sorted { lhs, rhs in
+            if lhs.kills != rhs.kills { return lhs.kills > rhs.kills }
+            if lhs.hits != rhs.hits { return lhs.hits > rhs.hits }
+            if lhs.specialsUsed != rhs.specialsUsed { return lhs.specialsUsed > rhs.specialsUsed }
+            if lhs.launches != rhs.launches { return lhs.launches > rhs.launches }
+            return lhs.petID < rhs.petID
+        }.first?.petID
+
+        let record = SlingshotDefenseRoundRecord(
+            id: UUID(),
+            playedAt: playedAt,
+            theme: theme,
+            dualSide: dualSide,
+            totalPets: totalPets,
+            score: safeScore,
+            kills: safeKills,
+            maxCombo: safeCombo,
+            survivedSeconds: clampedSurvived,
+            bucketShatters: max(0, bucketShatters),
+            balloonCrushes: max(0, balloonCrushes),
+            suppliesPopped: max(0, suppliesPopped),
+            specialsUsed: max(0, specialsUsed),
+            grade: grade,
+            mvpPetID: mvpPetID,
+            isNewBest: isNewBest
+        )
+        slingshotDefense.recentRounds.insert(record, at: 0)
+        if slingshotDefense.recentRounds.count > SlingshotDefenseStats.maxRecentRounds {
+            slingshotDefense.recentRounds.removeSubrange(SlingshotDefenseStats.maxRecentRounds...)
+        }
+
+        save()
+        onChange?()
+        return record
+    }
+
+    func resetSlingshotDefenseRecords() {
+        slingshotDefense = SlingshotDefenseStats()
+        save()
+        onChange?()
+    }
+
     private func load() {
         guard let data = try? Data(contentsOf: fileURL) else { return }
         let decoder = JSONDecoder()
@@ -1087,6 +1316,7 @@ final class MiniGameRecordStore {
         guard let decoded = try? decoder.decode(PersistedMiniGameRecords.self, from: data) else { return }
         hideAndSeek = decoded.hideAndSeek
         petPinball = decoded.petPinball
+        slingshotDefense = decoded.slingshotDefense
     }
 
     private func save() {
@@ -1095,7 +1325,12 @@ final class MiniGameRecordStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        let payload = PersistedMiniGameRecords(schemaVersion: 2, hideAndSeek: hideAndSeek, petPinball: petPinball)
+        let payload = PersistedMiniGameRecords(
+            schemaVersion: 3,
+            hideAndSeek: hideAndSeek,
+            petPinball: petPinball,
+            slingshotDefense: slingshotDefense
+        )
         guard let data = try? encoder.encode(payload) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }

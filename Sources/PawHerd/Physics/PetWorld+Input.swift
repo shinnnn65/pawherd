@@ -110,6 +110,7 @@ extension PetWorld {
                 (.laserPointer, isLaserActive ? L10n.radialExitLaser : L10n.radialLaserPointer),
                 (.hideAndSeek, isHideAndSeekActive ? L10n.radialExitHideAndSeek : L10n.radialHideAndSeek),
                 (.petPinball, isPetPinballActive ? L10n.radialExitPetPinball : L10n.radialPetPinball),
+                (.slingshotDefense, isSlingshotDefenseActive ? L10n.radialExitSlingshotDefense : L10n.radialSlingshotDefense),
             ]
         case .pinballModes:
             items = [
@@ -126,7 +127,7 @@ extension PetWorld {
         let targetRadius: CGFloat = isSubmenu ? 90 : (max(nestW, nestH) * 0.5 + 58)
         let tNorm = min(1, max(0, radialProgress))
         let radius = targetRadius * (1 - pow(1 - tNorm, 3))
-        let spanDegrees: CGFloat = nestRadialSubmenu == .toyBox ? 132 : (nestRadialSubmenu == .pinballModes ? 116 : 114)
+        let spanDegrees: CGFloat = nestRadialSubmenu == .toyBox ? 146 : (nestRadialSubmenu == .pinballModes ? 116 : 114)
         let span = spanDegrees * .pi / 180
 
         var baseAngle: CGFloat = .pi / 2
@@ -160,14 +161,21 @@ extension PetWorld {
         let screen = screenContaining(nestPos)
         let halfBtn = PetRadialArtwork.buttonSize / 2 + PetRadialArtwork.pixel
         let pad = halfBtn + 6
-        let cx = min(max(screen.minX + pad, nestPos.x + nestW / 2), screen.maxX - pad)
-        let cy = min(max(screen.minY + pad, nestPos.y + nestH + 34), screen.maxY - pad - 28)
+        var center = CGPoint(x: nestPos.x + nestW / 2, y: nestPos.y + nestH + 34)
+        if isSlingshotDefenseActive {
+            center.x += (center.x > screen.midX ? -1 : 1) * (nestW / 2 + pad + 8)
+            center.y = nestPos.y + nestH + 6
+        }
+        let cx = min(max(screen.minX + pad, center.x), screen.maxX - pad)
+        let cy = min(max(screen.minY + pad, center.y), screen.maxY - pad - 28)
         let rect = CGRect(x: cx - halfBtn, y: cy - halfBtn, width: halfBtn * 2, height: halfBtn * 2)
         let title: String
         if isHideAndSeekActive {
             title = L10n.exitHideAndSeekButton
         } else if isPetPinballActive {
             title = L10n.exitPetPinballButton
+        } else if isSlingshotDefenseActive {
+            title = L10n.exitSlingshotDefenseButton
         } else {
             title = L10n.exitLaserButton
         }
@@ -245,7 +253,7 @@ extension PetWorld {
             triggerWeatherPlay(action, for: p)
         case .snowballPlay:
             triggerManualSnowballPlay(for: p)
-        case .toyBox, .laserPointer, .hideAndSeek, .petPinball, .pinballAllHands, .pinballLastPaw, .radialBack, .exitToy,
+        case .toyBox, .laserPointer, .hideAndSeek, .petPinball, .slingshotDefense, .pinballAllHands, .pinballLastPaw, .radialBack, .exitToy,
              .letAllOut, .sleepAllInNest, .resetAllAuto:
             break
         }
@@ -279,6 +287,9 @@ extension PetWorld {
                 hoveredRadialAction = nil
                 pressedRadialAction = nil
             }
+        case .slingshotDefense:
+            closeRadialMenu()
+            toggleSlingshotDefense()
         case .pinballAllHands:
             let nestCenter = CGPoint(x: nestPos.x + nestW / 2, y: nestPos.y + nestH / 2)
             closeRadialMenu()
@@ -306,7 +317,7 @@ extension PetWorld {
 
     // MARK: - 悬停、摸头与戳一戳互动
 
-    func updateHover(globalMouse pt: CGPoint) {
+    func updateHover(globalMouse pt: CGPoint, modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
         if lastMousePos != pt { cursorMovedAt = t }
         if isLaserActive { laserCursorPos = pt }
         defer { lastMousePos = pt }
@@ -317,11 +328,18 @@ extension PetWorld {
         hoveredRadialAction = nil
         hoveredExitToyButton = false
         hoveredHideCoverID = nil
+        hoveredHideHudHelp = false
         hoveredHideSummaryCard = false
         hoveredHideSummaryAction = nil
         hoveredPinballHudExit = false
+        hoveredPinballHudHelp = false
         hoveredPinballSummaryCard = false
         hoveredPinballSummaryAction = nil
+        hoveredSlingshotAim = false
+        hoveredSlingshotHudExit = false
+        hoveredSlingshotHudHelp = false
+        hoveredSlingshotSummaryCard = false
+        hoveredSlingshotSummaryAction = nil
 
         if let menuPet = radialMenuPet, radialProgress > 0.2 {
             if let btn = radialButtons(for: menuPet).first(where: { $0.rect.insetBy(dx: -3, dy: -3).contains(pt) }) {
@@ -355,16 +373,27 @@ extension PetWorld {
                 }
             }
         }
+        hoveredSlingshotAim = canAimSlingshot(at: pt, modifiers: modifiers)
         if nestHitRect.contains(pt) {
             hoveredNest = true
             return
         }
-        if isHideAndSeekActive && (hideSeekPhase == .seeking || hideSeekPhase == .summary) {
+        if isHideAndSeekActive && (hideSeekPhase == .hiding || hideSeekPhase == .seeking || hideSeekPhase == .summary) {
             _ = updateHideAndSeekHover(at: pt)
+            if hoveredHideHudHelp { return }
         }
         if isPetPinballActive {
             let consumed = updatePetPinballHover(at: pt)
             if pinballPhase == .intro || pinballPhase == .playing {
+                return
+            }
+            if consumed {
+                return
+            }
+        }
+        if isSlingshotDefenseActive {
+            let consumed = updateSlingshotDefenseHover(at: pt)
+            if slingshotPhase == .intro || slingshotPhase == .playing {
                 return
             }
             if consumed {
@@ -381,7 +410,7 @@ extension PetWorld {
                 }
             }
         }
-        if !isHideAndSeekActive {
+        if !isHideAndSeekActive && !isMiniGameGuidePaused {
             updatePetting(globalMouse: pt)
         }
     }
@@ -611,15 +640,21 @@ extension PetWorld {
     }
 
     var desiredDesktopCursor: DesktopCursorKind {
-        if dragPet != nil || (draggingNest && dragMoved) {
+        if dragPet != nil || (draggingNest && dragMoved) || slingshotAiming {
             return .closedHand
         }
+        if hoveredSlingshotAim && !hoveredSlingshotHudExit && !hoveredSlingshotHudHelp { return .openHand }
         if pressedRadialAction != nil || hoveredRadialAction != nil || hoveredExitToyButton
             || pressedExitToyButton || hoveredStackPet != nil || hoveredNest
+            || hoveredHideHudHelp || pressedHideHudHelp
             || hoveredHideSummaryAction != nil || pressedHideSummaryAction != nil
             || hoveredHideCoverID != nil
             || hoveredPinballHudExit || pressedPinballHudExit
-            || hoveredPinballSummaryAction != nil || pressedPinballSummaryAction != nil {
+            || hoveredPinballHudHelp || pressedPinballHudHelp
+            || hoveredPinballSummaryAction != nil || pressedPinballSummaryAction != nil
+            || hoveredSlingshotHudExit || pressedSlingshotHudExit
+            || hoveredSlingshotHudHelp || pressedSlingshotHudHelp
+            || hoveredSlingshotSummaryAction != nil || pressedSlingshotSummaryAction != nil {
             return .pointingHand
         }
         if let pet = hoveredPet, !pet.inNest {
@@ -632,12 +667,18 @@ extension PetWorld {
     }
 
     var shouldCaptureMouse: Bool {
-        isDragging || hoveredRadialAction != nil || pressedRadialAction != nil
+        isDragging || slingshotAiming || hoveredRadialAction != nil || pressedRadialAction != nil
             || hoveredExitToyButton || pressedExitToyButton
+            || hoveredHideHudHelp || pressedHideHudHelp
             || hoveredHideSummaryCard || hoveredHideSummaryAction != nil || pressedHideSummaryAction != nil
             || hoveredHideCoverID != nil
             || hoveredPinballHudExit || pressedPinballHudExit
+            || hoveredPinballHudHelp || pressedPinballHudHelp
             || hoveredPinballSummaryCard || hoveredPinballSummaryAction != nil || pressedPinballSummaryAction != nil
+            || hoveredSlingshotHudExit || pressedSlingshotHudExit
+            || hoveredSlingshotHudHelp || pressedSlingshotHudHelp
+            || hoveredSlingshotSummaryCard || hoveredSlingshotSummaryAction != nil || pressedSlingshotSummaryAction != nil
+            || hoveredSlingshotAim
             || hoveredPet != nil || hoveredNest || hoveredStackPet != nil
     }
 
@@ -649,21 +690,34 @@ extension PetWorld {
 
     // MARK: - 鼠标事件（全部使用全局坐标，天然跨屏拖拽）
 
-    func handleMouseDown(globalPt pt: CGPoint) {
-        updateHover(globalMouse: pt)
+    func handleMouseDown(globalPt pt: CGPoint, modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
+        updateHover(globalMouse: pt, modifiers: modifiers)
 
         // 0. 点击像素环形操作按钮或常驻玩具退出按钮
         if hoveredExitToyButton {
             pressedExitToyButton = true
             return
         }
+        if hoveredHideHudHelp {
+            pressedHideHudHelp = true
+            return
+        }
         if hoveredPinballHudExit {
             pressedPinballHudExit = true
+            return
+        }
+        if hoveredPinballHudHelp {
+            pressedPinballHudHelp = true
             return
         }
         if let pinballAction = hoveredPinballSummaryAction {
             pressedPinballSummaryAction = pinballAction
             return
+        }
+        if isSlingshotDefenseActive {
+            if handleSlingshotMouseDown(at: pt) {
+                return
+            }
         }
         if let summaryAction = hoveredHideSummaryAction {
             pressedHideSummaryAction = summaryAction
@@ -726,9 +780,14 @@ extension PetWorld {
             updateHover(globalMouse: pt)
             return
         }
-        if pressedPinballHudExit || pressedPinballSummaryAction != nil {
+        if pressedHideHudHelp || pressedPinballHudExit || pressedPinballHudHelp || pressedPinballSummaryAction != nil {
             updateHover(globalMouse: pt)
             return
+        }
+        if isSlingshotDefenseActive {
+            if handleSlingshotMouseDragged(at: pt) {
+                return
+            }
         }
         if pressedHideSummaryAction != nil {
             updateHover(globalMouse: pt)
@@ -785,11 +844,27 @@ extension PetWorld {
             }
             return
         }
+        if pressedHideHudHelp {
+            pressedHideHudHelp = false
+            updateHover(globalMouse: pt)
+            if hoveredHideHudHelp {
+                requestMiniGameGuide(for: .hideAndSeek, isFirstLaunch: false)
+            }
+            return
+        }
         if pressedPinballHudExit {
             pressedPinballHudExit = false
             updateHover(globalMouse: pt)
             if hoveredPinballHudExit {
                 stopPetPinball()
+            }
+            return
+        }
+        if pressedPinballHudHelp {
+            pressedPinballHudHelp = false
+            updateHover(globalMouse: pt)
+            if hoveredPinballHudHelp {
+                requestMiniGameGuide(for: .petPinball, isFirstLaunch: false)
             }
             return
         }
@@ -804,6 +879,11 @@ extension PetWorld {
                 }
             }
             return
+        }
+        if isSlingshotDefenseActive {
+            if handleSlingshotMouseUp(at: pt) {
+                return
+            }
         }
         if let pressedSummary = pressedHideSummaryAction {
             pressedHideSummaryAction = nil

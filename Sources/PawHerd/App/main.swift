@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let usageTracker = AppUsageTracker()
     let rosterStore = PetRosterStore()
     let miniGameRecords = MiniGameRecordStore()
+    let miniGameGuideStore = MiniGameGuideStore()
     let achievementStore = AchievementStore()
     let scanQueue = DispatchQueue(label: "pawherd.scan", qos: .utility)
     var lastTick = CACurrentMediaTime()
@@ -18,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var directoryWatcher: AgentDirectoryWatcher?
     private var fallbackScanTimer: Timer?
     private var mainWindow: MainWindowController?
+    private var miniGameGuidePanel: MiniGameGuidePanelController?
     private var menuBarPopover: NSPopover?
     private var globalDismissMonitor: Any?
     private var localKeyMonitor: Any?
@@ -62,6 +64,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         world.readyAchievementCount = achievementStore.readyToClaimCount
         world.maxDesktopPets = rosterStore.settings.maxDesktopPets
         world.miniGameRecords = miniGameRecords
+        miniGameGuideStore.migrateFromRecordsIfNeeded(miniGameRecords)
+        world.miniGameGuideStore = miniGameGuideStore
+        world.onRequestMiniGameGuide = { [weak self] game, isFirstLaunch in
+            self?.presentMiniGameGuide(for: game, context: .inGame(isFirstLaunch: isFirstLaunch))
+        }
         achievementStore.onChange = { [weak self] in
             self?.syncAchievementUI()
         }
@@ -70,6 +77,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         world.onPetPinballRecordSaved = { [weak self] in
             self?.handlePetPinballRecordSaved()
+        }
+        world.onSlingshotDefenseRecordSaved = { [weak self] in
+            self?.handleSlingshotDefenseRecordSaved()
         }
         world.onOpenGamesTab = { [weak self] in
             self?.showGames()
@@ -353,7 +363,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let mouse = NSEvent.mouseLocation
         world.updateHover(globalMouse: mouse)
         let overMainWindow = mainWindow?.window.map { $0.isKeyWindow && $0.frame.contains(mouse) } ?? false
-        let ignore = !world.shouldCaptureMouse || (overMainWindow && !world.isDragging)
+        let overGuidePanel = miniGameGuidePanel.map { $0.isVisible && $0.panelFrame.contains(mouse) } ?? false
+        let ignore = !world.shouldCaptureMouse || ((overMainWindow || overGuidePanel) && !world.isDragging && !world.slingshotAiming)
         for panel in panels where panel.ignoresMouseEvents != ignore {
             panel.ignoresMouseEvents = ignore
         }
@@ -564,6 +575,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var newlyReady: [AchievementID] = []
         if let record = world.pinballLastRecord {
             newlyReady.append(contentsOf: achievementStore.recordPetPinballRound(record, stats: miniGameRecords.petPinball))
+        }
+        newlyReady.append(contentsOf: achievementStore.sync(rosterStore: rosterStore, miniGameRecords: miniGameRecords))
+        syncAchievementUI()
+        if !newlyReady.isEmpty {
+            showNewAchievementToast()
+        }
+    }
+
+    private func handleSlingshotDefenseRecordSaved() {
+        mainWindow?.reloadGames()
+        var newlyReady: [AchievementID] = []
+        if let record = world.slingshotLastRecord {
+            newlyReady.append(contentsOf: achievementStore.recordSlingshotDefenseRound(record, stats: miniGameRecords.slingshotDefense))
         }
         newlyReady.append(contentsOf: achievementStore.sync(rosterStore: rosterStore, miniGameRecords: miniGameRecords))
         syncAchievementUI()
@@ -844,6 +868,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 收起点击点以外的弹出内容。返回值表示 Esc 是否关闭了内容。
     private func dismissTransientSurfaces(for event: NSEvent) -> Bool {
         if event.type == .keyDown {
+            if miniGameGuidePanel?.isVisible == true,
+               (event.keyCode == 53 || event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49) {
+                miniGameGuidePanel?.dismiss()
+                return true
+            }
             if (event.keyCode == 36 || event.keyCode == 76),
                world.isHideAndSeekActive, world.hideSeekPhase == .summary {
                 world.startHideAndSeek()
@@ -852,6 +881,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if (event.keyCode == 36 || event.keyCode == 76),
                world.isPetPinballActive, world.pinballPhase == .summary {
                 world.startPetPinball(modeOverride: world.pinballMode)
+                return true
+            }
+            if (event.keyCode == 36 || event.keyCode == 76),
+               world.isSlingshotDefenseActive, world.slingshotPhase == .summary {
+                world.startSlingshotDefense()
                 return true
             }
             guard event.keyCode == 53 else { return false }
@@ -899,7 +933,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hasResetAutoAction: world.pets.contains(where: { $0.mode != .auto }),
             isLaserActive: world.isLaserActive,
             isHideAndSeekActive: world.isHideAndSeekActive,
-            isPetPinballActive: world.isPetPinballActive
+            isPetPinballActive: world.isPetPinballActive,
+            isSlingshotDefenseActive: world.isSlingshotDefenseActive
         ) { [weak self] action in
             self?.menuBarPopover?.performClose(nil)
             self?.menuBarPopover = nil
@@ -933,6 +968,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             world.togglePetPinball(preferredPoint: NSEvent.mouseLocation)
         case .startPetPinballMode(let mode):
             world.startPetPinball(modeOverride: mode, preferredPoint: NSEvent.mouseLocation)
+        case .toggleSlingshotDefense:
+            world.toggleSlingshotDefense()
         case .showGames:
             showGames()
         }
@@ -1016,6 +1053,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.mainWindow?.window?.orderOut(nil)
                 self?.world.startPetPinball(modeOverride: mode, preferredPoint: anchor)
             }
+            controller.onStartSlingshotDefense = { [weak self] in
+                self?.mainWindow?.window?.orderOut(nil)
+                self?.world.startSlingshotDefense()
+            }
+            controller.onShowMiniGameGuide = { [weak self] game in
+                self?.presentMiniGameGuide(for: game, context: .lobby)
+            }
             controller.onCaptureEncounter = { [weak self] enc in
                 self?.captureWildEncounter(enc)
             }
@@ -1026,6 +1070,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.rebuildMenu()
             }
             mainWindow = controller
+        }
+    }
+
+    private func presentMiniGameGuide(for game: MiniGameID, context: MiniGameGuideContext) {
+        let panel = miniGameGuidePanel ?? MiniGameGuidePanelController(guideStore: miniGameGuideStore)
+        miniGameGuidePanel = panel
+
+        let anchorScreen: CGRect?
+        switch context {
+        case .lobby:
+            anchorScreen = mainWindow?.window?.screen?.visibleFrame
+        case .inGame:
+            switch game {
+            case .petPinball:
+                anchorScreen = world.pinballArenaScreen.isEmpty ? nil : world.pinballArenaScreen
+            case .slingshotDefense:
+                anchorScreen = world.slingshotArenaScreen.isEmpty ? nil : world.slingshotArenaScreen
+            case .hideAndSeek:
+                anchorScreen = world.visibleScreens.first(where: { $0.contains(NSEvent.mouseLocation) })
+                    ?? world.visibleScreens.first(where: { $0.contains(world.nestPos) })
+            }
+        }
+
+        panel.present(for: game, context: context, anchorScreen: anchorScreen) { [weak self] in
+            self?.world.resumeFromMiniGameGuide()
         }
     }
 

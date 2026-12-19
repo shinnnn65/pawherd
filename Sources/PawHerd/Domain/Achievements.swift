@@ -95,6 +95,16 @@ enum AchievementID: String, Codable, CaseIterable {
     case pbClutchRevive
     case pbDualModeMaster
 
+    // Desktop Games · Slingshot Defense (8)
+    case sdFirstDefense
+    case sdAirSpecial
+    case sdArmorBreaker
+    case sdBalloonCrush
+    case sdComboSniper
+    case sdDualFront
+    case sdGradeS
+    case sdSnackGuardian
+
     var category: AchievementCategory {
         switch self {
         case .firstEncounter, .smallRanch, .livelyDesktop, .categoryCollector, .ranchMaster, .aiSquad, .ranchLegend:
@@ -103,20 +113,21 @@ enum AchievementID: String, Codable, CaseIterable {
             return .growth
         case .hsFirstClear, .hsWindowFlipper, .hsEagleEye, .hsMultiScreenHunter, .hsClutchClear, .hsStreakMaster, .hsGradeS, .hsMasterClear,
              .pbFirstBounce, .pbClutchSaver, .pbTripleJuggle, .pbBumperChaos, .pbComboMaster, .pbStreakMaster, .pbGradeS, .pbMasterLegend,
-             .pbLastPawSolo, .pbClutchRevive, .pbDualModeMaster:
+             .pbLastPawSolo, .pbClutchRevive, .pbDualModeMaster,
+             .sdFirstDefense, .sdAirSpecial, .sdArmorBreaker, .sdBalloonCrush, .sdComboSniper, .sdDualFront, .sdGradeS, .sdSnackGuardian:
             return .game
         }
     }
 
     var rarity: AchievementRarity {
         switch self {
-        case .firstEncounter, .smallRanch, .firstSprout, .sevenDaysTogether, .hsFirstClear, .hsWindowFlipper, .pbFirstBounce, .pbClutchSaver:
+        case .firstEncounter, .smallRanch, .firstSprout, .sevenDaysTogether, .hsFirstClear, .hsWindowFlipper, .pbFirstBounce, .pbClutchSaver, .sdFirstDefense, .sdAirSpecial:
             return .bronze
-        case .livelyDesktop, .categoryCollector, .growingStrong, .thirtyDaysTogether, .hsEagleEye, .hsMultiScreenHunter, .pbTripleJuggle, .pbBumperChaos, .pbLastPawSolo:
+        case .livelyDesktop, .categoryCollector, .growingStrong, .thirtyDaysTogether, .hsEagleEye, .hsMultiScreenHunter, .pbTripleJuggle, .pbBumperChaos, .pbLastPawSolo, .sdArmorBreaker, .sdBalloonCrush:
             return .silver
-        case .ranchMaster, .aiSquad, .desktopElder, .hsClutchClear, .hsStreakMaster, .hsGradeS, .pbComboMaster, .pbStreakMaster, .pbGradeS, .pbClutchRevive:
+        case .ranchMaster, .aiSquad, .desktopElder, .hsClutchClear, .hsStreakMaster, .hsGradeS, .pbComboMaster, .pbStreakMaster, .pbGradeS, .pbClutchRevive, .sdComboSniper, .sdDualFront, .sdGradeS:
             return .gold
-        case .ranchLegend, .hundredDaysTotal, .hsMasterClear, .pbMasterLegend, .pbDualModeMaster:
+        case .ranchLegend, .hundredDaysTotal, .hsMasterClear, .pbMasterLegend, .pbDualModeMaster, .sdSnackGuardian:
             return .prismatic
         }
     }
@@ -155,6 +166,14 @@ enum AchievementID: String, Codable, CaseIterable {
         case .pbLastPawSolo: return "medal_pb_last_paw_solo"
         case .pbClutchRevive: return "medal_pb_clutch_revive"
         case .pbDualModeMaster: return "medal_pb_dual_mode_master"
+        case .sdFirstDefense: return "medal_sd_first_defense"
+        case .sdAirSpecial: return "medal_sd_air_special"
+        case .sdArmorBreaker: return "medal_sd_armor_breaker"
+        case .sdBalloonCrush: return "medal_sd_balloon_crush"
+        case .sdComboSniper: return "medal_sd_combo_sniper"
+        case .sdDualFront: return "medal_sd_dual_front"
+        case .sdGradeS: return "medal_sd_grade_s"
+        case .sdSnackGuardian: return "medal_sd_snack_guardian"
         }
     }
 
@@ -195,6 +214,15 @@ enum AchievementID: String, Codable, CaseIterable {
         case .pbLastPawSolo: return L10n.tr("独苗求生", en: "Last Paw Hero", ja: "最後の1匹ヒーロー")
         case .pbClutchRevive: return L10n.tr("绝境返场", en: "Clutch Reviver", ja: "奇跡の復活劇")
         case .pbDualModeMaster: return L10n.tr("双模制霸", en: "Dual-Mode Ace", ja: "両モード制覇")
+
+        case .sdFirstDefense: return L10n.tr("弹弓首秀", en: "First Launch", ja: "パチンコ初防衛")
+        case .sdAirSpecial: return L10n.tr("空中特技手", en: "Air Acrobat", ja: "空中特技マスター")
+        case .sdArmorBreaker: return L10n.tr("铁桶碎盾者", en: "Bucket Breaker", ja: "バケツ粉砕者")
+        case .sdBalloonCrush: return L10n.tr("空降连环砸", en: "Balloon Bomber", ja: "バルーン連鎖落とし")
+        case .sdComboSniper: return L10n.tr("连击神射手", en: "Combo Sniper", ja: "コンボスナイパー")
+        case .sdDualFront: return L10n.tr("双面防线", en: "Two-Front Guard", ja: "両面ディフェンス")
+        case .sdGradeS: return L10n.tr("S 级守卫官", en: "S-Rank Defender", ja: "Sランク防衛官")
+        case .sdSnackGuardian: return L10n.tr("零食守护神", en: "Snack Guardian", ja: "おやつ守護神")
         }
     }
 
@@ -267,6 +295,23 @@ enum AchievementID: String, Codable, CaseIterable {
             return L10n.tr("在「最后团子」模式中，通过高连击复活 1 只落地伙伴", en: "Revive a dropped pet via high combo in Last Paw mode", ja: "「最後の1匹」モードで高コンボ復活を1回成功させる")
         case .pbDualModeMaster:
             return L10n.tr("在「全员护航」与「最后团子」双模式均获得 A 级以上评分", en: "Earn Grade A or higher in both All-Hands and Last Paw modes", ja: "「全員キープ」と「最後の1匹」の両モードでAランク以上を獲得する")
+
+        case .sdFirstDefense:
+            return L10n.tr("在「弹弓守卫」中单局击退至少 5 只捣蛋怪", en: "Knock out at least 5 monsters in a single Slingshot Defense run", ja: "「パチンコ防衛」で1ラウンドに5体以上撃退する")
+        case .sdAirSpecial:
+            return L10n.tr("在「弹弓守卫」中累计触发 5 次体型空中特技", en: "Trigger 5 body-type mid-air specials in Slingshot Defense", ja: "「パチンコ防衛」で累計5回の空中特技を発動する")
+        case .sdArmorBreaker:
+            return L10n.tr("在「弹弓守卫」中累计震碎 5 个铁桶怪护盾", en: "Shatter 5 bucket monster shields in Slingshot Defense", ja: "「パチンコ防衛」でバケツ怪の盾を累計5個破壊する")
+        case .sdBalloonCrush:
+            return L10n.tr("在「弹弓守卫」中击破气球怪并砸中至少 1 只地面怪", en: "Pop a balloon monster so it crushes a ground monster below", ja: "気球怪を落として地上の敵を1体以上押し潰す")
+        case .sdComboSniper:
+            return L10n.tr("在「弹弓守卫」单局达成 10 连击以上", en: "Reach a 10+ knockout combo in a single Slingshot Defense run", ja: "「パチンコ防衛」で1ラウンド10コンボ以上を達成する")
+        case .sdDualFront:
+            return L10n.tr("在小屋位于屏幕中间（双侧出怪）时单局达到 800 分以上", en: "Score 800+ points in a dual-side Slingshot Defense run", ja: "両側出現モードで1ラウンド800点以上を達成する")
+        case .sdGradeS:
+            return L10n.tr("在「弹弓守卫」单局获得 S 级评分（1800 分以上）", en: "Earn an S grade (1800+ pts) in Slingshot Defense", ja: "「パチンコ防衛」でSランク（1800点以上）を獲得する")
+        case .sdSnackGuardian:
+            return L10n.tr("在「弹弓守卫」单局突破 2500 分或累计击退 100 只捣蛋怪", en: "Score 2500+ in one run or knock out 100 monsters total", ja: "1ラウンド2500点突破、または累計100体撃退を達成する")
         }
     }
 
@@ -405,6 +450,11 @@ final class AchievementStore {
             evaluatePetPinballStats(stats, latestRound: nil, at: now, changed: &changed, newlyReady: &newlyReady)
         }
 
+        // 5. Desktop Games · Slingshot Defense
+        if let stats = miniGameRecords?.slingshotDefense {
+            evaluateSlingshotDefenseStats(stats, latestRound: nil, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+
         if changed {
             save()
             onChange?()
@@ -437,6 +487,22 @@ final class AchievementStore {
         var changed = false
         var newlyReady: [AchievementID] = []
         evaluatePetPinballStats(stats, latestRound: record, at: now, changed: &changed, newlyReady: &newlyReady)
+        if changed {
+            save()
+            onChange?()
+        }
+        return newlyReady
+    }
+
+    @discardableResult
+    func recordSlingshotDefenseRound(
+        _ record: SlingshotDefenseRoundRecord,
+        stats: SlingshotDefenseStats,
+        now: Date = Date()
+    ) -> [AchievementID] {
+        var changed = false
+        var newlyReady: [AchievementID] = []
+        evaluateSlingshotDefenseStats(stats, latestRound: record, at: now, changed: &changed, newlyReady: &newlyReady)
         if changed {
             save()
             onChange?()
@@ -566,6 +632,41 @@ final class AchievementStore {
             || lastPawRounds.contains(where: { $0.grade == .a || $0.grade == .s })
         if hasAllHandsA && hasLastPawA {
             checkReady(.pbDualModeMaster, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+    }
+
+    private func evaluateSlingshotDefenseStats(
+        _ stats: SlingshotDefenseStats,
+        latestRound: SlingshotDefenseRoundRecord?,
+        at now: Date,
+        changed: inout Bool,
+        newlyReady: inout [AchievementID]
+    ) {
+        let rounds = latestRound.map { [$0] + stats.recentRounds } ?? stats.recentRounds
+
+        if stats.bestKills >= 5 || rounds.contains(where: { $0.kills >= 5 }) {
+            checkReady(.sdFirstDefense, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.totalSpecialsUsed >= 5 || rounds.contains(where: { $0.specialsUsed >= 5 }) {
+            checkReady(.sdAirSpecial, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.totalBucketShatters >= 5 || rounds.contains(where: { $0.bucketShatters >= 5 }) {
+            checkReady(.sdArmorBreaker, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.totalBalloonCrushes >= 1 || rounds.contains(where: { $0.balloonCrushes >= 1 }) {
+            checkReady(.sdBalloonCrush, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.bestCombo >= 10 || rounds.contains(where: { $0.maxCombo >= 10 }) {
+            checkReady(.sdComboSniper, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.dualSideBestScore >= 800 || rounds.contains(where: { $0.dualSide && $0.score >= 800 }) {
+            checkReady(.sdDualFront, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if PetPinballStats.gradeRank(stats.bestGrade) >= 4 || rounds.contains(where: { $0.grade == .s }) {
+            checkReady(.sdGradeS, at: now, changed: &changed, newlyReady: &newlyReady)
+        }
+        if stats.bestScore >= 2500 || stats.totalKills >= 100 || rounds.contains(where: { $0.score >= 2500 }) {
+            checkReady(.sdSnackGuardian, at: now, changed: &changed, newlyReady: &newlyReady)
         }
     }
 

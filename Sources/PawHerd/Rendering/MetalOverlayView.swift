@@ -1103,19 +1103,25 @@ struct DesktopSceneBatcher {
     ) {
         let hudPad: CGFloat = 3
         let hudBox = CGSize(width: snap.hudRect.width + hudPad * 2, height: snap.hudRect.height + hudPad * 2)
-        let hudStr = NSAttributedString(string: snap.hudText, attributes: [.font: Self.badgeFont, .foregroundColor: Self.tagTextColor])
-        let hudSz = hudStr.size()
-        if let entry = atlas.uiLookup(.hideHud(text: snap.hudText, scale: scaleKey), hudBox, scale, { ctx in
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-            let r = CGRect(x: hudPad, y: hudPad, width: snap.hudRect.width, height: snap.hudRect.height)
-            let outer = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: 8, yRadius: 8)
-            NSColor.white.withAlphaComponent(0.9).setFill(); outer.fill()
-            let bg = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
-            Self.radialBadgeStrokeColor.setFill(); bg.fill()
-            hex("A855F7").setStroke(); bg.lineWidth = 1.5; bg.stroke()
-            hudStr.draw(at: CGPoint(x: r.minX + max(8, (r.width - hudSz.width) / 2), y: r.minY + (r.height - hudSz.height) / 2))
-            NSGraphicsContext.restoreGraphicsState()
+        let helpHovered = world.hoveredHideHudHelp
+        let helpPressed = world.pressedHideHudHelp && helpHovered
+        let hudKey = MetalEngine.UIAtlasKey.hideHud(
+            text: snap.hudText,
+            helpHovered: helpHovered,
+            helpPressed: helpPressed,
+            width: Int(snap.hudRect.width),
+            scale: scaleKey
+        )
+        if let entry = atlas.uiLookup(hudKey, hudBox, scale, { ctx in
+            HideAndSeekArtwork.drawHudPill(
+                ctx: ctx,
+                boxOrigin: CGPoint(x: hudPad, y: hudPad),
+                hudRect: snap.hudRect,
+                helpRect: snap.hudHelpRect,
+                hudText: snap.hudText,
+                helpHovered: helpHovered,
+                helpPressed: helpPressed
+            )
         }) {
             let dest = CGRect(
                 x: snap.hudRect.minX - screenOrigin.x - hudPad,
@@ -1389,11 +1395,15 @@ struct DesktopSceneBatcher {
         let hudBox = CGSize(width: snap.hudRect.width + hudPad * 2, height: snap.hudRect.height + hudPad * 2)
         let hudHovered = world.hoveredPinballHudExit
         let hudPressed = world.pressedPinballHudExit && hudHovered
+        let helpHovered = world.hoveredPinballHudHelp
+        let helpPressed = world.pressedPinballHudHelp && helpHovered
         let hudKey = MetalEngine.UIAtlasKey.pinballHud(
             text: snap.hudText,
             exitLabel: snap.hudExitLabel,
             hovered: hudHovered,
             pressed: hudPressed,
+            helpHovered: helpHovered,
+            helpPressed: helpPressed,
             width: Int(snap.hudRect.width),
             scale: scaleKey
         )
@@ -1402,9 +1412,12 @@ struct DesktopSceneBatcher {
                 ctx: ctx,
                 boxOrigin: CGPoint(x: hudPad, y: hudPad),
                 hudRect: snap.hudRect,
+                helpRect: snap.hudHelpRect,
                 exitRect: snap.hudExitRect,
                 hudText: snap.hudText,
                 exitLabel: snap.hudExitLabel,
+                helpHovered: helpHovered,
+                helpPressed: helpPressed,
                 exitHovered: hudHovered,
                 exitPressed: hudPressed
             )
@@ -1635,7 +1648,7 @@ final class MetalOverlayView: NSView, DesktopOverlayPresenting {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with e: NSEvent) {
-        world.handleMouseDown(globalPt: NSEvent.mouseLocation)
+        world.handleMouseDown(globalPt: NSEvent.mouseLocation, modifiers: e.modifierFlags)
     }
 
     override func mouseDragged(with e: NSEvent) {

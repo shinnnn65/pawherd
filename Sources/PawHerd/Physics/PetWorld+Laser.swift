@@ -18,6 +18,7 @@ extension PetWorld {
     func startLaserPointer() {
         if isHideAndSeekActive { stopHideAndSeek() }
         if isPetPinballActive { stopPetPinball() }
+        if isSlingshotDefenseActive { stopSlingshotDefense() }
         guard !isLaserActive else { return }
         activeToy = .laserPointer
         laserSessionID += 1

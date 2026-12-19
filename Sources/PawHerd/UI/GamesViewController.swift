@@ -63,11 +63,43 @@ final class GamesViewController: NSViewController {
         }
     }
 
+    enum SlingshotLeaderboardSort: Int, CaseIterable {
+        case kills = 0
+        case specials = 1
+        case shatters = 2
+        case launches = 3
+
+        var title: String {
+            switch self {
+            case .kills: return L10n.tr("击退", en: "Kills", ja: "撃退")
+            case .specials: return L10n.tr("特技", en: "Specials", ja: "特技")
+            case .shatters: return L10n.tr("破盾", en: "Shatters", ja: "破盾")
+            case .launches: return L10n.tr("发射", en: "Launches", ja: "発射")
+            }
+        }
+    }
+
+    enum SlingshotRecentFilter: Int, CaseIterable {
+        case all = 0
+        case dualSideOnly = 1
+        case highGradeOnly = 2
+
+        var title: String {
+            switch self {
+            case .all: return L10n.tr("全部", en: "All", ja: "すべて")
+            case .dualSideOnly: return L10n.tr("双侧出怪", en: "Dual-Front", ja: "両側襲来")
+            case .highGradeOnly: return L10n.tr("A级以上", en: "A+ Grade", ja: "A以上")
+            }
+        }
+    }
+
     let world: PetWorld
     let recordStore: MiniGameRecordStore?
 
     var onStartHideAndSeek: (() -> Void)?
     var onStartPetPinball: ((PetPinballMode) -> Void)?
+    var onStartSlingshotDefense: (() -> Void)?
+    var onShowMiniGameGuide: ((MiniGameID) -> Void)?
 
     private let headerCard = PixelPanelView()
     private let titleLabel = NSTextField(labelWithString: "")
@@ -77,6 +109,7 @@ final class GamesViewController: NSViewController {
     private let modeSegment = NSSegmentedControl()
     private let difficultyLabel = NSTextField(labelWithString: L10n.tr("难度模式", en: "Difficulty", ja: "難易度"))
     private let difficultySegment = NSSegmentedControl()
+    private let guideButton = PixelActionButton(title: L10n.tr("? 玩法", en: "? Guide", ja: "? 遊び方"), style: .secondary, target: nil, action: nil)
     private let startButton = PixelActionButton(title: L10n.tr("开始窗口捉迷藏", en: "Play Hide & Seek", ja: "かくれんぼを始める"), style: .primary, target: nil, action: nil)
     private let resetButton = PixelActionButton(title: L10n.tr("清空纪录", en: "Reset Stats", ja: "記録を消去"), style: .secondary, target: nil, action: nil)
 
@@ -101,8 +134,10 @@ final class GamesViewController: NSViewController {
     private(set) var selectedSectionTab: RecordsSectionTab = .leaderboard
     private(set) var pinballLeaderboardSort: PinballLeaderboardSort = .overall
     private(set) var hideLeaderboardSort: HideLeaderboardSort = .overall
+    private(set) var slingshotLeaderboardSort: SlingshotLeaderboardSort = .kills
     private(set) var pinballRecentFilter: PinballRecentFilter = .all
     private(set) var hideRecentFilter: HideRecentFilter = .all
+    private(set) var slingshotRecentFilter: SlingshotRecentFilter = .all
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -163,6 +198,12 @@ final class GamesViewController: NSViewController {
         difficultySegment.target = self
         difficultySegment.action = #selector(difficultySegmentChanged(_:))
 
+        guideButton.fontSize = 11.5
+        guideButton.minWidth = 74
+        guideButton.buttonHeight = 32
+        guideButton.target = self
+        guideButton.action = #selector(guideButtonClicked)
+
         startButton.fontSize = 12.5
         startButton.minWidth = 132
         startButton.buttonHeight = 32
@@ -184,7 +225,7 @@ final class GamesViewController: NSViewController {
 
         let controlsSpacer = NSView()
         controlsSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let controlsRow = NSStackView(views: [modeLabel, modeSegment, difficultyLabel, difficultySegment, controlsSpacer, startButton, resetButton])
+        let controlsRow = NSStackView(views: [modeLabel, modeSegment, difficultyLabel, difficultySegment, controlsSpacer, guideButton, startButton, resetButton])
         controlsRow.orientation = .horizontal
         controlsRow.spacing = 8
         controlsRow.alignment = .centerY
@@ -341,6 +382,7 @@ final class GamesViewController: NSViewController {
         modeSegment.setLabel(PetPinballMode.lastPaw.label, forSegment: 1)
         difficultyLabel.stringValue = L10n.tr("难度模式", en: "Difficulty", ja: "難易度")
         updateDifficultySegmentLabels()
+        guideButton.title = L10n.tr("? 玩法", en: "? Guide", ja: "? 遊び方")
         resetButton.title = L10n.tr("清空纪录", en: "Reset Stats", ja: "記録を消去")
         reloadData()
     }
@@ -352,8 +394,11 @@ final class GamesViewController: NSViewController {
         }
         updateDifficultySegmentLabels()
         let isPinball = (selectedGame == .petPinball)
+        let isSlingshot = (selectedGame == .slingshotDefense)
         modeLabel.isHidden = !isPinball
         modeSegment.isHidden = !isPinball
+        difficultyLabel.isHidden = isSlingshot
+        difficultySegment.isHidden = isSlingshot
 
         let desc = MiniGameDescriptor.all.first { $0.id == selectedGame } ?? MiniGameDescriptor.all[0]
         titleLabel.stringValue = desc.title
@@ -469,6 +514,53 @@ final class GamesViewController: NSViewController {
                 kpiCards[idx].value.stringValue = item.1
                 kpiCards[idx].sub.stringValue = item.2
             }
+
+        case .slingshotDefense:
+            startButton.title = L10n.tr("开始弹弓守卫", en: "Play Slingshot", ja: "パチンコ防衛を開始")
+            let stats = (recordStore ?? world.miniGameRecords)?.slingshotDefense ?? SlingshotDefenseStats()
+            let gradeLabel = stats.bestGrade?.rawValue ?? "-"
+            subtitleLabel.stringValue = L10n.tr(
+                "共 \(stats.totalRounds) 局 · 最高评级 \(gradeLabel) · 双侧防守 \(stats.dualSideRounds) 局",
+                en: "\(stats.totalRounds) runs · Best Grade \(gradeLabel) · Dual-Front \(stats.dualSideRounds)",
+                ja: "全 \(stats.totalRounds) 戦 · 最高評価 \(gradeLabel) · 両側防衛 \(stats.dualSideRounds) 戦"
+            )
+
+            let bestScoreText = stats.bestScore > 0 ? "\(stats.bestScore)" : "--"
+            let bestScoreSub = stats.bestSurvivedSeconds > 0.05
+                ? L10n.tr(
+                    String(format: "最长守卫 %.0fs · 最佳击退 %d", stats.bestSurvivedSeconds, stats.bestKills),
+                    en: String(format: "Best %.0fs · Top %d kills", stats.bestSurvivedSeconds, stats.bestKills),
+                    ja: String(format: "最長 %.0fs · 最多撃退 %d", stats.bestSurvivedSeconds, stats.bestKills)
+                )
+                : L10n.tr("尚未完成守卫对局", en: "No defense run yet", ja: "まだ記録なし")
+            let killsText = "\(stats.totalKills)"
+            let killsSub = L10n.tr(
+                "破铁桶 \(stats.totalBucketShatters) · 气球压杀 \(stats.totalBalloonCrushes)",
+                en: "Buckets \(stats.totalBucketShatters) · Balloons \(stats.totalBalloonCrushes)",
+                ja: "バケツ破壊 \(stats.totalBucketShatters) · 風船撃破 \(stats.totalBalloonCrushes)"
+            )
+            let comboText = stats.bestCombo > 0 ? "x\(stats.bestCombo)" : "--"
+            let comboSub = L10n.tr(
+                "击落补给 \(stats.totalSuppliesPopped) 次",
+                en: "\(stats.totalSuppliesPopped) supplies popped",
+                ja: "補給撃墜 \(stats.totalSuppliesPopped) 回"
+            )
+            let specialText = "\(stats.totalSpecialsUsed)"
+            let specialSub = stats.dualSideBestScore > 0
+                ? L10n.tr("双侧最高 \(stats.dualSideBestScore) 分", en: "Dual-front best: \(stats.dualSideBestScore)", ja: "両側最高 \(stats.dualSideBestScore) 点")
+                : L10n.tr("飞行中 ⌥+单击触发体型特技", en: "⌥-click mid-air for specials", ja: "飛行中 ⌥+クリックで特技発動")
+
+            let kpis = [
+                (L10n.tr("历史最高分", en: "Best Score", ja: "ハイスコア"), bestScoreText, bestScoreSub),
+                (L10n.tr("累计击退", en: "Total Kills", ja: "累計撃退"), killsText, killsSub),
+                (L10n.tr("最高连击", en: "Max Combo", ja: "最大コンボ"), comboText, comboSub),
+                (L10n.tr("空中特技", en: "Air Specials", ja: "空中特技"), specialText, specialSub),
+            ]
+            for (idx, item) in kpis.enumerated() where idx < kpiCards.count {
+                kpiCards[idx].title.stringValue = item.0
+                kpiCards[idx].value.stringValue = item.1
+                kpiCards[idx].sub.stringValue = item.2
+            }
         }
 
         applyStaticTheme()
@@ -509,6 +601,7 @@ final class GamesViewController: NSViewController {
     private func rebuildSectionBarAndContent() {
         let hideStats = (recordStore ?? world.miniGameRecords)?.hideAndSeek ?? HideAndSeekStats()
         let pinballStats = (recordStore ?? world.miniGameRecords)?.petPinball ?? PetPinballStats()
+        let slingshotStats = (recordStore ?? world.miniGameRecords)?.slingshotDefense ?? SlingshotDefenseStats()
 
         let leaderCount: Int
         let recentCount: Int
@@ -519,6 +612,9 @@ final class GamesViewController: NSViewController {
         case .petPinball:
             leaderCount = pinballStats.rankedPetStats.count
             recentCount = pinballStats.recentRounds.count
+        case .slingshotDefense:
+            leaderCount = slingshotStats.rankedPetStats.count
+            recentCount = slingshotStats.recentRounds.count
         }
 
         leaderboardTabButton.title = L10n.tr("🏆 排行榜", en: "🏆 Leaderboard", ja: "🏆 ランキング")
@@ -545,6 +641,10 @@ final class GamesViewController: NSViewController {
             buildPinballLeaderboard(stats: pinballStats)
         case (.petPinball, .recentRounds):
             buildPinballRecentRounds(stats: pinballStats)
+        case (.slingshotDefense, .leaderboard):
+            buildSlingshotLeaderboard(stats: slingshotStats)
+        case (.slingshotDefense, .recentRounds):
+            buildSlingshotRecentRounds(stats: slingshotStats)
         }
 
         // Scroll back to top smoothly when switching sections/filters
@@ -581,6 +681,17 @@ final class GamesViewController: NSViewController {
                 chip.tag = option.rawValue
                 filterStack.addArrangedSubview(chip)
             }
+        case (.slingshotDefense, .leaderboard):
+            for option in SlingshotLeaderboardSort.allCases {
+                let chip = PixelChipButton(
+                    title: option.title,
+                    isSelected: option == slingshotLeaderboardSort,
+                    target: self,
+                    action: #selector(filterChipClicked(_:))
+                )
+                chip.tag = option.rawValue
+                filterStack.addArrangedSubview(chip)
+            }
         case (.petPinball, .recentRounds):
             for option in PinballRecentFilter.allCases {
                 let chip = PixelChipButton(
@@ -597,6 +708,17 @@ final class GamesViewController: NSViewController {
                 let chip = PixelChipButton(
                     title: option.title,
                     isSelected: option == hideRecentFilter,
+                    target: self,
+                    action: #selector(filterChipClicked(_:))
+                )
+                chip.tag = option.rawValue
+                filterStack.addArrangedSubview(chip)
+            }
+        case (.slingshotDefense, .recentRounds):
+            for option in SlingshotRecentFilter.allCases {
+                let chip = PixelChipButton(
+                    title: option.title,
+                    isSelected: option == slingshotRecentFilter,
                     target: self,
                     action: #selector(filterChipClicked(_:))
                 )
@@ -1401,6 +1523,414 @@ final class GamesViewController: NSViewController {
         listStack.widthAnchor.constraint(equalTo: scrollStack.widthAnchor).isActive = true
     }
 
+    // MARK: - Slingshot Defense Leaderboard
+
+    private func buildSlingshotLeaderboard(stats: SlingshotDefenseStats) {
+        let ranked = Self.sortedSlingshotPetStats(Array(stats.petStats.values), by: slingshotLeaderboardSort)
+        let aceID = stats.aceDefenderPetStat?.petID
+        let specialID = stats.specialMasterPetStat?.petID
+
+        guard !ranked.isEmpty else {
+            addEmptyState(L10n.tr(
+                "还没有弹弓守卫对局记录，点上方「开始弹弓守卫」守卫零食吧！",
+                en: "No Slingshot Defense runs yet—click Play Slingshot above to start!",
+                ja: "まだ記録がありません。上のボタンからパチンコ防衛を始めましょう！"
+            ))
+            return
+        }
+
+        let maxKills = max(1, ranked.map(\.kills).max() ?? 1)
+        let maxSpecials = max(1, ranked.map(\.specialsUsed).max() ?? 1)
+        let maxShatters = max(1, ranked.map(\.armorShatters).max() ?? 1)
+        let maxLaunches = max(1, ranked.map(\.launches).max() ?? 1)
+
+        let showPodium = ranked.count >= 3
+        if showPodium {
+            let podiumStack = NSStackView()
+            podiumStack.orientation = .horizontal
+            podiumStack.distribution = .fillEqually
+            podiumStack.spacing = 10
+            for idx in 0..<3 {
+                let item = ranked[idx]
+                let card = makeSlingshotPodiumCard(
+                    rank: idx + 1,
+                    item: item,
+                    isAce: item.petID == aceID,
+                    isSpecial: item.petID == specialID
+                )
+                podiumStack.addArrangedSubview(card)
+            }
+            scrollStack.addArrangedSubview(podiumStack)
+            podiumStack.widthAnchor.constraint(equalTo: scrollStack.widthAnchor).isActive = true
+        }
+
+        let tableItems = showPodium ? Array(ranked.dropFirst(3).prefix(15)) : Array(ranked.prefix(15))
+        guard !tableItems.isEmpty else { return }
+
+        let barHeaderTitle: String = {
+            switch slingshotLeaderboardSort {
+            case .kills: return L10n.tr("累计击退", en: "Total Kills", ja: "累計撃退")
+            case .specials: return L10n.tr("空中特技", en: "Specials", ja: "空中特技")
+            case .shatters: return L10n.tr("破盾次数", en: "Shatters", ja: "破盾回数")
+            case .launches: return L10n.tr("发射次数", en: "Launches", ja: "発射回数")
+            }
+        }()
+
+        let header = makeTableHeaderRow(columns: [
+            (L10n.tr("排名", en: "#", ja: "順位"), 36, .left),
+            (L10n.tr("宠物伙伴", en: "Pet", ja: "パートナー"), nil, .left),
+            (L10n.tr("出战", en: "Runs", ja: "出戦"), 48, .right),
+            (barHeaderTitle, 134, .left),
+            (L10n.tr("最佳单局", en: "Best", ja: "ベスト"), 66, .right),
+            (L10n.tr("特技 / 破盾", en: "Sp / Brk", ja: "特技 / 破盾"), 82, .right),
+        ])
+        scrollStack.addArrangedSubview(header)
+        header.widthAnchor.constraint(equalTo: scrollStack.widthAnchor).isActive = true
+
+        let listStack = NSStackView()
+        listStack.orientation = .vertical
+        listStack.alignment = .leading
+        listStack.spacing = 4
+
+        let startRank = showPodium ? 4 : 1
+        for (offset, item) in tableItems.enumerated() {
+            let rank = startRank + offset
+            let barRatio: CGFloat
+            let barValueText: String
+            let barAccent: NSColor
+            switch slingshotLeaderboardSort {
+            case .kills:
+                barRatio = CGFloat(Double(item.kills) / Double(maxKills))
+                barValueText = "\(item.kills)"
+                barAccent = hex("EFA137")
+            case .specials:
+                barRatio = CGFloat(Double(item.specialsUsed) / Double(maxSpecials))
+                barValueText = "\(item.specialsUsed)"
+                barAccent = hex("14B8A6")
+            case .shatters:
+                barRatio = CGFloat(Double(item.armorShatters) / Double(maxShatters))
+                barValueText = "\(item.armorShatters)"
+                barAccent = hex("EF4444")
+            case .launches:
+                barRatio = CGFloat(Double(item.launches) / Double(maxLaunches))
+                barValueText = "\(item.launches)"
+                barAccent = hex("3B82F6")
+            }
+
+            let row = makeSlingshotLeaderboardRow(
+                rank: rank,
+                item: item,
+                isAce: item.petID == aceID,
+                isSpecial: item.petID == specialID,
+                barRatio: barRatio,
+                barValueText: barValueText,
+                barAccent: barAccent,
+                isZebra: offset % 2 == 1
+            )
+            listStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
+        }
+
+        scrollStack.addArrangedSubview(listStack)
+        listStack.widthAnchor.constraint(equalTo: scrollStack.widthAnchor).isActive = true
+    }
+
+    private func makeSlingshotPodiumCard(rank: Int, item: SlingshotDefensePetStat, isAce: Bool, isSpecial: Bool) -> NSView {
+        let p = AppearanceManager.shared.palette
+        let style = podiumStyle(for: rank, isDark: p.isDark)
+        let card = PixelSubCardView(fill: style.fill, border: style.border, accentStripe: style.accent)
+
+        let rankPill = PixelBadgeView(
+            text: "#\(rank)",
+            fill: style.accent,
+            textColor: style.rankText,
+            border: p.border
+        )
+
+        let topRow = NSStackView()
+        topRow.orientation = .horizontal
+        topRow.spacing = 4
+        topRow.alignment = .centerY
+        topRow.addArrangedSubview(rankPill)
+        let topSpacer = NSView()
+        topSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        topRow.addArrangedSubview(topSpacer)
+        if isAce {
+            topRow.addArrangedSubview(makeRoleBadge(L10n.tr("👑 守卫王", en: "👑 Ace", ja: "👑 防衛王"), accent: hex("F59E0B")))
+        }
+        if isSpecial {
+            topRow.addArrangedSubview(makeRoleBadge(L10n.tr("⚡ 特技王", en: "⚡ Special", ja: "⚡ 特技王"), accent: hex("14B8A6")))
+        }
+
+        let portrait = MiniGamePetThumbView(sprite: Self.resolvePetSprite(for: item.petID, in: world))
+        portrait.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            portrait.widthAnchor.constraint(equalToConstant: 38),
+            portrait.heightAnchor.constraint(equalToConstant: 38),
+        ])
+
+        let nameLbl = NSTextField(labelWithString: displayName(for: item.petID))
+        nameLbl.font = .systemFont(ofSize: 13, weight: .bold)
+        nameLbl.textColor = p.textPrimary
+        nameLbl.lineBreakMode = .byTruncatingTail
+        nameLbl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let (primaryVal, primaryUnit): (String, String) = {
+            switch slingshotLeaderboardSort {
+            case .kills:
+                return ("\(item.kills)", L10n.tr("次击退", en: "kills", ja: "撃退"))
+            case .specials:
+                return ("\(item.specialsUsed)", L10n.tr("次特技", en: "specials", ja: "特技"))
+            case .shatters:
+                return ("\(item.armorShatters)", L10n.tr("次破盾", en: "shatters", ja: "破盾"))
+            case .launches:
+                return ("\(item.launches)", L10n.tr("次发射", en: "launches", ja: "発射"))
+            }
+        }()
+
+        let metricLbl = NSTextField(labelWithString: primaryVal)
+        metricLbl.font = .monospacedDigitSystemFont(ofSize: 17, weight: .bold)
+        metricLbl.textColor = p.textPrimary
+
+        let unitLbl = NSTextField(labelWithString: primaryUnit)
+        unitLbl.font = .systemFont(ofSize: 10, weight: .medium)
+        unitLbl.textColor = p.textSecondary
+
+        let metricRow = NSStackView(views: [metricLbl, unitLbl])
+        metricRow.orientation = .horizontal
+        metricRow.spacing = 4
+        metricRow.alignment = .firstBaseline
+
+        let infoStack = NSStackView(views: [nameLbl, metricRow])
+        infoStack.orientation = .vertical
+        infoStack.alignment = .leading
+        infoStack.spacing = 2
+
+        let bodyRow = NSStackView(views: [portrait, infoStack])
+        bodyRow.orientation = .horizontal
+        bodyRow.spacing = 8
+        bodyRow.alignment = .centerY
+
+        let subLbl = NSTextField(labelWithString: L10n.tr(
+            "\(item.roundsPlayed) 局 · 最佳 \(item.bestRoundKills) 击退 · 特技 \(item.specialsUsed) · 破盾 \(item.armorShatters)",
+            en: "\(item.roundsPlayed) runs · best \(item.bestRoundKills) kills · sp \(item.specialsUsed) · brk \(item.armorShatters)",
+            ja: "\(item.roundsPlayed) 戦 · 最高 \(item.bestRoundKills) 撃退 · 特技 \(item.specialsUsed) · 破盾 \(item.armorShatters)"
+        ))
+        subLbl.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        subLbl.textColor = p.textSecondary
+        subLbl.lineBreakMode = .byTruncatingTail
+
+        let inner = NSStackView(views: [topRow, bodyRow, subLbl])
+        inner.orientation = .vertical
+        inner.alignment = .leading
+        inner.spacing = 6
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(inner)
+        NSLayoutConstraint.activate([
+            inner.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
+            inner.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10),
+            inner.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+            inner.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -9),
+            topRow.widthAnchor.constraint(equalTo: inner.widthAnchor),
+            bodyRow.widthAnchor.constraint(equalTo: inner.widthAnchor),
+            subLbl.widthAnchor.constraint(equalTo: inner.widthAnchor),
+        ])
+        return card
+    }
+
+    private func makeSlingshotLeaderboardRow(
+        rank: Int,
+        item: SlingshotDefensePetStat,
+        isAce: Bool,
+        isSpecial: Bool,
+        barRatio: CGFloat,
+        barValueText: String,
+        barAccent: NSColor,
+        isZebra: Bool
+    ) -> NSView {
+        let p = AppearanceManager.shared.palette
+        let rowBg = PixelRowView(isZebra: isZebra, showsBorder: false)
+
+        let rankLbl = NSTextField(labelWithString: "#\(rank)")
+        rankLbl.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+        rankLbl.textColor = p.textSecondary
+        rankLbl.widthAnchor.constraint(equalToConstant: 36).isActive = true
+
+        let portrait = MiniGamePetThumbView(sprite: Self.resolvePetSprite(for: item.petID, in: world))
+        portrait.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        portrait.heightAnchor.constraint(equalToConstant: 24).isActive = true
+
+        let nameLbl = NSTextField(labelWithString: displayName(for: item.petID))
+        nameLbl.font = .systemFont(ofSize: 12, weight: .semibold)
+        nameLbl.textColor = p.textPrimary
+        nameLbl.lineBreakMode = .byTruncatingTail
+        nameLbl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let petGroup = NSStackView(views: [portrait, nameLbl])
+        petGroup.orientation = .horizontal
+        petGroup.spacing = 8
+        petGroup.alignment = .centerY
+        if isAce {
+            petGroup.addArrangedSubview(makeRoleBadge(L10n.tr("👑 守卫王", en: "👑 Ace", ja: "👑 防衛王"), accent: hex("F59E0B")))
+        }
+        if isSpecial {
+            petGroup.addArrangedSubview(makeRoleBadge(L10n.tr("⚡ 特技王", en: "⚡ Special", ja: "⚡ 特技王"), accent: hex("14B8A6")))
+        }
+        let petSpacer = NSView()
+        petSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        petGroup.addArrangedSubview(petSpacer)
+
+        let runsLbl = NSTextField(labelWithString: L10n.tr("\(item.roundsPlayed)局", en: "\(item.roundsPlayed)", ja: "\(item.roundsPlayed)戦"))
+        runsLbl.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        runsLbl.textColor = p.textSecondary
+        runsLbl.alignment = .right
+        runsLbl.widthAnchor.constraint(equalToConstant: 48).isActive = true
+
+        let barContainer = makeMetricBarCell(valueText: barValueText, ratio: barRatio, accent: barAccent, width: 134)
+
+        let bestLbl = NSTextField(labelWithString: "\(item.bestRoundKills)")
+        bestLbl.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        bestLbl.textColor = p.textPrimary
+        bestLbl.alignment = .right
+        bestLbl.widthAnchor.constraint(equalToConstant: 66).isActive = true
+
+        let spLbl = NSTextField(labelWithString: "\(item.specialsUsed) / \(item.armorShatters)")
+        spLbl.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        spLbl.textColor = p.textSecondary
+        spLbl.alignment = .right
+        spLbl.widthAnchor.constraint(equalToConstant: 82).isActive = true
+
+        let hStack = NSStackView(views: [rankLbl, petGroup, runsLbl, barContainer, bestLbl, spLbl])
+        hStack.orientation = .horizontal
+        hStack.spacing = 10
+        hStack.alignment = .centerY
+        hStack.translatesAutoresizingMaskIntoConstraints = false
+        rowBg.addSubview(hStack)
+        NSLayoutConstraint.activate([
+            hStack.leadingAnchor.constraint(equalTo: rowBg.leadingAnchor, constant: 10),
+            hStack.trailingAnchor.constraint(equalTo: rowBg.trailingAnchor, constant: -10),
+            hStack.topAnchor.constraint(equalTo: rowBg.topAnchor, constant: 6),
+            hStack.bottomAnchor.constraint(equalTo: rowBg.bottomAnchor, constant: -6),
+        ])
+        return rowBg
+    }
+
+    // MARK: - Slingshot Defense Recent Rounds
+
+    private func buildSlingshotRecentRounds(stats: SlingshotDefenseStats) {
+        let filtered = Self.filteredSlingshotRounds(stats.recentRounds, by: slingshotRecentFilter)
+        guard !filtered.isEmpty else {
+            let msg = stats.recentRounds.isEmpty
+                ? L10n.tr("暂无弹弓守卫对局战绩，点上方按钮守卫零食吧！", en: "No recent Slingshot Defense rounds yet.", ja: "パチンコ防衛の戦績はまだありません。")
+                : L10n.tr("当前筛选条件下暂无战绩记录。", en: "No rounds match the selected filter.", ja: "条件に合う戦績はまだありません。")
+            addEmptyState(msg)
+            return
+        }
+
+        let p = AppearanceManager.shared.palette
+        let listStack = NSStackView()
+        listStack.orientation = .vertical
+        listStack.alignment = .leading
+        listStack.spacing = 6
+
+        for (idx, rec) in filtered.enumerated() {
+            let rowBg = PixelRowView(isZebra: idx % 2 == 1, showsBorder: true)
+            let gradeStamp = PixelGradeBadgeView(grade: rec.grade)
+            gradeStamp.widthAnchor.constraint(equalToConstant: 28).isActive = true
+            gradeStamp.heightAnchor.constraint(equalToConstant: 28).isActive = true
+
+            let theme: WorldTheme = rec.theme == "snow" ? .christmas : .classic
+            let themeAccent = theme == .christmas ? hex("38BDF8") : hex("16A34A")
+            let themeBadge = PixelBadgeView(
+                text: theme.title,
+                fill: themeAccent.withAlphaComponent(p.isDark ? 0.24 : 0.16),
+                textColor: p.isDark ? themeAccent : p.textPrimary,
+                border: themeAccent.withAlphaComponent(0.55)
+            )
+            let headline = NSTextField(labelWithString: L10n.tr(
+                "\(rec.score) 分",
+                en: "\(rec.score) pts",
+                ja: "\(rec.score) 点"
+            ))
+            headline.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .bold)
+            headline.textColor = p.textPrimary
+
+            let topLine = NSStackView(views: [themeBadge])
+            topLine.orientation = .horizontal
+            topLine.spacing = 6
+            topLine.alignment = .centerY
+            if rec.dualSide {
+                let dualAccent = hex("A855F7")
+                topLine.addArrangedSubview(PixelBadgeView(
+                    text: L10n.tr("⇄ 双侧", en: "⇄ Dual", ja: "⇄ 両側"),
+                    fill: dualAccent.withAlphaComponent(p.isDark ? 0.24 : 0.16),
+                    textColor: p.isDark ? dualAccent : p.textPrimary,
+                    border: dualAccent.withAlphaComponent(0.55)
+                ))
+            }
+            topLine.addArrangedSubview(headline)
+            if rec.isNewBest {
+                topLine.addArrangedSubview(PixelBadgeView(
+                    text: "★ NEW BEST",
+                    fill: hex("F59E0B"),
+                    textColor: hex("2A1710"),
+                    border: p.border
+                ))
+            }
+
+            let subLine = NSTextField(labelWithString: L10n.tr(
+                String(format: "击退 %d · 连击 x%d · 坚持 %.0fs · 破盾 %d · 特技 %d",
+                       rec.kills, rec.maxCombo, rec.survivedSeconds, rec.bucketShatters, rec.specialsUsed),
+                en: String(format: "Kills %d · Combo x%d · %.0fs · Shatters %d · Specials %d",
+                           rec.kills, rec.maxCombo, rec.survivedSeconds, rec.bucketShatters, rec.specialsUsed),
+                ja: String(format: "撃退 %d · コンボ x%d · %.0fs · 破盾 %d · 特技 %d",
+                           rec.kills, rec.maxCombo, rec.survivedSeconds, rec.bucketShatters, rec.specialsUsed)
+            ))
+            subLine.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+            subLine.textColor = p.textSecondary
+            subLine.lineBreakMode = .byTruncatingTail
+
+            let middleStack = NSStackView(views: [topLine, subLine])
+            middleStack.orientation = .vertical
+            middleStack.alignment = .leading
+            middleStack.spacing = 4
+            middleStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+            let spacer = NSView()
+            spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+            let hStack = NSStackView(views: [gradeStamp, middleStack, spacer])
+            hStack.orientation = .horizontal
+            hStack.spacing = 10
+            hStack.alignment = .centerY
+
+            if let mvpID = rec.mvpPetID {
+                hStack.addArrangedSubview(makeMvpCapsule(petID: mvpID))
+            }
+
+            let dateLbl = NSTextField(labelWithString: Self.dateFormatter.string(from: rec.playedAt))
+            dateLbl.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+            dateLbl.textColor = p.textMuted
+            dateLbl.alignment = .right
+            dateLbl.widthAnchor.constraint(equalToConstant: 74).isActive = true
+            hStack.addArrangedSubview(dateLbl)
+
+            hStack.translatesAutoresizingMaskIntoConstraints = false
+            rowBg.addSubview(hStack)
+            NSLayoutConstraint.activate([
+                hStack.leadingAnchor.constraint(equalTo: rowBg.leadingAnchor, constant: 10),
+                hStack.trailingAnchor.constraint(equalTo: rowBg.trailingAnchor, constant: -10),
+                hStack.topAnchor.constraint(equalTo: rowBg.topAnchor, constant: 8),
+                hStack.bottomAnchor.constraint(equalTo: rowBg.bottomAnchor, constant: -8),
+            ])
+            listStack.addArrangedSubview(rowBg)
+            rowBg.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
+        }
+
+        scrollStack.addArrangedSubview(listStack)
+        listStack.widthAnchor.constraint(equalTo: scrollStack.widthAnchor).isActive = true
+    }
+
     // MARK: - Shared UI Builders
 
     private func addEmptyState(_ text: String) {
@@ -1588,6 +2118,10 @@ final class GamesViewController: NSViewController {
             if let chosen = HideLeaderboardSort(rawValue: sender.tag) {
                 hideLeaderboardSort = chosen
             }
+        case (.slingshotDefense, .leaderboard):
+            if let chosen = SlingshotLeaderboardSort(rawValue: sender.tag) {
+                slingshotLeaderboardSort = chosen
+            }
         case (.petPinball, .recentRounds):
             if let chosen = PinballRecentFilter(rawValue: sender.tag) {
                 pinballRecentFilter = chosen
@@ -1595,6 +2129,10 @@ final class GamesViewController: NSViewController {
         case (.hideAndSeek, .recentRounds):
             if let chosen = HideRecentFilter(rawValue: sender.tag) {
                 hideRecentFilter = chosen
+            }
+        case (.slingshotDefense, .recentRounds):
+            if let chosen = SlingshotRecentFilter(rawValue: sender.tag) {
+                slingshotRecentFilter = chosen
             }
         }
         rebuildSectionBarAndContent()
@@ -1628,8 +2166,14 @@ final class GamesViewController: NSViewController {
             default: chosen = nil
             }
             store?.setPetPinballPreferredDifficulty(chosen)
+        case .slingshotDefense:
+            break
         }
         reloadData()
+    }
+
+    @objc private func guideButtonClicked() {
+        onShowMiniGameGuide?(selectedGame)
     }
 
     @objc private func startHideAndSeekClicked() {
@@ -1639,6 +2183,8 @@ final class GamesViewController: NSViewController {
         case .petPinball:
             let mode = (recordStore ?? world.miniGameRecords)?.petPinball.preferredMode ?? .allHands
             onStartPetPinball?(mode)
+        case .slingshotDefense:
+            onStartSlingshotDefense?()
         }
     }
 
@@ -1659,6 +2205,13 @@ final class GamesViewController: NSViewController {
                 en: "This will permanently clear survival records, streaks, and pet pinball leaderboards. Unlocked achievement medals are kept.",
                 ja: "最長サバイバル記録、連続達成記録、ペットピンボールランキングがリセットされます。獲得済みの実績メダルは保持されます。"
             )
+        case .slingshotDefense:
+            alert.messageText = L10n.tr("清空「弹弓守卫」战绩？", en: "Reset Slingshot Defense Stats?", ja: "「パチンコ防衛」の記録を消去しますか？")
+            alert.informativeText = L10n.tr(
+                "将重置所有历史最高分、累计击退、宠物守卫排行榜和最近战绩，且不可恢复。已获得的永久成就勋章将被保留。",
+                en: "This will permanently clear high scores, kill totals, pet defender leaderboards, and recent runs. Unlocked achievement medals are kept.",
+                ja: "ハイスコア、累計撃退数、ペット防衛ランキング、最近の戦績がリセットされます。獲得済みの実績メダルは保持されます。"
+            )
         }
         alert.alertStyle = .warning
         alert.addButton(withTitle: L10n.tr("确认清空", en: "Reset", ja: "消去"))
@@ -1668,6 +2221,9 @@ final class GamesViewController: NSViewController {
             switch selectedGame {
             case .hideAndSeek: store?.resetHideAndSeekRecords()
             case .petPinball: store?.resetPetPinballRecords()
+            case .slingshotDefense:
+                store?.resetSlingshotDefenseRecords()
+                UserDefaults.standard.removeObject(forKey: PetWorld.slingshotBestScoreKey)
             }
             reloadData()
         }
@@ -1740,6 +2296,26 @@ final class GamesViewController: NSViewController {
         }
     }
 
+    static func sortedSlingshotPetStats(_ stats: [SlingshotDefensePetStat], by sort: SlingshotLeaderboardSort) -> [SlingshotDefensePetStat] {
+        stats.sorted { lhs, rhs in
+            switch sort {
+            case .kills:
+                if lhs.kills != rhs.kills { return lhs.kills > rhs.kills }
+                if lhs.hits != rhs.hits { return lhs.hits > rhs.hits }
+            case .specials:
+                if lhs.specialsUsed != rhs.specialsUsed { return lhs.specialsUsed > rhs.specialsUsed }
+                if lhs.kills != rhs.kills { return lhs.kills > rhs.kills }
+            case .shatters:
+                if lhs.armorShatters != rhs.armorShatters { return lhs.armorShatters > rhs.armorShatters }
+                if lhs.kills != rhs.kills { return lhs.kills > rhs.kills }
+            case .launches:
+                if lhs.launches != rhs.launches { return lhs.launches > rhs.launches }
+                if lhs.kills != rhs.kills { return lhs.kills > rhs.kills }
+            }
+            return lhs.petID < rhs.petID
+        }
+    }
+
     static func filteredPinballRounds(_ rounds: [PetPinballRoundRecord], by filter: PinballRecentFilter) -> [PetPinballRoundRecord] {
         switch filter {
         case .all: return rounds
@@ -1752,6 +2328,14 @@ final class GamesViewController: NSViewController {
         switch filter {
         case .all: return rounds
         case .clearedOnly: return rounds.filter(\.cleared)
+        }
+    }
+
+    static func filteredSlingshotRounds(_ rounds: [SlingshotDefenseRoundRecord], by filter: SlingshotRecentFilter) -> [SlingshotDefenseRoundRecord] {
+        switch filter {
+        case .all: return rounds
+        case .dualSideOnly: return rounds.filter(\.dualSide)
+        case .highGradeOnly: return rounds.filter { $0.grade == .s || $0.grade == .a }
         }
     }
 

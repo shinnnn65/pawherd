@@ -1,7 +1,7 @@
 import AppKit
 
 enum StackAction { case none, playOnly, launchApp }
-enum ActiveDesktopToy: Equatable { case laserPointer, hideAndSeek, petPinball }
+enum ActiveDesktopToy: Equatable { case laserPointer, hideAndSeek, petPinball, slingshotDefense }
 enum NestRadialSubmenu: Equatable { case root, toyBox, pinballModes }
 enum PinballSummaryAction: Equatable { case playAgain, switchMode, exit }
 
@@ -139,10 +139,20 @@ final class PetWorld {
     var isLaserActive: Bool { activeToy == .laserPointer }
     var isHideAndSeekActive: Bool { activeToy == .hideAndSeek }
     var isPetPinballActive: Bool { activeToy == .petPinball }
+    var isSlingshotDefenseActive: Bool { activeToy == .slingshotDefense }
     var hasActiveToy: Bool { activeToy != nil }
     var desktopProps: [DesktopProp] = []
     var recentEvents: [WorldEvent] = []
     var miniGameRecords: MiniGameRecordStore?
+    var miniGameGuideStore: MiniGameGuideStore?
+    var isMiniGameGuidePaused = false
+    var onRequestMiniGameGuide: ((MiniGameID, Bool) -> Void)?
+    var hoveredHideHudHelp = false
+    var pressedHideHudHelp = false
+    var hoveredPinballHudHelp = false
+    var pressedPinballHudHelp = false
+    var hoveredSlingshotHudHelp = false
+    var pressedSlingshotHudHelp = false
     var hideSeekSessionID = 0
     var hideSeekPhase: HideAndSeekPhase = .idle
     var hideSeekDifficulty: HideAndSeekDifficulty = .standard
@@ -164,6 +174,7 @@ final class PetWorld {
     var pressedHideSummaryAction: HideSummaryAction?
     var onHideAndSeekRecordSaved: (() -> Void)?
     var onPetPinballRecordSaved: (() -> Void)?
+    var onSlingshotDefenseRecordSaved: (() -> Void)?
     var onOpenGamesTab: (() -> Void)?
     var pinballSessionID = 0
     var pinballPhase: PetPinballPhaseState = .idle
@@ -207,6 +218,51 @@ final class PetWorld {
     var hoveredPinballSummaryCard = false
     var hoveredPinballSummaryAction: PinballSummaryAction?
     var pressedPinballSummaryAction: PinballSummaryAction?
+    var slingshotSessionID = 0
+    var slingshotPhase: SlingshotDefensePhase = .idle
+    var slingshotArenaScreen: CGRect = .zero
+    var slingshotElapsed: Double = 0
+    var slingshotIntroTimer: Double = 0
+    var slingshotScore: Int = 0
+    var slingshotKills: Int = 0
+    var slingshotCombo: Int = 0
+    var slingshotMaxCombo: Int = 0
+    var slingshotSnacks: Int = 3
+    var slingshotSpawnTimer: Double = 0
+    var slingshotSupplyTimer: Double = 20
+    var slingshotFrenzyTimer: Double = 0
+    var slingshotHitstopTimer: Double = 0
+    var slingshotCabinShakeTimer: Double = 0
+    var slingshotReboundTimer: Double = 0
+    var slingshotNextEntityID: Int = 1
+    var slingshotAiming: Bool = false
+    var slingshotAimStartPt: CGPoint = .zero
+    var slingshotPullVector: CGVector = .zero
+    var slingshotAimingPetID: String? = nil
+    var slingshotBucketShatters: Int = 0
+    var slingshotBalloonCrushes: Int = 0
+    var slingshotSuppliesPopped: Int = 0
+    var slingshotSpecialsUsed: Int = 0
+    var slingshotDualSideRound: Bool = false
+    var slingshotParticipantIDs: [String] = []
+    var slingshotLastRecord: SlingshotDefenseRoundRecord? = nil
+    var slingshotLastSummary: SlingshotRoundSummary? = nil
+    var slingshotMonsters: [SlingshotMonster] = []
+    var slingshotDebris: [SlingshotDebris] = []
+    var slingshotWarnings: [SlingshotEdgeWarning] = []
+    var slingshotMiniProjectiles: [SlingshotMiniProjectile] = []
+    var slingshotLaunchPuffs: [SlingshotLaunchPuff] = []
+    var slingshotPopRings: [SlingshotPopRing] = []
+    var slingshotShockwaves: [SlingshotShockwave] = []
+    var slingshotDustPuffs: [SlingshotDustPuff] = []
+    var slingshotSpeedLines: [SlingshotSpeedLine] = []
+    var slingshotFloatingTexts: [SlingshotFloatingText] = []
+    var hoveredSlingshotAim = false
+    var hoveredSlingshotHudExit = false
+    var pressedSlingshotHudExit = false
+    var hoveredSlingshotSummaryCard = false
+    var hoveredSlingshotSummaryAction: SlingshotSummaryAction?
+    var pressedSlingshotSummaryAction: SlingshotSummaryAction?
     var laserSessionID = 0
     var laserPersistentQuota = 1
     var laserElapsed: Double = 0
@@ -524,7 +580,7 @@ final class PetWorld {
     var desktopAnimationTier: DesktopAnimationTier {
         let radialAnimating = radialProgress > 0.001 && radialProgress < 0.999
         let expandAnimating = expandProgress > 0.001 && expandProgress < 0.999
-        if isDragging || nestFalling || radialAnimating || expandAnimating || isLaserActive || isHideAndSeekActive || isPetPinballActive {
+        if isDragging || nestFalling || radialAnimating || expandAnimating || isLaserActive || isHideAndSeekActive || isPetPinballActive || isSlingshotDefenseActive {
             return .high
         }
 
@@ -577,6 +633,8 @@ final class PetWorld {
             || nestToast != nil
             || isLaserActive
             || isHideAndSeekActive
+            || isPetPinballActive
+            || isSlingshotDefenseActive
     }
 
     func occludingWindowRects(intersecting screen: CGRect) -> [DesktopAtmosphere.WindowOccluder] {
@@ -740,6 +798,9 @@ final class PetWorld {
                 p.y = min(max(pinballPaddleTopY + 4, p.y), updatedArena.maxY - p.h - 2)
             }
             syncPinballBumpersIfNeeded(force: true)
+        }
+        if isSlingshotDefenseActive {
+            slingshotArenaScreen = screenContaining(nestPos)
         }
         // 防止显示器拔插后宠物悬在屏幕外
         for p in activePets where p.state != .drag {
@@ -1090,8 +1151,11 @@ final class PetWorld {
         }
         updateSnowballPlay(dt: dt, active: active)
         updateLaserPointer(dt: dt, active: active)
-        updateHideAndSeek(dt: dt, active: active)
-        updatePetPinball(dt: dt, active: active)
+        if !isMiniGameGuidePaused {
+            updateHideAndSeek(dt: dt, active: active)
+            updatePetPinball(dt: dt, active: active)
+            updateSlingshotDefense(dt: dt, active: active)
+        }
 
         let fdt = CGFloat(dt)
         for p in active {
@@ -1102,6 +1166,25 @@ final class PetWorld {
             p.dx = p.cx - previousCenterX
         }
         updateGaze(active, dt: dt)
+    }
+
+    func requestMiniGameGuide(for game: MiniGameID, isFirstLaunch: Bool) {
+        isMiniGameGuidePaused = true
+        slingshotAiming = false
+        slingshotPullVector = .zero
+        hoveredSlingshotAim = false
+        dragPet = nil
+        draggingNest = false
+        onRequestMiniGameGuide?(game, isFirstLaunch)
+    }
+
+    func maybeAutoShowMiniGameGuide(for game: MiniGameID) {
+        guard miniGameGuideStore?.shouldAutoShowIntro(for: game) == true else { return }
+        requestMiniGameGuide(for: game, isFirstLaunch: true)
+    }
+
+    func resumeFromMiniGameGuide() {
+        isMiniGameGuidePaused = false
     }
 
     private func updateStackCompression(_ p: Pet, _ dt: CGFloat) {
@@ -1231,6 +1314,9 @@ final class PetWorld {
         }
         if isPetPinballActive && p.pinball.sessionID == pinballSessionID
             && (p.pinball.phase == .waiting || p.pinball.phase == .telegraph || p.pinball.phase == .airborne) {
+            return
+        }
+        if isSlingshotDefenseActive && p.slingshot.sessionID == slingshotSessionID && p.slingshot.phase != .none {
             return
         }
 
@@ -1416,7 +1502,8 @@ final class PetWorld {
             let hideSilenced = isHideAndSeekActive && p.hideSeek.sessionID == hideSeekSessionID
                 && p.hideSeek.phase != .none && p.hideSeek.phase != .caught && p.hideSeek.phase != .escaped
             let pinballSilenced = isPetPinballActive && p.pinball.sessionID == pinballSessionID && p.pinball.phase != .none
-            if p.bubble == nil && !(isLaserActive && p.laser.interested) && !hideSilenced && !pinballSilenced {
+            let slingshotSilenced = isSlingshotDefenseActive && p.slingshot.sessionID == slingshotSessionID && p.slingshot.phase != .none
+            if p.bubble == nil && !(isLaserActive && p.laser.interested) && !hideSilenced && !pinballSilenced && !slingshotSilenced {
                 if p.activity == .work && chance(0.16, dt: dt) {
                     p.say(pickRandom(workLines))
                 } else if p.hunger == .skinny && chance(0.06, dt: dt) {
