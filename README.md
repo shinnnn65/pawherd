@@ -6,7 +6,7 @@
   <strong>English</strong> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.ja.md">日本語</a> · <a href="CHANGE.md">Changelog</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>Download</strong></a>
 </p>
 
-<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.3.1</p>
+<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.3.2</p>
 
 ![PawHerd desktop preview with two pixel companions beside their cabin](docs/assets/preview.png)
 
@@ -41,7 +41,7 @@ Prebuilt releases require **Apple silicon** and **macOS 13 Ventura or later**.
 2. Open the disk image and drag `PawHerd.app` into **Applications**.
 3. Launch PawHerd. Left-click the menu bar paw for the pet panel (Pet Dex, Toybox, and roaming controls; closes automatically when you click outside), or right-click it for Pet Space, update checks, and Settings.
 
-GitHub builds use ad-hoc signing and lack Apple notarization. If macOS cannot verify the developer, confirm the download came from the GitHub Releases page above, then follow Apple's instructions to choose **Open Anyway** in **System Settings → Privacy & Security** ([Apple Support](https://support.apple.com/en-us/102445)).
+Starting with 1.3.2, official releases use Developer ID signing and Apple notarization. If an older build triggers a macOS warning, download the latest release.
 
 All pets, interactions, and artwork ship directly from this repository. In **Settings → Updates**, you can check manually or enable launch / daily update checks (both off by default).
 

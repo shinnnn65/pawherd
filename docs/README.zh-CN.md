@@ -6,7 +6,7 @@
   <a href="../README.md">English</a> · <strong>简体中文</strong> · <a href="README.ja.md">日本語</a> · <a href="CHANGE.zh-CN.md">更新日志</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>下载安装包</strong></a>
 </p>
 
-<p align="center">macOS 13+ · 原生 Swift / AppKit · MIT · 1.3.1</p>
+<p align="center">macOS 13+ · 原生 Swift / AppKit · MIT · 1.3.2</p>
 
 ![PawHerd 桌面预览，两只像素伙伴在小木屋旁出行](assets/preview.png)
 
@@ -41,7 +41,7 @@ PawHerd 是一款原生 macOS 像素桌宠应用。日常使用的软件和手�
 2. 打开镜像，将 `PawHerd.app` 拖入「应用程序」。
 3. 启动后左键点击菜单栏爪印打开互动面板（含宠物图鉴、玩具箱与出行控制，点击面板外自动关闭）；右键点击菜单栏爪印打开系统菜单，可进入宠物空间、检查更新或打开设置。
 
-GitHub 上的安装包使用临时签名，未经过 Apple 公证。若 macOS 提示无法验证开发者，请先确认安装包来自上面的 GitHub Releases，再按 Apple 的说明在「系统设置 → 隐私与安全性」中选择「仍要打开」（参考 [Apple 支持](https://support.apple.com/zh-cn/102445)）。
+从 1.3.2 起，正式版使用 Developer ID 签名并通过 Apple 公证。如果旧版提示无法验证开发者，请下载最新正式版。
 
 所有宠物、玩法和素材都随本仓库源码一起构建与发布。打开「设置 → 更新」可以手动检查更新，也可分别开启「启动时自动检查更新」或「每天自动检查更新」（两项默认关闭）。
 

@@ -112,7 +112,7 @@ API 限流、超时或未返回有效版本时，应用读取 `releases/latest/d
 
 ## 6. 常见问题与回滚指引
 
-- **首次启动时 macOS 无法验证开发者**。当前安装包使用 ad-hoc 签名，未经过 Apple 公证。确认安装包来自项目的 GitHub Releases 后，可按 Apple 的说明在「系统设置 → 隐私与安全性」中选择「仍要打开」。[Apple 支持](https://support.apple.com/zh-cn/102445)
+- **首次启动时 macOS 无法验证开发者**。1.3.2 起的正式版须通过签名和公证验收，遇到警告请先核对下载来源、票据和签名。以下操作仅适用于 1.3.1 及以前的临时签名包。确认安装包来自项目的 GitHub Releases 后，可按 Apple 的说明在「系统设置 → 隐私与安全性」中选择「仍要打开」。[Apple 支持](https://support.apple.com/zh-cn/102445)
 - **发布异常需撤回 Tag / Release**：
   ```zsh
   gh release delete "v<version>" --yes

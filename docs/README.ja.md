@@ -6,7 +6,7 @@
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>日本語</strong> · <a href="CHANGE.ja.md">変更履歴</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>ダウンロード</strong></a>
 </p>
 
-<p align="center">macOS 13+ · ネイティブ Swift / AppKit · MIT · 1.3.1</p>
+<p align="center">macOS 13+ · ネイティブ Swift / AppKit · MIT · 1.3.2</p>
 
 ![PawHerd デスクトッププレビュー：小さなログハウスのそばを歩く2匹のピクセルパートナー](assets/preview.png)
 
@@ -41,7 +41,7 @@ PawHerd は、macOS 向けのネイティブ・ピクセルアートデスクト
 2. ディスクイメージを開き、`PawHerd.app` を「アプリケーション」フォルダへドラッグします。
 3. 起動後、メニューバーの肉球アイコンを左クリックするとインタラクションパネル（図鑑・おもちゃ箱・お出かけ管理など、パネル外をクリックで自動終了）が開き、右クリックでペットスペース・アップデート確認・設定メニューが開きます。
 
-GitHub 上の配布ビルドはアドホック署名であり、Apple の公証（Notarization）は受けていません。「開発元を検証できない」と表示された場合は、上記の GitHub Releases から取得したことを確認のうえ、Apple の案内（[Apple サポート](https://support.apple.com/ja-jp/102445)）に従って **システム設定 → プライバシーとセキュリティ** から「このまま開く」を選択してください。
+1.3.2 以降の正式版は Developer ID で署名し、Apple の公証を受けて配布します。旧版で開発元を確認できない場合は、最新の正式版をダウンロードしてください。
 
 すべてのペット、ギミック、ドット絵素材はこのリポジトリのソースから直接ビルドされます。**設定 → アップデート** から手動確認できるほか、「起動時チェック」「毎日チェック」の有効化も可能です（初期状態ではどちらもオフ）。
 
