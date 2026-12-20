@@ -1,49 +1,75 @@
 <h1 align="center">PawHerd 🐾</h1>
 
-<p align="center"><strong>Turn the Mac apps and AI coding agents you use every day into pixel pets that play and grow with you.</strong></p>
+<p align="center"><strong>Turn your everyday Mac apps and AI coding assistants into pixel pets.</strong></p>
 
 <p align="center">
-  <strong>English</strong> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.ja.md">日本語</a> · <a href="CHANGE.md">Changelog</a> · <a href="https://github.com/shinnnn65/pawherd/releases"><strong>Download</strong></a>
+  <strong>English</strong> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.ja.md">日本語</a> · <a href="CHANGE.md">Changelog</a> · <a href="https://github.com/shinnnn65/pawherd/releases/latest"><strong>Download for Mac</strong></a>
 </p>
 
 <p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.3.2</p>
 
-![PawHerd desktop preview with two pixel companions beside their cabin](docs/assets/preview.png)
+<p align="center">
+  <img src="docs/assets/pet-pinball.gif" width="820" alt="Pet Pinball on a sample desktop. A pet bounces off windows and lands on a moving trampoline."><br>
+  <sub>Pet Pinball · Offscreen demo with sample windows · <a href="docs/assets/preview.png">Static desktop preview</a></sub>
+</p>
 
-PawHerd is a native macOS pixel-art desktop pet app. Everyday apps and the coding agents on your machine become tiny companions with distinct personalities. You start with one starter pet, and as you use your favorite tools or kick off new coding sessions, more companions appear organically for you to meet and adopt into your herd.
+You start with one pet. As you use supported apps or start new coding sessions, watch for an exclamation mark above the cabin. Click it to meet a new companion and decide whether to adopt it.
 
-## Highlights
+## Play on your desktop
 
-- **Expressive Companions on Your Windows**: Pets walk, climb, hang from window edges, jump across gaps, stack on top of each other, and can be dragged across displays. With 12 subtle expressions and live gaze tracking, they squint happily when petted, look startled or pouty when picked up, and follow your cursor and fellow companions.
-- **Desktop Toybox: Laser Pointer & Window Hide-and-Seek**:
-  - **Laser Pointer**: Summon a pixel laser dot from the menu bar or cabin—pets sprint, scale window edges, flank, brake sharply, and squash with spinning stars if they bump into walls or each other.
-  - **Window Hide-and-Seek**: A 20-second full-desktop search challenge. Pets hide behind open windows, Stage Manager strips, or pixel grass and cedar cover, peeking out subtly. Dragging or minimizing a window catches them off guard and sends them scurrying for a second spot, complete with 3 streak difficulty tiers and achievements.
-- **2.5D Pixel Cabin & Desktop Weather**: Visit Pet Space for a 2.5D pixel cabin with synchronized **Forest Cabin** and **Winter Holiday** themes, dynamic day-night lighting, and clear, rain, wind, or snow skies. Enable desktop weather to let companions splash in puddles, chase blowing leaves, or start snowball fights right on your screen.
-- **Slow-Paced Encounters & Leveling**: Earn active days from foreground app use or new coding agent sessions. Pets grow steadily over time without ever losing levels, and supported agents display local session and token stats in the Pet Dex. Manage who roams or rests at home anytime from the cabin, menu bar paw, or right-click menu.
-- **Trilingual UI (`English` / `简体中文` / `日本語`)**: Automatically follows your macOS language preference, or switch anytime in **Settings → Language**.
+Right-click the cabin and open **Toybox**. Your windows become part of the game.
 
-## Supported Apps
+**Pet Pinball** · Move the mouse to catch pets on the trampoline. In **All-Hands**, one drop ends the run. In **Last Paw**, a long combo can bring a pet back.
 
-- **Selected Everyday Apps**: Covers a curated roster of popular Mac tools and daily utilities (such as Chrome, Obsidian, Figma, Notes, WeChat, and more)—with additional companions kept as surprises to discover naturally as you use your Mac.
-- **Coding Agents**: Supports mainstream AI coding assistants including Claude, Codex, Cursor, and more. Supported agents report local session and token counts, while others grow via active sessions or foreground usage.
+<details>
+<summary><strong>Slingshot Defense</strong> · Launch a pet to save the snacks (Watch demo)</summary>
 
-## Native Performance & Local Privacy
+Pull back on the rooftop slingshot and release to defend three snacks. Option-click mid-flight for a special move.
 
-- **Built Native & Power-Conscious**: Written in Swift / AppKit and Metal with adaptive 4–60Hz frame pacing that throttles down or skips rendering when idle or occluded.
-- **Strict Read-Only & Zero Telemetry**: Foreground usage and your pet roster never leave your Mac. Supported agent directories are read strictly in read-only mode (never modifying third-party files or creating SQLite `-wal` / `-shm` sidecars), extracting only metadata such as session counts, timestamps, and numeric token totals—never code, chat logs, paths, or secrets.
-- **Offline by Default**: Zero analytics or background tracking. PawHerd only contacts GitHub Releases when you manually check for updates or explicitly enable update checks.
+<img src="docs/assets/slingshot-defense.gif" width="820" alt="A pet launches from the cabin roof, hits an approaching monster and runs back.">
 
-## Download & Install
+</details>
 
-Prebuilt releases require **Apple silicon** and **macOS 13 Ventura or later**.
+<details>
+<summary><strong>Window Hide &amp; Seek</strong> · Spot the pet peeking out from behind a window (Watch demo)</summary>
 
-1. Download the latest stable `.dmg` from [GitHub Releases](https://github.com/shinnnn65/pawherd/releases).
-2. Open the disk image and drag `PawHerd.app` into **Applications**.
-3. Launch PawHerd. Left-click the menu bar paw for the pet panel (Pet Dex, Toybox, and roaming controls; closes automatically when you click outside), or right-click it for Pet Space, update checks, and Settings.
+Find the pets in 20 seconds. Move a window and a pet hiding behind it might dash for another spot.
 
-Starting with 1.3.2, official releases use Developer ID signing and Apple notarization. If an older build triggers a macOS warning, download the latest release.
+<img src="docs/assets/window-hide-and-seek.gif" width="820" alt="The cursor finds one pet behind a window and another in the grass.">
 
-All pets, interactions, and artwork ship directly from this repository. In **Settings → Updates**, you can check manually or enable launch / daily update checks (both off by default).
+</details>
+
+<details>
+<summary><strong>Laser Pointer</strong> · Lead two pets on a chase (Watch demo)</summary>
+
+Guide the red dot along a window edge. Watch some pets climb straight up while others race around the corner.
+
+<img src="docs/assets/laser-pointer.gif" width="820" alt="Two pets chase a red dot along the bottom edges of two windows.">
+
+</details>
+
+Open **?** during a mini-game for controls and rules. Check your records in **Games** and earn up to 40 medals in **Achievements** by playing, meeting pets, and helping them grow.
+
+## Life between games
+
+- **Meet and raise pets.** The roster includes Notes, Chrome, Obsidian, Figma, WeChat, Claude, Codex, and Cursor. Active days help pets grow. They never lose levels. The Pet Dex shows local session and token counts for supported coding assistants.
+- **Play with them.** Pets climb, hang, jump, and stack up. Drag them between displays, pet them, or watch their eyes follow your cursor and other pets. They have 12 expressions.
+- **Visit the cabin.** Forest Cabin and Winter Holiday change with the time of day. Turn on desktop weather to see pets splash in puddles, chase leaves, or throw snowballs.
+
+## Download and install
+
+The prebuilt app requires **Apple silicon and macOS 13 Ventura or later**. Official builds have been signed with Developer ID and notarized by Apple since 1.3.2.
+
+1. Download the **.dmg** from the [latest release](https://github.com/shinnnn65/pawherd/releases/latest). Open it and drag PawHerd into Applications.
+2. Launch PawHerd. Click the paw in the menu bar for the Pet Dex, toys, and roaming controls. Right-click it for Pet Space, updates, and settings.
+3. The interface follows macOS. Switch between English, Simplified Chinese, and Japanese in **Settings → Language** without restarting.
+
+## Performance and privacy
+
+PawHerd uses Swift, AppKit, and Metal. Rendering adapts to activity (4–60 Hz) and can skip frames when idle or obscured.
+
+- No telemetry. App activity and the roster stay on your Mac. PawHerd reads supported agent directories in read-only mode to extract counts and timestamps. It does not store or upload conversations, code, paths, or keys.
+- Update checks are manual by default. You can turn on launch or daily checks separately in **Settings → Updates**. Releases are built from this repository.
 
 ## Build from Source
 
