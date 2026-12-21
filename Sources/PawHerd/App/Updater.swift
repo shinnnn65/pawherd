@@ -67,7 +67,7 @@ enum LaunchAtLogin {
 }
 
 /// 基于 GitHub Releases（含 Pre-release）的应用内检查与一键热更新
-final class AutoUpdater {
+final class AutoUpdater: NSObject, NSWindowDelegate {
     static let shared = AutoUpdater()
     static let repo = "shinnnn65/pawherd"
     static let releasesPageURL = URL(string: "https://github.com/\(repo)/releases")!
@@ -85,6 +85,65 @@ final class AutoUpdater {
     private var automaticTask: Task<Void, Never>?
     private var isChecking = false
     private var isInstalling = false
+    private var activeAlert: NSAlert?
+    private var alertAction: ((Int) -> Void)?
+    private var availableRelease: ReleaseInfo? {
+        didSet { onAvailabilityChanged?() }
+    }
+    var onAvailabilityChanged: (() -> Void)?
+    var availableVersion: String? { availableRelease?.tag_name }
+
+    func showAvailableUpdate() {
+        guard !isInstalling, let release = availableRelease else { return }
+        if activeAlert != nil {
+            bringAlertForward()
+            return
+        }
+        promptUpdate(release, current: AppVersion.current)
+    }
+
+    // runModal inside the main queue prevents DisplayClock's queued ticks from running.
+    private func present(_ alert: NSAlert, action: @escaping (Int) -> Void = { _ in }) {
+        activeAlert?.window.close()
+        activeAlert = alert
+        alertAction = action
+        alert.layout()
+        let window = alert.window
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        for (index, button) in alert.buttons.enumerated() {
+            button.tag = index
+            button.target = self
+            button.action = #selector(chooseAlertButton(_:))
+        }
+        if alert.buttons.count > 1 { alert.buttons.last?.keyEquivalent = "\u{1b}" }
+        bringAlertForward()
+    }
+
+    private func bringAlertForward() {
+        guard let window = activeAlert?.window else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let mouse = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) {
+            let frame = screen.visibleFrame
+            window.setFrameOrigin(NSPoint(x: frame.midX - window.frame.width / 2,
+                                          y: frame.midY - window.frame.height / 2))
+        }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func chooseAlertButton(_ sender: NSButton) {
+        let action = alertAction
+        activeAlert?.window.close()
+        action?(sender.tag)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard notification.object as? NSWindow === activeAlert?.window else { return }
+        activeAlert = nil
+        alertAction = nil
+    }
 
     var dailyCheckEnabled: Bool {
         get { UserDefaults.standard.object(forKey: Self.dailyKey) as? Bool ?? true }
@@ -192,6 +251,10 @@ final class AutoUpdater {
     }
 
     func checkForUpdates(silent: Bool) {
+        if activeAlert != nil {
+            if !silent { bringAlertForward() }
+            return
+        }
         guard !isChecking, !isInstalling else { return }
         isChecking = true
         let task = Task { @MainActor in
@@ -211,13 +274,20 @@ final class AutoUpdater {
                 )
                 alert.addButton(withTitle: L10n.tr("打开 Releases 页面", en: "Open Releases", ja: "リリースページを開く"))
                 alert.addButton(withTitle: L10n.tr("取消", en: "Cancel", ja: "キャンセル"))
-                if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(Self.releasesPageURL) }
+                self.present(alert) { index in
+                    if index == 0 { NSWorkspace.shared.open(Self.releasesPageURL) }
+                }
                 return
             }
             guard !Task.isCancelled else { return }
             let current = AppVersion.current
-            guard AppVersion.isNewer(latest.tag_name, than: current) else {
-                guard !silent else { return }
+            let newer = AppVersion.isNewer(latest.tag_name, than: current)
+            if silent {
+                self.availableRelease = newer ? latest : nil
+                return
+            }
+            guard self.activeAlert == nil else { return }
+            guard newer else {
                 let alert = NSAlert()
                 alert.messageText = L10n.tr(
                     "当前已是最新版本（\(current)）🐾",
@@ -225,7 +295,7 @@ final class AutoUpdater {
                     ja: "最新バージョンです（\(current)）🐾"
                 )
                 alert.addButton(withTitle: L10n.tr("好", en: "OK", ja: "OK"))
-                alert.runModal()
+                self.present(alert)
                 return
             }
             self.promptUpdate(latest, current: current)
@@ -257,11 +327,12 @@ final class AutoUpdater {
             alert.addButton(withTitle: L10n.tr("稍后", en: "Later", ja: "後で"))
         }
 
-        let res = alert.runModal()
-        if let zipAsset, res == .alertFirstButtonReturn, let url = URL(string: zipAsset.browser_download_url) {
-            downloadAndInstall(zipURL: url, asset: zipAsset, tag: release.tag_name)
-        } else if (zipAsset != nil && res == .alertSecondButtonReturn) || (zipAsset == nil && res == .alertFirstButtonReturn) {
-            if let u = URL(string: release.html_url) { NSWorkspace.shared.open(u) }
+        present(alert) { [weak self] index in
+            if let zipAsset, index == 0, let url = URL(string: zipAsset.browser_download_url) {
+                self?.downloadAndInstall(zipURL: url, asset: zipAsset, tag: release.tag_name)
+            } else if index == (zipAsset == nil ? 0 : 1), let url = URL(string: release.html_url) {
+                NSWorkspace.shared.open(url)
+            }
         }
     }
 
@@ -305,7 +376,9 @@ final class AutoUpdater {
                     )
                     a.addButton(withTitle: L10n.tr("打开下载页", en: "Open Releases", ja: "ダウンロードページを開く"))
                     a.addButton(withTitle: L10n.tr("关闭", en: "Close", ja: "閉じる"))
-                    if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(Self.releasesPageURL) }
+                    self.present(a) { index in
+                        if index == 0 { NSWorkspace.shared.open(Self.releasesPageURL) }
+                    }
                 }
                 return
             }
