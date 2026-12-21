@@ -7,6 +7,11 @@ English · [简体中文](docs/CHANGE.zh-CN.md) · [日本語](docs/CHANGE.ja.md
 
 ---
 
+## [1.3.4] - 2026-12-21
+
+- The cabin remembers its position when you restart PawHerd or reconnect a display.
+- The official PawHerd website is now live at https://pawherd.xyz/.
+
 ## [1.3.3] - 2026-12-21
 
 - Fixed a freeze that could leave desktop pets motionless while an update prompt was open.
