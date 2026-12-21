@@ -6,7 +6,7 @@
   <strong>English</strong> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.ja.md">日本語</a> · <a href="CHANGE.md">Changelog</a> · <a href="https://github.com/shinnnn65/pawherd/releases/latest"><strong>Download for Mac</strong></a>
 </p>
 
-<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.3.2</p>
+<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.3.3</p>
 
 <p align="center">
   <img src="docs/assets/pet-pinball.gif" width="820" alt="Pet Pinball on a sample desktop. A pet bounces off windows and lands on a moving trampoline."><br>

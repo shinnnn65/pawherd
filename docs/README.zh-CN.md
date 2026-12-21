@@ -6,7 +6,7 @@
   <a href="../README.md">English</a> · <strong>简体中文</strong> · <a href="README.ja.md">日本語</a> · <a href="CHANGE.zh-CN.md">更新日志</a> · <a href="https://github.com/shinnnn65/pawherd/releases/latest"><strong>下载 Mac 版</strong></a>
 </p>
 
-<p align="center">macOS 13+ · 原生 Swift / AppKit · MIT · 1.3.2</p>
+<p align="center">macOS 13+ · 原生 Swift / AppKit · MIT · 1.3.3</p>
 
 <p align="center">
   <img src="assets/pet-pinball.gif" width="820" alt="团子弹珠台演示。宠物在示例窗口之间反弹，落到移动的蹦床上。"><br>
