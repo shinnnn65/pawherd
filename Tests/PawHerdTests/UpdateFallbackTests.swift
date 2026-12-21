@@ -42,36 +42,13 @@ final class UpdateFallbackTests: XCTestCase {
             AutoUpdater.nextCheckDelay(launch: launch, daily: daily,
                                        lastDaily: elapsed.map { now.addingTimeInterval(-$0) }, now: now)
         }
-        XCTAssertEqual(AutoUpdater.periodicCheckInterval, 28800)
         XCTAssertNil(delay(daily: false))
         XCTAssertEqual(delay(launch: true, daily: false), 5)
         XCTAssertEqual(delay(), 5)
-        XCTAssertEqual(delay(elapsed: 3600), 25200)
+        XCTAssertEqual(delay(elapsed: 3600), 82800)
         XCTAssertEqual(delay(launch: true, elapsed: 3600), 5)
-        XCTAssertEqual(delay(elapsed: 30000), 5)
+        XCTAssertEqual(delay(elapsed: 90000), 5)
         XCTAssertEqual(delay(elapsed: -60), 5)
-    }
-
-    func testAutoUpdateChecksDefaultToEnabled() {
-        let defaults = UserDefaults.standard
-        let autoKey = "pawherd.autoCheckUpdates"
-        let dailyKey = "pawherd.dailyUpdateChecks"
-        let prevAuto = defaults.object(forKey: autoKey)
-        let prevDaily = defaults.object(forKey: dailyKey)
-        defer {
-            if let prevAuto { defaults.set(prevAuto, forKey: autoKey) } else { defaults.removeObject(forKey: autoKey) }
-            if let prevDaily { defaults.set(prevDaily, forKey: dailyKey) } else { defaults.removeObject(forKey: dailyKey) }
-        }
-
-        defaults.removeObject(forKey: autoKey)
-        defaults.removeObject(forKey: dailyKey)
-        XCTAssertTrue(AutoUpdater.shared.autoCheckEnabled)
-        XCTAssertTrue(AutoUpdater.shared.dailyCheckEnabled)
-
-        AutoUpdater.shared.autoCheckEnabled = false
-        AutoUpdater.shared.dailyCheckEnabled = false
-        XCTAssertFalse(AutoUpdater.shared.autoCheckEnabled)
-        XCTAssertFalse(AutoUpdater.shared.dailyCheckEnabled)
     }
 
     func testAutomaticCheckOnlyOffersStableReleases() {

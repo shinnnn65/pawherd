@@ -7,6 +7,17 @@ English · [简体中文](docs/CHANGE.zh-CN.md) · [日本語](docs/CHANGE.ja.md
 
 ---
 
+## [1.3.3] - 2026-12-21
+
+- Fixed a freeze that could leave desktop pets motionless while an update prompt was open.
+- Automatic checks now show new versions in the PawHerd menu and the paw icon’s right-click menu.
+
+## [1.3.2] - 2026-12-19
+
+- Launch pets from the rooftop slingshot to defend your snacks in Slingshot Defense, track your scores and unlock eight new medals.
+- Open the help button during a mini-game to see its controls and rules.
+- Official downloads now use Developer ID signing and Apple notarization.
+
 ## [1.3.1] - 2026-12-18
 
 - **Pinball Modes & Animations**: Added dual Pet Pinball modes, combo revives, moving props, and richer ball roll, boost, parachute, and danger drop animations.

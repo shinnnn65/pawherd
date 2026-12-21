@@ -367,7 +367,7 @@ final class SettingsViewController: NSViewController {
 
             let autoLbl = self.makeBodyLabel(L10n.tr("启动时自动检查更新", en: "Check for Updates at Launch", ja: "起動時に自動確認"))
             self.autoCheckBodyLabel = autoLbl
-            let dailyLbl = self.makeBodyLabel(L10n.tr("每 8 小时自动检查更新", en: "Check for Updates Every 8 Hours", ja: "8時間ごとに自動確認"))
+            let dailyLbl = self.makeBodyLabel(L10n.tr("每天自动检查更新", en: "Check for Updates Daily", ja: "毎日自動確認"))
             self.dailyCheckBodyLabel = dailyLbl
             let autoRow = self.makeRow(leading: autoLbl, trailing: self.autoCheckToggle)
             let dailyRow = self.makeRow(leading: dailyLbl, trailing: self.dailyCheckToggle)
@@ -583,7 +583,7 @@ final class SettingsViewController: NSViewController {
         outingCapBodyLabel?.stringValue = L10n.settingsOutingCapLabel
         updatesHeading?.stringValue = Section.updates.title
         autoCheckBodyLabel?.stringValue = L10n.tr("启动时自动检查更新", en: "Check for Updates at Launch", ja: "起動時に自動確認")
-        dailyCheckBodyLabel?.stringValue = L10n.tr("每 8 小时自动检查更新", en: "Check for Updates Every 8 Hours", ja: "8時間ごとに自動確認")
+        dailyCheckBodyLabel?.stringValue = L10n.tr("每天自动检查更新", en: "Check for Updates Daily", ja: "毎日自動確認")
 
         outingSlider.setAccessibilityLabel(L10n.settingsOutingCapLabel)
         versionLabel.stringValue = L10n.tr("当前版本 \(AppVersion.current)", en: "Version \(AppVersion.current)", ja: "現在のバージョン \(AppVersion.current)")

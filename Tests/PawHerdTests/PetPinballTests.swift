@@ -19,6 +19,11 @@ final class PetPinballTests: XCTestCase {
         return world
     }
 
+    private func removeBumpers(in world: PetWorld) {
+        world.pinballBumpers.removeAll()
+        world.pinballBumperBlueprints.removeAll()
+    }
+
     private func makePet(_ id: String, x: CGFloat = 200, hunger: HungerState? = nil) -> Pet {
         let def = Catalog.all.first { $0.id == id } ?? Catalog.all[0]
         let pet = Pet(def: def)
@@ -320,6 +325,8 @@ final class PetPinballTests: XCTestCase {
         chubby.pinball.phase = .airborne
         skinny.pinball.phase = .airborne
 
+        // Random bumpers must not deflect either pet during this isolated collision.
+        removeBumpers(in: world)
         // Position chubby and skinny approaching head-on
         chubby.x = 400; chubby.y = 320; chubby.vx = 350; chubby.vy = 20
         skinny.x = 426; skinny.y = 320; skinny.vx = -350; skinny.vy = 20
@@ -684,6 +691,8 @@ final class PetPinballTests: XCTestCase {
         world.pets = [pet]
         world.startPetPinball(difficultyOverride: .standard)
 
+        // A randomly placed cloud or star would replace the normal rolling pose.
+        removeBumpers(in: world)
         // Advance just past intro (0.55s) to trigger launch
         world.tick(0.56)
         XCTAssertEqual(pet.pinball.phase, .airborne)
@@ -739,6 +748,8 @@ final class PetPinballTests: XCTestCase {
         XCTAssertFalse(world.pinballSpeedLines.isEmpty, "Star boost should emit pixel speed lines")
         XCTAssertEqual(pet.pinball.visualMode, .boostBall)
 
+        // Track this pickup without another randomized collision.
+        removeBumpers(in: world)
         // Advance a few ticks after hitstop to collect chromatic boost trail samples
         for _ in 0..<8 {
             world.tick(1.0 / 60.0)
@@ -774,6 +785,8 @@ final class PetPinballTests: XCTestCase {
         XCTAssertEqual(pet.pinball.visualMode, .parachute, "Cloud cushion should poof pet into parachute pose")
         XCTAssertGreaterThanOrEqual(pet.vy, -245, "Cloud parachute should clamp downward fall speed")
 
+        // Track this pickup without another randomized collision.
+        removeBumpers(in: world)
         // Keep pet elevated while cushion runs to collect cyan trails and test clean re-tuck at expiry
         var sawCyanTrail = false
         var sawRetuck = false
@@ -799,8 +812,7 @@ final class PetPinballTests: XCTestCase {
         world.startPetPinball(difficultyOverride: .standard)
         world.pinballPhase = .playing
         world.pinballTelegraph = nil
-        world.pinballBumpers.removeAll()
-        world.pinballBumperBlueprints.removeAll()
+        removeBumpers(in: world)
 
         pet.pinball.phase = .airborne
         pet.pinball.tuckTimer = 0
@@ -907,8 +919,7 @@ final class PetPinballTests: XCTestCase {
         world.startPetPinball(modeOverride: .lastPaw, difficultyOverride: .standard)
         world.pinballPhase = .playing
         world.pinballTelegraph = nil
-        world.pinballBumpers.removeAll()
-        world.pinballBumperBlueprints.removeAll()
+        removeBumpers(in: world)
         p1.pinball.phase = .airborne
         p2.pinball.phase = .airborne
 
@@ -967,8 +978,7 @@ final class PetPinballTests: XCTestCase {
         world.startPetPinball(modeOverride: .lastPaw, difficultyOverride: .standard)
         world.pinballPhase = .playing
         world.pinballTelegraph = nil
-        world.pinballBumpers.removeAll()
-        world.pinballBumperBlueprints.removeAll()
+        removeBumpers(in: world)
 
         p1.pinball.phase = .airborne
         p2.pinball.phase = .airborne

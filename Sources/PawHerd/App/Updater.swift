@@ -4,7 +4,7 @@ import ServiceManagement
 
 enum AppVersion {
     static var current: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.3"
     }
 
     /// 语义化版本比对（支持 0.1.0-alpha.1 < 0.1.0-alpha.2 < 0.1.0-beta.1 < 0.1.0）
@@ -71,11 +71,10 @@ final class AutoUpdater: NSObject, NSWindowDelegate {
     static let shared = AutoUpdater()
     static let repo = "shinnnn65/pawherd"
     static let releasesPageURL = URL(string: "https://github.com/\(repo)/releases")!
-    static let periodicCheckInterval: TimeInterval = 8 * 3600
     private static let autoCheckKey = "pawherd.autoCheckUpdates"
 
     var autoCheckEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: Self.autoCheckKey) as? Bool ?? true }
+        get { UserDefaults.standard.bool(forKey: Self.autoCheckKey) }
         set { UserDefaults.standard.set(newValue, forKey: Self.autoCheckKey) }
     }
 
@@ -146,7 +145,7 @@ final class AutoUpdater: NSObject, NSWindowDelegate {
     }
 
     var dailyCheckEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: Self.dailyKey) as? Bool ?? true }
+        get { UserDefaults.standard.bool(forKey: Self.dailyKey) }
         set { UserDefaults.standard.set(newValue, forKey: Self.dailyKey) }
     }
 
@@ -154,7 +153,7 @@ final class AutoUpdater: NSObject, NSWindowDelegate {
         if launch { return 5 }
         guard daily else { return nil }
         guard let lastDaily, lastDaily <= now else { return 5 }
-        return max(5, periodicCheckInterval - now.timeIntervalSince(lastDaily))
+        return max(5, 86400 - now.timeIntervalSince(lastDaily))
     }
 
     func scheduleAutomaticChecks(atLaunch: Bool = false) {
