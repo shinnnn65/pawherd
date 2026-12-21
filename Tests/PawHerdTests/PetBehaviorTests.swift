@@ -682,7 +682,11 @@ final class PetBehaviorTests: XCTestCase {
         XCTAssertTrue(top.standingOn === base)
         XCTAssertEqual(top.state, .idle)
         XCTAssertEqual(top.cx, base.cx, accuracy: 0.001)
-        tick(world, frames: 60 * 52)
+        // Observe the first departure before the pets get a chance to stack again.
+        for _ in 0..<(60 * 52) {
+            tick(world)
+            if top.standingOn == nil { break }
+        }
         XCTAssertNil(top.standingOn)
     }
 

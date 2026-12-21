@@ -1024,12 +1024,21 @@ final class PetPinballTests: XCTestCase {
         // Master: high-dynamics map (6/8 mobile, 2 stationary anchors) & movers actually move smoothly inside arena
         world.stopPetPinball()
         world.startPetPinball(difficultyOverride: .master)
-        let masterStartPositions = world.pinballBumpers.map(\.center)
         let masterMobile = world.pinballBumpers.count { $0.motion != .stationary }
         XCTAssertEqual(masterMobile, 6, "Master difficulty should have 6 mobile props and 2 stationary anchors")
         XCTAssertGreaterThan(masterMobile, trickyMobile)
         XCTAssertGreaterThan(trickyMobile, stdMobile)
 
+        // Keep the generated motions, but give them room to move without random collisions.
+        world.pinballBumperBlueprints = world.pinballBumperBlueprints.enumerated().map { index, spec in
+            PinballBumperBlueprint(
+                id: spec.id, kind: spec.kind,
+                rx: (CGFloat(index % 4) + 0.5) / 4, ry: index < 4 ? 0.4 : 0.72,
+                radius: spec.radius, motion: spec.motion, initialPhase: 0, initialDirection: 1
+            )
+        }
+        world.syncPinballBumpersIfNeeded(force: true)
+        let masterStartPositions = world.pinballBumpers.map(\.center)
         world.pinballPhase = .playing
         world.pinballTelegraph = nil
         pet.pinball.phase = .airborne
