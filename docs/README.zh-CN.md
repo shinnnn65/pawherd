@@ -3,10 +3,15 @@
 <p align="center"><strong>把常用的 Mac 应用和 AI 编程助手养成像素桌宠。</strong></p>
 
 <p align="center">
-  <a href="../README.md">English</a> · <strong>简体中文</strong> · <a href="README.ja.md">日本語</a> · <a href="CHANGE.zh-CN.md">更新日志</a> · <a href="https://github.com/shinnnn65/pawherd/releases/latest"><strong>下载 Mac 版</strong></a>
+  <a href="../README.md">English</a> · <strong>简体中文</strong> · <a href="README.ja.md">日本語</a> · <a href="CHANGE.zh-CN.md">更新日志</a> · <a href="https://pawherd.xyz/">官网</a> · <a href="https://github.com/shinnnn65/pawherd/releases/latest"><strong>下载 Mac 版</strong></a>
 </p>
 
-<p align="center">macOS 13+ · 原生 Swift / AppKit · MIT · 1.3.3</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-13%2B-333333" alt="macOS 13+">
+  <img src="https://img.shields.io/badge/Swift-AppKit-F05138" alt="Swift / AppKit">
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-287A55" alt="MIT"></a>
+  <a href="https://github.com/shinnnn65/pawherd/releases/latest"><img src="https://img.shields.io/github/v/release/shinnnn65/pawherd" alt="最新版本"></a>
+</p>
 
 <p align="center">
   <img src="assets/pet-pinball.gif" width="820" alt="团子弹珠台演示。宠物在示例窗口之间反弹，落到移动的蹦床上。"><br>

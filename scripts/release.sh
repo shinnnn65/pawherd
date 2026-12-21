@@ -35,7 +35,7 @@ if tuple(map(int, version.split('.'))) <= tuple(map(int, previous.split('.'))) o
 PY
 fi
 for file in README.md docs/README.zh-CN.md docs/README.ja.md; do
-  grep -Fq "MIT · $version</p>" "$file"
+  grep -Fq "https://img.shields.io/github/v/release/$repo" "$file"
 done
 grep -Fq "?? \"$version\"" Sources/PawHerd/App/Updater.swift
 if grep -rnE '(/Users/|/home/)[A-Za-z0-9._-]+' Sources Tests scripts docs site AGENTS.md CHANGE.md README.md .github; then

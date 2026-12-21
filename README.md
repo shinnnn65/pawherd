@@ -3,10 +3,15 @@
 <p align="center"><strong>Turn your everyday Mac apps and AI coding assistants into pixel pets.</strong></p>
 
 <p align="center">
-  <strong>English</strong> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.ja.md">日本語</a> · <a href="CHANGE.md">Changelog</a> · <a href="https://github.com/shinnnn65/pawherd/releases/latest"><strong>Download for Mac</strong></a>
+  <strong>English</strong> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.ja.md">日本語</a> · <a href="CHANGE.md">Changelog</a> · <a href="https://pawherd.xyz/">Website</a> · <a href="https://github.com/shinnnn65/pawherd/releases/latest"><strong>Download for Mac</strong></a>
 </p>
 
-<p align="center">macOS 13+ · Native Swift / AppKit · MIT · 1.3.3</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-13%2B-333333" alt="macOS 13+">
+  <img src="https://img.shields.io/badge/Swift-AppKit-F05138" alt="Swift / AppKit">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-287A55" alt="MIT"></a>
+  <a href="https://github.com/shinnnn65/pawherd/releases/latest"><img src="https://img.shields.io/github/v/release/shinnnn65/pawherd" alt="Latest release"></a>
+</p>
 
 <p align="center">
   <img src="docs/assets/pet-pinball.gif" width="820" alt="Pet Pinball on a sample desktop. A pet bounces off windows and lands on a moving trampoline."><br>

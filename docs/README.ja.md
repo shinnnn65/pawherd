@@ -3,10 +3,15 @@
 <p align="center"><strong>いつもの Mac アプリや AI コーディングアシスタントが、デスクトップで育つドット絵のペットに。</strong></p>
 
 <p align="center">
-  <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>日本語</strong> · <a href="CHANGE.ja.md">変更履歴</a> · <a href="https://github.com/shinnnn65/pawherd/releases/latest"><strong>Mac 版をダウンロード</strong></a>
+  <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>日本語</strong> · <a href="CHANGE.ja.md">変更履歴</a> · <a href="https://pawherd.xyz/">公式サイト</a> · <a href="https://github.com/shinnnn65/pawherd/releases/latest"><strong>Mac 版をダウンロード</strong></a>
 </p>
 
-<p align="center">macOS 13+ · ネイティブ Swift / AppKit · MIT · 1.3.3</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-13%2B-333333" alt="macOS 13+">
+  <img src="https://img.shields.io/badge/Swift-AppKit-F05138" alt="Swift / AppKit">
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-287A55" alt="MIT"></a>
+  <a href="https://github.com/shinnnn65/pawherd/releases/latest"><img src="https://img.shields.io/github/v/release/shinnnn65/pawherd" alt="最新リリース"></a>
+</p>
 
 <p align="center">
   <img src="assets/pet-pinball.gif" width="820" alt="ペットピンボールのデモ。ペットがウィンドウで跳ね返り、動くトランポリンに着地します。"><br>

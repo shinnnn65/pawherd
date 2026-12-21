@@ -40,7 +40,7 @@
 2. [`Sources/PawHerd/App/Updater.swift`](../Sources/PawHerd/App/Updater.swift)：
    - `AppVersion.current` 的兜底版本号字符串
 3. [`README.md`](../README.md)、[`docs/README.zh-CN.md`](./README.zh-CN.md) & [`docs/README.ja.md`](./README.ja.md)：
-   - 顶部源码版本号，下载入口指向 GitHub Releases 列表
+   - 顶部版本徽章自动显示 GitHub 最新正式版，下载入口指向 `releases/latest`，发版时无需手动修改 README。
 4. [`CHANGE.md`](../CHANGE.md)、[`docs/CHANGE.zh-CN.md`](./CHANGE.zh-CN.md) & [`docs/CHANGE.ja.md`](./CHANGE.ja.md)：
    - 顶部新增 `[<version>] - YYYY-MM-DD` 三语发布说明（每项功能仅用一句话概括，不写技术或功能细节）
 
