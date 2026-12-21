@@ -308,6 +308,29 @@ final class PetWorld {
 
     // 右下角宠物小窝状态
     var nestPos = CGPoint(x: 1000, y: 0)
+    struct NestPlacement: Codable {
+        let displayID: String
+        let horizontalFraction: CGFloat
+
+        static let key = "pawherd.nestPlacement"
+
+        static func load(from defaults: UserDefaults) -> NestPlacement? {
+            guard let data = defaults.data(forKey: key),
+                  let placement = try? JSONDecoder().decode(Self.self, from: data),
+                  (0...1).contains(placement.horizontalFraction) else { return nil }
+            return placement
+        }
+
+        func save(to defaults: UserDefaults) {
+            if let data = try? JSONEncoder().encode(self) {
+                defaults.set(data, forKey: Self.key)
+            }
+        }
+    }
+
+    var nestPlacement: NestPlacement?
+    var onNestPlaced: ((NestPlacement) -> Void)?
+    private var displayIDs: [String] = []
     var nestUserMoved = false
     var draggingNest = false
     var nestDragOffset = CGPoint.zero
@@ -765,7 +788,9 @@ final class PetWorld {
 
     // MARK: - 屏幕布局同步
 
-    func updateScreens(_ screens: [CGRect], screenFrames: [CGRect]? = nil, dockEdges: [BorderSurface?]? = nil) {
+    func updateScreens(_ screens: [CGRect], screenFrames: [CGRect]? = nil, dockEdges: [BorderSurface?]? = nil,
+                       displayIDs: [String] = []) {
+        self.displayIDs = displayIDs.count == screens.count ? displayIDs : []
         visibleScreens = screens.isEmpty ? [CGRect(x: 0, y: 0, width: 1440, height: 900)] : screens
         if let screenFrames, screenFrames.count == visibleScreens.count {
             self.screenFrames = screenFrames
@@ -780,7 +805,11 @@ final class PetWorld {
         screenLayoutRevision += 1
         cachedWindowFrames = nil
         lastWindowQuery = -.infinity
-        if !nestUserMoved, let primary = visibleScreens.first {
+        if let placement = nestPlacement, let index = self.displayIDs.firstIndex(of: placement.displayID) {
+            let screen = visibleScreens[index]
+            let x = screen.minX + placement.horizontalFraction * max(0, screen.width - nestW)
+            placeNestAtBottom(proposedX: x, on: screen)
+        } else if !nestUserMoved || nestPlacement != nil, let primary = visibleScreens.first {
             placeNestAtBottom(proposedX: primary.maxX - nestW - 28, on: primary)
         } else {
             let frame = CGRect(origin: nestPos, size: CGSize(width: nestW, height: nestH))
@@ -857,6 +886,14 @@ final class PetWorld {
     func beginNestFall(from origin: CGPoint, on screen: CGRect) {
         let floorY = screen.minY + 2
         nestPos.x = clampedNestX(origin.x, on: screen)
+        // The destination is final at mouse-up, even if the app quits mid-fall.
+        if let index = visibleScreens.firstIndex(of: screen), displayIDs.indices.contains(index) {
+            let travel = screen.width - nestW
+            let fraction = travel > 0 ? (nestPos.x - screen.minX) / travel : 0.5
+            let placement = NestPlacement(displayID: displayIDs[index], horizontalFraction: fraction)
+            nestPlacement = placement
+            onNestPlaced?(placement)
+        }
         nestFallVelocity = 0
         if origin.y > floorY {
             nestPos.y = origin.y

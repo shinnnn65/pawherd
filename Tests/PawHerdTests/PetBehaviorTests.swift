@@ -8,6 +8,36 @@ final class PetBehaviorTests: XCTestCase {
     private let off: [PetActivity: PetActivityRule] = Dictionary(uniqueKeysWithValues:
         PetActivity.allCases.map { ($0, PetActivityRule(duration: 1...1, weight: 0)) })
 
+    func testNestDropRestoresOnSameDisplayAfterRestartAndReconnect() throws {
+        let suite = "NestPlacementTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let external = CGRect(x: -1200, y: 60, width: 1200, height: 800)
+        let world = PetWorld()
+        world.onNestPlaced = { $0.save(to: defaults) }
+        world.updateScreens([screen, external], displayIDs: ["main", "external"])
+        let start = CGPoint(x: world.nestPos.x + 10, y: world.nestPos.y + 10)
+        world.handleMouseDown(globalPt: start, modifiers: [])
+        let drop = CGPoint(x: external.minX + (external.width - world.nestW) / 4 + 10, y: 300)
+        world.handleMouseDragged(globalPt: drop)
+        world.handleMouseUp(globalPt: drop)
+        XCTAssertTrue(world.nestFalling)
+
+        let restored = PetWorld()
+        restored.nestPlacement = try XCTUnwrap(PetWorld.NestPlacement.load(from: defaults))
+        restored.updateScreens([screen, external], displayIDs: ["main", "external"])
+        XCTAssertEqual(restored.nestPos.x, drop.x - 10, accuracy: 0.001)
+        XCTAssertEqual(restored.nestPos.y, external.minY + 2)
+        XCTAssertFalse(restored.nestFalling)
+
+        restored.updateScreens([screen], displayIDs: ["main"])
+        XCTAssertTrue(screen.contains(restored.nestPos))
+        let moved = CGRect(x: 900, y: -120, width: 1600, height: 900)
+        restored.updateScreens([moved, screen], displayIDs: ["external", "main"])
+        XCTAssertEqual(restored.nestPos.x, moved.minX + (moved.width - restored.nestW) / 4, accuracy: 0.001)
+        XCTAssertEqual(restored.nestPos.y, moved.minY + 2)
+    }
+
     func testBehaviorOverridesAndBreakAfterWalking() {
         let defaults = PetBehavior()
         let behavior = PetBehavior(globalOverrides: [.walk: .init(duration: 1...2, weight: 100)],

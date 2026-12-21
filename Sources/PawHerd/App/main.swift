@@ -52,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.syncRunningStates(initial: false)
             self?.rebuildMenu()
         }
+        world.nestPlacement = PetWorld.NestPlacement.load(from: .standard)
+        world.onNestPlaced = { $0.save(to: .standard) }
         world.onNestArrival = { [weak self] in self?.rebuildMenu() }
         world.onOpenPetSpace = { [weak self] in self?.showMainWindow(.pets) }
         world.onOpenPetDexEncounters = { [weak self] in self?.showPetDexEncounters() }
@@ -251,7 +253,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let screens = NSScreen.screens
         let dockEdges = screens.map { Self.detectDockEdge(for: $0) }
-        world.updateScreens(screens.map { $0.visibleFrame }, screenFrames: screens.map { $0.frame }, dockEdges: dockEdges)
+        let displayIDs = screens.enumerated().map { index, screen -> String in
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+                  let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue()
+            else { return "screen-\(index)" }
+            return CFUUIDCreateString(nil, uuid) as String
+        }
+        world.updateScreens(screens.map { $0.visibleFrame }, screenFrames: screens.map { $0.frame },
+                            dockEdges: dockEdges, displayIDs: displayIDs)
 
         for s in screens {
             let f = s.frame
