@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         status.button?.image = paw
         status.button?.imagePosition = .imageOnly
         status.button?.setAccessibilityLabel("PawHerd")
-        status.button?.toolTip = "PawHerd"
+        refreshUpdateMenu()
         status.button?.target = self
         status.button?.action = #selector(statusItemClicked(_:))
         status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -768,6 +768,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private var updateTitle: String? {
+        guard let version = AutoUpdater.shared.availableVersion else { return nil }
+        return L10n.tr("发现新版本 \(version)…", en: "Update Available: \(version)…", ja: "新しいバージョン \(version)…")
+    }
+
+    private let availableUpdateItem = NSMenuItem()
+
+    private func refreshUpdateMenu() {
+        let title = updateTitle
+        availableUpdateItem.title = title ?? ""
+        availableUpdateItem.isHidden = title == nil
+        status?.button?.toolTip = title ?? "PawHerd"
+    }
+
+    @objc private func showAvailableUpdate() {
+        AutoUpdater.shared.showAvailableUpdate()
+    }
+
     private func setupMainMenu() {
         let mainMenu = NSMenu(title: "MainMenu")
 
@@ -783,6 +801,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: ","
         )
         settingsItem.target = self
+        availableUpdateItem.menu?.removeItem(availableUpdateItem)
+        availableUpdateItem.target = self
+        availableUpdateItem.action = #selector(showAvailableUpdate)
+        appMenu.addItem(availableUpdateItem)
+        refreshUpdateMenu()
+        AutoUpdater.shared.onAvailabilityChanged = { [weak self] in
+            self?.refreshUpdateMenu()
+        }
         let updateItem = appMenu.addItem(
             withTitle: L10n.tr("检查更新…", en: "Check for Updates…", ja: "アップデートを確認…"),
             action: #selector(checkForUpdates),
@@ -836,6 +862,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let version = menu.addItem(withTitle: L10n.tr("版本 \(AppVersion.current)", en: "Version \(AppVersion.current)", ja: "バージョン \(AppVersion.current)"), action: nil, keyEquivalent: "")
         version.isEnabled = false
+        if let updateTitle {
+            menu.addItem(withTitle: updateTitle, action: #selector(showAvailableUpdate), keyEquivalent: "").target = self
+        }
         menu.addItem(withTitle: L10n.tr("检查更新…", en: "Check for Updates…", ja: "アップデートを確認…"), action: #selector(checkForUpdates), keyEquivalent: "").target = self
         menu.addItem(.separator())
         #if DEBUG
