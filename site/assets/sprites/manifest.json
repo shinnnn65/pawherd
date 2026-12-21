@@ -1,0 +1,109 @@
+{
+  "hut" : {
+    "height" : 42,
+    "variants" : [
+      "hut",
+      "hut-rain",
+      "hut-snow"
+    ],
+    "width" : 44
+  },
+  "pets" : {
+    "antigravity" : {
+      "cellH" : 48,
+      "cellW" : 42,
+      "frames" : 13,
+      "logicalH" : 48,
+      "logicalW" : 42,
+      "pixelDensity" : 1
+    },
+    "chrome" : {
+      "cellH" : 48,
+      "cellW" : 42,
+      "frames" : 13,
+      "logicalH" : 48,
+      "logicalW" : 42,
+      "pixelDensity" : 1
+    },
+    "claude" : {
+      "cellH" : 51,
+      "cellW" : 47,
+      "frames" : 13,
+      "logicalH" : 51,
+      "logicalW" : 47,
+      "pixelDensity" : 1
+    },
+    "codex" : {
+      "cellH" : 52,
+      "cellW" : 43,
+      "frames" : 13,
+      "logicalH" : 52,
+      "logicalW" : 43,
+      "pixelDensity" : 1
+    },
+    "cursor" : {
+      "cellH" : 48,
+      "cellW" : 42,
+      "frames" : 13,
+      "logicalH" : 48,
+      "logicalW" : 42,
+      "pixelDensity" : 1
+    },
+    "figma" : {
+      "cellH" : 48,
+      "cellW" : 32,
+      "frames" : 13,
+      "logicalH" : 48,
+      "logicalW" : 32,
+      "pixelDensity" : 1
+    },
+    "notes" : {
+      "cellH" : 48,
+      "cellW" : 46,
+      "frames" : 13,
+      "logicalH" : 48,
+      "logicalW" : 46,
+      "pixelDensity" : 1
+    },
+    "obsidian" : {
+      "cellH" : 48,
+      "cellW" : 42,
+      "frames" : 13,
+      "logicalH" : 48,
+      "logicalW" : 42,
+      "pixelDensity" : 1
+    },
+    "safari" : {
+      "cellH" : 48,
+      "cellW" : 30,
+      "frames" : 13,
+      "logicalH" : 48,
+      "logicalW" : 30,
+      "pixelDensity" : 1
+    },
+    "terminal" : {
+      "cellH" : 48,
+      "cellW" : 34,
+      "frames" : 13,
+      "logicalH" : 48,
+      "logicalW" : 34,
+      "pixelDensity" : 1
+    },
+    "weather" : {
+      "cellH" : 48,
+      "cellW" : 42,
+      "frames" : 13,
+      "logicalH" : 48,
+      "logicalW" : 42,
+      "pixelDensity" : 1
+    },
+    "wechat" : {
+      "cellH" : 48,
+      "cellW" : 42,
+      "frames" : 13,
+      "logicalH" : 48,
+      "logicalW" : 42,
+      "pixelDensity" : 1
+    }
+  }
+}
